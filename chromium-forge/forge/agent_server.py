@@ -21,6 +21,12 @@ import urllib.parse
 
 from .agent_desktop import build_desktop_heartbeat, initiate_graceful_shutdown, trigger_desktop_takeover
 from .agent_engine import ActionLedger, AgentGoalRunner, BulkEngine
+from .agent_native import (
+    AGENT_NATIVE_OPERATIONS,
+    build_agent_native_capabilities,
+    build_agent_native_openapi,
+    dispatch_agent_native,
+)
 from .agent_team_hub import TeamHub, handle_team_get, handle_team_post
 from .agent_tools_100x import _int_opt, dispatch_100x_tool
 from .agent_tools_core import dispatch_core_tool
@@ -268,7 +274,11 @@ def create_agent_http_server(
         session_verifier = staticmethod(runtime.signer.verify_token)
         allow_extension_origins = True
         forge_root_dir = runtime.forge_root
-        public_get_paths = frozenset({"/newtab", "/ui/newtab", "/workspace", "/ui/workspace", "/llms.txt", "/.well-known/agent.json"})
+        public_get_paths = frozenset({
+            "/newtab", "/ui/newtab", "/workspace", "/ui/workspace", "/llms.txt",
+            "/.well-known/agent.json",
+            "/api/agent/capabilities", "/api/agent/openapi.json",
+        })
 
         def do_GET(self) -> None:  # noqa: N802
             if not self.check_loopback_security(is_post=False):
@@ -303,6 +313,14 @@ def create_agent_http_server(
 
                 if path == "/.well-known/agent.json":
                     self.send_json(build_agent_manifest(runtime.current_profile(), host, srv_port, runtime.cdp.base_http))
+                    return
+
+                if path == "/api/agent/capabilities":
+                    self.send_json(build_agent_native_capabilities(host, srv_port, runtime.cdp.port))
+                    return
+
+                if path == "/api/agent/openapi.json":
+                    self.send_json(build_agent_native_openapi(host, srv_port))
                     return
 
                 if path == "/api/agent/desktop/status":
@@ -441,6 +459,16 @@ def create_agent_http_server(
             try:
                 if req_path == "/api/agent/mcp":
                     self._handle_mcp(body)
+                    return
+
+                native_prefix = "/api/agent/v1/"
+                if req_path.startswith(native_prefix):
+                    operation = req_path[len(native_prefix):]
+                    if operation not in AGENT_NATIVE_OPERATIONS:
+                        self.send_json({"error": f"Unknown agent-native operation {operation}"}, status=404)
+                        return
+                    runtime.server_port = self.server.server_port
+                    self.send_json(dispatch_agent_native(runtime, operation, body))
                     return
 
                 if req_path in ("/api/agent/desktop/takeover", "/api/agent/shutdown"):

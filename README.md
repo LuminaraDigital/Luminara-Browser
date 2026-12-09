@@ -20,8 +20,32 @@ Luminara Browser v4.0.0 combines **134 Ungoogled-Chromium C++ privacy & Windows 
 5. **Connect Any MCP v2 AI Agent (`2025-06-18`) or v4 Team Hub Client**:
    Point any MCP v2 client or autonomous agent runtime to:
    - **MCP JSON-RPC**: `POST http://127.0.0.1:8796/api/agent/mcp`
+   - **Agent-Native API**: `POST http://127.0.0.1:8796/api/agent/v1/{connect,observe,act,extract,scrape,assist}`
+   - **Capabilities + OpenAPI**: `GET http://127.0.0.1:8796/api/agent/capabilities` and `GET http://127.0.0.1:8796/api/agent/openapi.json`
    - **v4 Team Hub REST**: `http://127.0.0.1:8796/api/agent/{llm/config,llm/ollama,teams,chat,inbox,teach,tabs/focus,lens/compare}`
    - **Agent Discovery**: `GET http://127.0.0.1:8796/.well-known/agent.json` & `GET http://127.0.0.1:8796/llms.txt`
+
+   Python agents can use the zero-dependency client without learning the 28 low-level tools:
+
+   ```python
+   from forge.agent_client import LuminaraAgentClient
+
+   browser = LuminaraAgentClient(agent_id="research-agent")
+   browser.connect()
+   observed = browser.observe(query="Pricing", interactive_only=True)
+   browser.act("click", ref="e7")
+   data = browser.extract(schema={
+       "type": "array",
+       "items": {
+           "type": "object",
+           "properties": {"plan": {"type": "string"}, "price": {"type": "string"}},
+           "required": ["plan", "price"],
+       },
+   })
+   browser.assist("Compare the visible plans and open the best-value option")
+   ```
+
+   `observe`, deterministic `act`, and schema projection mirror Stagehand's compact ergonomics; `scrape`/`extract` provide ScrapeGraph-style multi-page jobs; `assist` delegates a bounded goal to Luminara's own agent. All calls still use per-agent tab leases, human preemption, mutation guards, redaction, and signed receipts.
 
 ---
 

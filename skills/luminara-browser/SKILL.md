@@ -55,6 +55,21 @@ python $CTL teach --action stop --name "Export billing CSV" --human-auth
 python $CTL lens-compare --workspace-id research --max-tabs 5
 ```
 
+Outside Python agents may instead use the compact agent-native facade:
+
+```python
+from forge.agent_client import LuminaraAgentClient
+
+browser = LuminaraAgentClient(agent_id="outside-agent")
+browser.connect()
+outline = browser.observe(interactive_only=True)
+browser.act("click", ref="e12")
+rows = browser.scrape(["https://example.com", "https://iana.org"])
+browser.assist("Summarize the useful differences between the open tabs")
+```
+
+The REST equivalents are `POST /api/agent/v1/{connect,observe,act,extract,scrape,assist}`. Discover the exact URLs at `GET /api/agent/capabilities` or the OpenAPI 3.1 description at `GET /api/agent/openapi.json`.
+
 If `cdp_connected` is `false`, launch the Win32 Chromium Host via `LuminaraBrowser.exe` (`%LOCALAPPDATA%\Programs\Luminara Browser\LuminaraBrowser.exe` when installed per-user, or `./Launch-Luminara-Browser.cmd` inside your portable `Luminara-Browser` folder) or run `python -m forge agent-daemon` to start the `:8796` MCP v2 + `:9229` CDP bridge. *(Note: `Launch-Luminara-v4.cmd` launches the standalone Electron 35 Warm Atelier 3-Zone Desktop Shell in `luminara-shell/` and does not start `:8796`.)*
 
 ---

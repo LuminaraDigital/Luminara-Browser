@@ -1,0 +1,62 @@
+"""Zero-dependency Python client for Luminara's agent-native browser API."""
+
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.request
+from typing import Any
+
+
+class LuminaraAgentClient:
+    """Small synchronous client suitable for any Python agent runtime."""
+
+    def __init__(self, base_url: str = "http://127.0.0.1:8796", *, token: str = "", agent_id: str = "external-agent", timeout: float = 60.0) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.token = token
+        self.agent_id = agent_id
+        self.timeout = timeout
+
+    def _post(self, operation: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        body = {**(payload or {}), "agent_id": self.agent_id}
+        headers = {"Content-Type": "application/json", "Accept": "application/json"}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        request = urllib.request.Request(
+            f"{self.base_url}/api/agent/v1/{operation}",
+            data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:  # noqa: S310 - caller chooses loopback base
+                result = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            raise RuntimeError(f"Luminara API HTTP {exc.code}: {detail}") from exc
+        if not isinstance(result, dict):
+            raise RuntimeError("Luminara API returned a non-object response")
+        return result
+
+    def connect(self) -> dict[str, Any]:
+        return self._post("connect")
+
+    def observe(self, *, target_id: str | None = None, query: str = "", interactive_only: bool = False) -> dict[str, Any]:
+        return self._post("observe", {"target_id": target_id, "query": query, "interactive_only": interactive_only})
+
+    def act(self, action: str = "", *, instruction: str = "", **kwargs: Any) -> dict[str, Any]:
+        return self._post("act", {"action": action, "instruction": instruction, **kwargs})
+
+    def extract(self, *, target_id: str | None = None, schema: dict[str, Any] | None = None, fmt: str = "json") -> dict[str, Any]:
+        return self._post("extract", {"target_id": target_id, "schema": schema, "format": fmt})
+
+    def scrape(self, urls: str | list[str], *, fmt: str = "json", concurrency: int = 4) -> dict[str, Any]:
+        payload = {"format": fmt, "concurrency": concurrency}
+        payload["url" if isinstance(urls, str) else "urls"] = urls
+        return self._post("scrape", payload)
+
+    def assist(self, goal: str, *, start_url: str = "", max_steps: int = 8) -> dict[str, Any]:
+        return self._post("assist", {"goal": goal, "start_url": start_url, "max_steps": max_steps})
+
+
+__all__ = ["LuminaraAgentClient"]

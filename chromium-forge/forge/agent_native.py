@@ -1,0 +1,264 @@
+"""High-level, agent-native facade over Luminara's MCP/CDP tool surface.
+
+The facade deliberately stays thin: outside agents get a small Stagehand-shaped
+API while every operation still travels through ``runtime.dispatch_tool`` and
+therefore keeps Luminara's leases, mutation firewall, redaction, sequence guard,
+human handoff, and signed receipts.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+
+AGENT_NATIVE_API_VERSION = "2026-12-09"
+AGENT_NATIVE_OPERATIONS = ("connect", "observe", "act", "extract", "scrape", "assist")
+
+
+def _require_text(body: dict[str, Any], key: str) -> str:
+    value = body.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{key!r} must be a non-empty string")
+    return value.strip()
+
+
+def _args(body: dict[str, Any]) -> dict[str, Any]:
+    out = dict(body)
+    out["agent_id"] = str(body.get("agent_id") or "external-agent").strip() or "external-agent"
+    return out
+
+
+def _envelope(operation: str, data: dict[str, Any], **extra: Any) -> dict[str, Any]:
+    return {
+        "ok": data.get("ok", True) is not False,
+        "api": "luminara-agent-native",
+        "api_version": AGENT_NATIVE_API_VERSION,
+        "operation": operation,
+        "data": data,
+        **extra,
+    }
+
+
+def _normal_key(value: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", value.lower())
+
+
+def _apply_json_schema(rows: list[dict[str, Any]], schema: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Project extracted rows onto a simple JSON Schema object and report gaps.
+
+    This is deterministic rather than LLM-based. It accepts the useful subset
+    shared by agent SDKs: an object schema, or an array whose ``items`` is an
+    object schema. Values are matched by exact or normalized property names.
+    """
+    root = schema.get("items") if schema.get("type") == "array" else schema
+    if not isinstance(root, dict) or root.get("type", "object") != "object":
+        raise ValueError("schema must describe an object or an array of objects")
+    properties = root.get("properties") or {}
+    if not isinstance(properties, dict):
+        raise ValueError("schema properties must be an object")
+    required = root.get("required") or []
+    if not isinstance(required, list) or not all(isinstance(k, str) for k in required):
+        raise ValueError("schema required must be an array of strings")
+
+    shaped: list[dict[str, Any]] = []
+    missing_by_row: list[dict[str, Any]] = []
+    for index, row in enumerate(rows):
+        lookup = {_normal_key(str(key)): value for key, value in row.items() if not str(key).startswith("_")}
+        projected: dict[str, Any] = {}
+        for key in properties:
+            if key in row:
+                projected[key] = row[key]
+            elif _normal_key(key) in lookup:
+                projected[key] = lookup[_normal_key(key)]
+        missing = [key for key in required if key not in projected or projected[key] in (None, "")]
+        if missing:
+            missing_by_row.append({"row": index, "missing": missing})
+        shaped.append(projected)
+    return shaped, {"valid": not missing_by_row, "row_count": len(shaped), "errors": missing_by_row}
+
+
+def build_agent_native_capabilities(host: str, port: int, cdp_port: int = 9229) -> dict[str, Any]:
+    base = f"http://{host}:{port}/api/agent/v1"
+    return {
+        "name": "Luminara Agent-Native Browser API",
+        "version": AGENT_NATIVE_API_VERSION,
+        "base_url": base,
+        "operations": {name: f"{base}/{name}" for name in AGENT_NATIVE_OPERATIONS},
+        "openapi": f"http://{host}:{port}/api/agent/openapi.json",
+        "mcp": f"http://{host}:{port}/api/agent/mcp",
+        "cdp": f"http://127.0.0.1:{cdp_port}",
+        "interface_patterns": {
+            "stagehand": ["observe", "act", "extract"],
+            "scrapegraph": ["scrape", "extract"],
+            "browser_use": ["cdp", "assist", "mcp"],
+        },
+        "co_browsing": {
+            "agent_identity_field": "agent_id",
+            "stable_element_refs": True,
+            "human_preemption": True,
+            "human_handoff_state": "PAUSED_HUMAN_HANDOFF",
+            "signed_receipts": True,
+        },
+    }
+
+
+def build_agent_native_openapi(host: str, port: int) -> dict[str, Any]:
+    paths: dict[str, Any] = {}
+    for operation in AGENT_NATIVE_OPERATIONS:
+        paths[f"/api/agent/v1/{operation}"] = {
+            "post": {
+                "operationId": operation,
+                "summary": f"Luminara agent-native {operation} operation",
+                "requestBody": {
+                    "required": True,
+                    "content": {"application/json": {"schema": {"type": "object", "additionalProperties": True}}},
+                },
+                "responses": {"200": {"description": "Successful agent operation"}},
+            }
+        }
+    return {
+        "openapi": "3.1.0",
+        "info": {"title": "Luminara Agent-Native Browser API", "version": AGENT_NATIVE_API_VERSION},
+        "servers": [{"url": f"http://{host}:{port}"}],
+        "paths": paths,
+    }
+
+
+def dispatch_agent_native(runtime: Any, operation: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Translate a high-level outside-agent operation into guarded MCP tools."""
+    op = operation.strip().lower()
+    args = _args(body)
+
+    if op == "connect":
+        status = {
+            "browser": runtime.dispatch_tool("browser_list_tabs", {"agent_id": args["agent_id"]}),
+            "capabilities": build_agent_native_capabilities(
+                "127.0.0.1",
+                int(getattr(runtime, "server_port", 8796)),
+                int(getattr(runtime.cdp, "port", 9229)),
+            ),
+        }
+        return _envelope(op, status, agent_id=args["agent_id"])
+
+    if op == "observe":
+        query = str(body.get("query") or body.get("instruction") or "").strip()
+        tool_args = {
+            "action": "grep" if query else "snapshot",
+            "target_id": body.get("target_id"),
+            "interactive_only": bool(body.get("interactive_only", False)),
+            "agent_id": args["agent_id"],
+        }
+        if query:
+            tool_args["pattern"] = re.escape(query)
+        result = runtime.dispatch_tool("browser_outline", tool_args)
+        return _envelope(op, result, agent_id=args["agent_id"], hint="Use returned [ref=eN] handles with act")
+
+    if op == "act":
+        instruction = str(body.get("instruction") or "").strip()
+        if instruction:
+            result = runtime.dispatch_tool(
+                "browser_run_goal",
+                {
+                    "goal": instruction,
+                    "target_id": body.get("target_id"),
+                    "start_url": body.get("start_url"),
+                    "max_steps": int(body.get("max_steps") or 8),
+                    "show_badges": bool(body.get("show_badges", False)),
+                    "agent_id": args["agent_id"],
+                },
+            )
+        else:
+            action = _require_text(body, "action").lower()
+            if body.get("ref") and action in ("click", "type"):
+                result = runtime.dispatch_tool(
+                    "browser_outline",
+                    {
+                        "action": action,
+                        "target_id": body.get("target_id"),
+                        "ref": body.get("ref"),
+                        "text": str(body.get("text") or ""),
+                        "press_enter": bool(body.get("press_enter", False)),
+                        "agent_id": args["agent_id"],
+                    },
+                )
+            else:
+                result = runtime.dispatch_tool("browser_act", args)
+        return _envelope(op, result, agent_id=args["agent_id"])
+
+    if op == "extract":
+        urls = body.get("urls")
+        if isinstance(urls, list):
+            result = runtime.dispatch_tool(
+                "browser_bulk_extract",
+                {
+                    "urls": urls,
+                    "concurrency": int(body.get("concurrency") or 4),
+                    "format": str(body.get("format") or "json"),
+                    "workspace_id": body.get("workspace_id"),
+                    "agent_id": args["agent_id"],
+                },
+            )
+            rows = result.get("rows") or []
+        else:
+            result = runtime.dispatch_tool(
+                "browser_extract_structured",
+                {
+                    "target_id": body.get("target_id"),
+                    "format": str(body.get("format") or "json"),
+                    "workspace_id": body.get("workspace_id"),
+                    "agent_id": args["agent_id"],
+                },
+            )
+            extracted = result.get("extracted") or {}
+            rows = extracted.get("rows") or []
+        schema = body.get("schema")
+        extra: dict[str, Any] = {}
+        if schema is not None:
+            if not isinstance(schema, dict):
+                raise ValueError("schema must be a JSON Schema object")
+            shaped, validation = _apply_json_schema(rows, schema)
+            extra = {"structured_data": shaped, "schema_validation": validation}
+        return _envelope(op, result, agent_id=args["agent_id"], **extra)
+
+    if op == "scrape":
+        raw_urls = body.get("urls")
+        urls = raw_urls if isinstance(raw_urls, list) else [body.get("url")]
+        if not urls or not all(isinstance(url, str) and url.strip() for url in urls):
+            raise ValueError("scrape requires 'url' or a non-empty 'urls' array")
+        result = runtime.dispatch_tool(
+            "browser_bulk_extract",
+            {
+                "urls": urls,
+                "concurrency": int(body.get("concurrency") or min(4, len(urls))),
+                "format": str(body.get("format") or "json"),
+                "workspace_id": body.get("workspace_id"),
+                "agent_id": args["agent_id"],
+            },
+        )
+        return _envelope(op, result, agent_id=args["agent_id"])
+
+    if op == "assist":
+        result = runtime.dispatch_tool(
+            "browser_run_goal",
+            {
+                "goal": _require_text(body, "goal"),
+                "target_id": body.get("target_id"),
+                "start_url": body.get("start_url"),
+                "max_steps": int(body.get("max_steps") or 8),
+                "show_badges": bool(body.get("show_badges", False)),
+                "agent_id": args["agent_id"],
+            },
+        )
+        return _envelope(op, result, agent_id=args["agent_id"], delegated_to="luminara-agent")
+
+    raise ValueError(f"Unknown agent-native operation: {operation!r}")
+
+
+__all__ = [
+    "AGENT_NATIVE_API_VERSION",
+    "AGENT_NATIVE_OPERATIONS",
+    "build_agent_native_capabilities",
+    "build_agent_native_openapi",
+    "dispatch_agent_native",
+]
