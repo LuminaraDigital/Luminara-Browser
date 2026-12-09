@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .agent_native_contract import NEXT_ACTION, REQUESTS, operation_spec, validate_request
+from .agent_native_contract import NEXT_ACTION, REQUESTS, SYNC_SCRAPE, operation_spec, validate_request
 from .cdp_client import CDPError, PersonControlError, _INTERNAL_CONTROL_PORTS, validate_navigation_url
 from .extraction_recipe import project_rows as _apply_json_schema
 from .luminara_security import DEFAULT_REDACTOR
@@ -85,15 +85,17 @@ def build_agent_native_capabilities(host: str, port: int, cdp_port: int = 9229) 
     }
 
 
-def build_agent_native_openapi(host: str, port: int, *, schemas=None) -> dict[str, Any]:
+def build_agent_native_openapi(host: str, port: int, *, schemas=None, bearer_required: bool = True) -> dict[str, Any]:
     fields = REQUESTS if schemas is None else schemas
+    if schemas is None and not bearer_required:
+        fields = {**fields, "scrape": SYNC_SCRAPE}
     paths = {f"/api/agent/v1/{op}": operation_spec(op, schema) for op, schema in fields.items()}
     return {
         "openapi": "3.1.0",
         "info": {"title": "Luminara Agent-Native Browser API", "version": AGENT_NATIVE_API_VERSION},
         "servers": [{"url": f"http://{host}:{port}"}],
         "components": {"securitySchemes": {"bearerAuth": {"type": "http", "scheme": "bearer"}}},
-        "security": [{"bearerAuth": []}],
+        "security": [{"bearerAuth": []}] if bearer_required else [],
         "paths": paths,
     }
 

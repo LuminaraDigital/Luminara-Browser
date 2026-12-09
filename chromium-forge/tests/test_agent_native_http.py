@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import secrets
 import socket
 import tempfile
 import unittest
@@ -15,6 +16,23 @@ from forge.verifier_agentic import find_chromium_binary
 
 
 class AgentNativeHTTPTests(unittest.TestCase):
+    def test_discovery_follows_operator_passport_configuration(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            runtime = LuminaraAgentRuntime(Path(scratch))
+            try:
+                for token in ("", secrets.token_urlsafe()):
+                    with self.subTest(protected=bool(token)):
+                        runtime.passport_token = token
+                        with serving(create_agent_http_server(runtime, port=0)) as base:
+                            with urlopen(base + "/api/agent/openapi.json") as reply:
+                                spec = json.load(reply)
+                            self.assertEqual(spec["security"], [{"bearerAuth": []}] if token else [])
+                            scrape = spec["paths"]["/api/agent/v1/scrape"]["post"]["requestBody"]
+                            fields = scrape["content"]["application/json"]["schema"]["properties"]
+                            self.assertEqual("mode" in fields, bool(token))
+            finally:
+                runtime.close()
+
     def test_disconnected_and_invalid_request_have_distinct_recovery(self):
         # A bound but non-listening socket keeps the fixture independent of local daemons.
         with socket.socket() as unused, tempfile.TemporaryDirectory() as scratch:

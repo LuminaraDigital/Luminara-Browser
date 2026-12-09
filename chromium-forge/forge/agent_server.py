@@ -338,7 +338,7 @@ def create_agent_http_server(
                     return
 
                 if path == "/api/agent/openapi.json":
-                    self.send_json(build_agent_native_openapi(host, srv_port))
+                    self.send_json(build_agent_native_openapi(host, srv_port, bearer_required=bool(self.bearer_token)))
                     return
 
                 if path == "/api/agent/desktop/status":

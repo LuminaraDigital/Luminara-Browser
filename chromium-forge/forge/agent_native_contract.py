@@ -61,7 +61,7 @@ BATCH_VARIANTS = [
               **{k: BATCH_OPTIONS[k] for k in ("job_id", "job_token", "cursor", "limit")}},
              required=["mode", "job_id", "job_token"]),
 ]
-_SYNC_SCRAPE = _request({**_EXTRACT_OPTIONS, "url": _NONEMPTY}, oneOf=[{"required": ["url"]}, {"required": ["urls"]}])
+SYNC_SCRAPE = _request({**_EXTRACT_OPTIONS, "url": _NONEMPTY}, oneOf=[{"required": ["url"]}, {"required": ["urls"]}])
 
 
 REQUESTS = {
@@ -77,7 +77,7 @@ REQUESTS = {
     "extract": _request({**_TARGET, **_EXTRACT_OPTIONS, **RECIPE_OPTIONS, "schema": {"type": ["object", "null"]}},
                         allOf=EXTRACT_RULES),
     "scrape": _request({**_EXTRACT_OPTIONS, **BATCH_OPTIONS, "url": _NONEMPTY},
-                       oneOf=[_SYNC_SCRAPE, *BATCH_VARIANTS]),
+                       oneOf=[SYNC_SCRAPE, *BATCH_VARIANTS]),
     "assist": _request({**_TARGET, **_GOAL_OPTIONS, **REPAIR_OPTIONS, "goal": _NONEMPTY},
                        oneOf=[{"required": ["goal"], "not": {"required": ["mode"]}},
                               {"required": ["mode", "schema", "evidence", "target_id"],
@@ -117,7 +117,7 @@ def validate_request(operation, body, schema=None):
         if mode is None:
             if "mode" in schema.get("required", []) or ("url" in body) == ("urls" in body):
                 raise ValueError("Choose batch mode or supply exactly one synchronous source field")
-            schema = _SYNC_SCRAPE
+            schema = SYNC_SCRAPE
         else:
             schema = BATCH_VARIANTS[0] if mode == "start" else BATCH_VARIANTS[1]
     fields = schema["properties"]
