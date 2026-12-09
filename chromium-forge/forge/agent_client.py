@@ -8,6 +8,14 @@ import urllib.request
 from typing import Any
 
 
+class LuminaraAPIError(RuntimeError):
+    def __init__(self, status: int, outcome: str, message: str, next_action: str) -> None:
+        super().__init__(f"Luminara API HTTP {status} ({outcome}): {message}. {next_action}")
+        self.status = status
+        self.outcome = outcome
+        self.next_action = next_action
+
+
 class LuminaraAgentClient:
     """Small synchronous client suitable for any Python agent runtime."""
 
@@ -32,8 +40,20 @@ class LuminaraAgentClient:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:  # noqa: S310 - caller chooses loopback base
                 result = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")
-            raise RuntimeError(f"Luminara API HTTP {exc.code}: {detail}") from exc
+            with exc:
+                try:
+                    details = json.load(exc)
+                except (ValueError, UnicodeError):
+                    details = {}
+            if not isinstance(details, dict):
+                details = {}
+            hint = ("Check the agent credentials and permissions." if exc.code in {401, 403}
+                    else "Check the endpoint and request parameters.")
+            raise LuminaraAPIError(exc.code, str(details.get("outcome", "http_error")),
+                                   str(details.get("error", exc.reason)), str(details.get("next_action", hint))) from exc
+        except urllib.error.URLError as exc:
+            raise LuminaraAPIError(0, "disconnected", "Cannot reach the daemon",
+                                   "Check the daemon address and connect again.") from exc
         if not isinstance(result, dict):
             raise RuntimeError("Luminara API returned a non-object response")
         return result
@@ -45,7 +65,7 @@ class LuminaraAgentClient:
         return self._post("observe", {"target_id": target_id, "query": query, "interactive_only": interactive_only})
 
     def act(self, action: str = "", *, instruction: str = "", **kwargs: Any) -> dict[str, Any]:
-        return self._post("act", {"action": action, "instruction": instruction, **kwargs})
+        return self._post("act", {**({"action": action} if action else {}), "instruction": instruction, **kwargs})
 
     def extract(self, *, target_id: str | None = None, schema: dict[str, Any] | None = None, fmt: str = "json") -> dict[str, Any]:
         return self._post("extract", {"target_id": target_id, "schema": schema, "format": fmt})
@@ -59,4 +79,4 @@ class LuminaraAgentClient:
         return self._post("assist", {"goal": goal, "start_url": start_url, "max_steps": max_steps})
 
 
-__all__ = ["LuminaraAgentClient"]
+__all__ = ["LuminaraAgentClient", "LuminaraAPIError"]

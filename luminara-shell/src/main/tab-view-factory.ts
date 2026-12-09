@@ -3,6 +3,7 @@ import { WebContentsView } from "electron";
 import type { TabRecord } from "../shared/types";
 import { attachWindowShortcuts, type ShortcutHost } from "./window-shortcuts";
 import { attachTabContextMenu } from "./tab-context-menu";
+import type { SharedTab } from "./shared-tab";
 
 export function isAllowedWebNavigation(url: string, allowDataHtml: boolean): boolean {
   if (url === "about:blank") return true;
@@ -28,6 +29,7 @@ export interface TabViewFactoryOpts {
   onCaptureMemory: (tabId: string) => void;
   onChanged: () => void;
   onToast: (message: string) => void;
+  sharing: SharedTab;
 }
 
 export function createManagedWebView(opts: TabViewFactoryOpts): WebContentsView {
@@ -47,6 +49,7 @@ export function createManagedWebView(opts: TabViewFactoryOpts): WebContentsView 
   attachWindowShortcuts(wc, opts.shortcutHost, false);
   attachTabContextMenu(wc, {
     spaceId: record.spaceId,
+    onShare: () => opts.sharing.copyConnection(record.id, wc, opts.onToast),
     onOpenLinkNewTab: opts.onOpenNewTab
   });
 

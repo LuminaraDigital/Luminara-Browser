@@ -53,7 +53,11 @@ class NetworkMutationFirewall:
         self.cdp = cdp
         self.redactor = redactor or DEFAULT_REDACTOR
         self._lock = threading.Lock()
+        # Serialize configuration commands, while still allowing CDP callbacks
+        # (including Fetch.requestPaused and detach) during the round trip.
+        self._config_lock = threading.Lock()
         self._guarded_targets: dict[str, str] = {}
+        self._confirmed_all: set[str] = set()
         self._allowed_domains: set[str] = set()
         self._pending: dict[str, dict[str, Any]] = {}
         self._history: list[dict[str, Any]] = []
@@ -83,35 +87,67 @@ class NetworkMutationFirewall:
         if t_id:
             with self._lock:
                 self._guarded_targets.pop(t_id, None)
+                self._confirmed_all.discard(t_id)
             self._evict_target_pending(t_id)
 
     def enable_guard(self, target_id: str | None = None, *, url_pattern: str = "*") -> dict[str, Any]:
         """Enable CDP `Fetch` request interception on `target_id`."""
         tid = self.cdp._pick_target_id(target_id)
         pat = (url_pattern or "*").strip() or "*"
-        with self._lock:
-            self._guarded_targets[tid] = pat
-        if hasattr(self.cdp, "set_fetch_interception"):
-            self.cdp.set_fetch_interception(tid, "mutation_firewall", enabled=True, url_pattern=pat)
-        else:
-            self.cdp.run_session(
-                tid,
-                [("Fetch.enable", {"patterns": [{"urlPattern": pat, "requestStage": "Request"}]})],
-            )
+        with self._config_lock:
+            with self._lock:
+                previous = self._guarded_targets.get(tid)
+                # Intercept any already-arriving events until Chromium confirms
+                # the replacement pattern. Shared writers cannot use this state.
+                self._guarded_targets[tid] = "*"
+                self._confirmed_all.discard(tid)
+            try:
+                self._set_interception(tid, pat)
+            except Exception:
+                # The bridge updates its owner registry before issuing Fetch.enable.
+                # Roll back only this owner's registration, preserving other hooks.
+                with self._lock:
+                    attached = tid in self._guarded_targets
+                if attached:
+                    try:
+                        self._set_interception(tid, previous)
+                    finally:
+                        with self._lock:
+                            if previous is None:
+                                self._guarded_targets.pop(tid, None)
+                            elif tid in self._guarded_targets:
+                                self._guarded_targets[tid] = previous
+                raise
+            with self._lock:
+                if tid not in self._guarded_targets:
+                    raise RuntimeError("Target detached while enabling mutation guard")
+                self._guarded_targets[tid] = pat
+                if pat == "*":
+                    self._confirmed_all.add(tid)
         return {"ok": True, "target_id": tid, "guard_enabled": True, "url_pattern": pat}
+
+    def _set_interception(self, tid: str, pattern: str | None) -> None:
+        if hasattr(self.cdp, "set_fetch_interception"):
+            self.cdp.set_fetch_interception(tid, "mutation_firewall", enabled=pattern is not None,
+                                            url_pattern=pattern or "*")
+        elif pattern is None:
+            self.cdp.run_session(tid, [("Fetch.disable", {})])
+        else:
+            self.cdp.run_session(tid, [("Fetch.enable", {"patterns": [{"urlPattern": pattern, "requestStage": "Request"}]})])
+
+    def guards_all_requests(self, target_id: str) -> bool:
+        with self._lock:
+            return target_id in self._confirmed_all
 
     def disable_guard(self, target_id: str | None = None) -> dict[str, Any]:
         tid = self.cdp._pick_target_id(target_id)
-        with self._lock:
-            self._guarded_targets.pop(tid, None)
-        self._evict_target_pending(tid)
-        if hasattr(self.cdp, "set_fetch_interception"):
-            self.cdp.set_fetch_interception(tid, "mutation_firewall", enabled=False)
-        else:
-            try:
-                self.cdp.run_session(tid, [("Fetch.disable", {})])
-            except Exception:  # noqa: BLE001
-                pass
+        with self._config_lock:
+            with self._lock:
+                self._confirmed_all.discard(tid)
+            self._set_interception(tid, None)
+            with self._lock:
+                self._guarded_targets.pop(tid, None)
+            self._evict_target_pending(tid)
         return {"ok": True, "target_id": tid, "guard_enabled": False}
 
     @staticmethod

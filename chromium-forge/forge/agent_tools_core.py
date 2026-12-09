@@ -101,6 +101,7 @@ def dispatch_core_tool(runtime: Any, name: str, args: dict[str, Any], agent_id: 
         resolved_tid = runtime.cdp._pick_target_id(tid)
         runtime.lifecycle.touch_tab(resolved_tid)
         if act == "human_takeover":
+            runtime.shared_tabs.revoke(target=resolved_tid)
             runtime.cdp.leases.force_human_override(resolved_tid)
             try:
                 runtime.cdp.evaluate_js(resolved_tid, build_dom_action_js("clear_hud"))

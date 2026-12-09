@@ -11,6 +11,9 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .agent_native_contract import NEXT_ACTION, REQUESTS, operation_spec, validate_request
+from .cdp_client import CDPError, PersonControlError, _INTERNAL_CONTROL_PORTS, validate_navigation_url
+from .luminara_security import DEFAULT_REDACTOR
 
 AGENT_NATIVE_API_VERSION = "2026-12-09"
 AGENT_NATIVE_OPERATIONS = ("connect", "observe", "act", "extract", "scrape", "assist")
@@ -30,8 +33,23 @@ def _args(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def _envelope(operation: str, data: dict[str, Any], **extra: Any) -> dict[str, Any]:
+    statuses = {item.get("status") for item in data.get("items", [])}
+    statuses.add(data.get("status"))
+    if data.get("browser", {}).get("cdp_connected") is False:
+        outcome = "disconnected"
+    elif data.get("blocked") or "PAUSED_SEQUENCE_BLOCK" in statuses:
+        outcome = "blocked"
+    elif "PAUSED_HUMAN_HANDOFF" in statuses:
+        outcome = "paused"
+    elif (statuses - {None, "COMPLETED"} or data.get("ok") is False or
+          (data.get("result") or {}).get("ok") is False or extra.get("schema_validation", {}).get("valid") is False):
+        outcome = "failed"
+    else:
+        outcome = "completed"
     return {
-        "ok": data.get("ok", True) is not False,
+        "ok": outcome == "completed",
+        "outcome": outcome,
+        "next_action": NEXT_ACTION[outcome],
         "api": "luminara-agent-native",
         "api_version": AGENT_NATIVE_API_VERSION,
         "operation": operation,
@@ -54,10 +72,10 @@ def _apply_json_schema(rows: list[dict[str, Any]], schema: dict[str, Any]) -> tu
     root = schema.get("items") if schema.get("type") == "array" else schema
     if not isinstance(root, dict) or root.get("type", "object") != "object":
         raise ValueError("schema must describe an object or an array of objects")
-    properties = root.get("properties") or {}
+    properties = root.get("properties", {})
     if not isinstance(properties, dict):
         raise ValueError("schema properties must be an object")
-    required = root.get("required") or []
+    required = root.get("required", [])
     if not isinstance(required, list) or not all(isinstance(k, str) for k in required):
         raise ValueError("schema required must be an array of strings")
 
@@ -104,19 +122,7 @@ def build_agent_native_capabilities(host: str, port: int, cdp_port: int = 9229) 
 
 
 def build_agent_native_openapi(host: str, port: int) -> dict[str, Any]:
-    paths: dict[str, Any] = {}
-    for operation in AGENT_NATIVE_OPERATIONS:
-        paths[f"/api/agent/v1/{operation}"] = {
-            "post": {
-                "operationId": operation,
-                "summary": f"Luminara agent-native {operation} operation",
-                "requestBody": {
-                    "required": True,
-                    "content": {"application/json": {"schema": {"type": "object", "additionalProperties": True}}},
-                },
-                "responses": {"200": {"description": "Successful agent operation"}},
-            }
-        }
+    paths = {f"/api/agent/v1/{op}": operation_spec(op) for op in REQUESTS}
     return {
         "openapi": "3.1.0",
         "info": {"title": "Luminara Agent-Native Browser API", "version": AGENT_NATIVE_API_VERSION},
@@ -128,6 +134,17 @@ def build_agent_native_openapi(host: str, port: int) -> dict[str, Any]:
 def dispatch_agent_native(runtime: Any, operation: str, body: dict[str, Any]) -> dict[str, Any]:
     """Translate a high-level outside-agent operation into guarded MCP tools."""
     op = operation.strip().lower()
+    if op not in REQUESTS:
+        raise ValueError("Unknown agent-native operation")
+    validate_request(op, body)
+    urls = [*body.get("urls", []), body.get("url"), body.get("start_url")]
+    for url in filter(None, urls):
+        try:
+            validate_navigation_url(url, blocked_ports=_INTERNAL_CONTROL_PORTS | {
+                runtime.cdp.port, getattr(runtime, "server_port", 8796),
+            })
+        except (CDPError, ValueError) as exc:
+            raise ValueError(f"Invalid navigation URL: {exc}") from exc
     args = _args(body)
 
     if op == "connect":
@@ -189,6 +206,9 @@ def dispatch_agent_native(runtime: Any, operation: str, body: dict[str, Any]) ->
         return _envelope(op, result, agent_id=args["agent_id"])
 
     if op == "extract":
+        schema = body.get("schema")
+        if schema is not None:
+            _apply_json_schema([], schema)
         urls = body.get("urls")
         if isinstance(urls, list):
             result = runtime.dispatch_tool(
@@ -214,11 +234,8 @@ def dispatch_agent_native(runtime: Any, operation: str, body: dict[str, Any]) ->
             )
             extracted = result.get("extracted") or {}
             rows = extracted.get("rows") or []
-        schema = body.get("schema")
         extra: dict[str, Any] = {}
         if schema is not None:
-            if not isinstance(schema, dict):
-                raise ValueError("schema must be a JSON Schema object")
             shaped, validation = _apply_json_schema(rows, schema)
             extra = {"structured_data": shaped, "schema_validation": validation}
         return _envelope(op, result, agent_id=args["agent_id"], **extra)
@@ -257,10 +274,40 @@ def dispatch_agent_native(runtime: Any, operation: str, body: dict[str, Any]) ->
     raise ValueError(f"Unknown agent-native operation: {operation!r}")
 
 
+def native_http_error(exc, runtime=None):
+    message = (runtime.redactor if runtime else DEFAULT_REDACTOR).redact_text(str(exc))
+    if isinstance(exc, PersonControlError):
+        status, outcome = 409, "paused"
+    elif isinstance(exc, ValueError) and message.startswith(("Unknown or stale ref ", "No outline for this tab yet")):
+        status, outcome = 409, "stale_ref"
+    elif isinstance(exc, CDPError):
+        if " leased by " in message or message.startswith("Blocked "):
+            status, outcome = 409, "blocked"
+        elif (runtime and not runtime.cdp.is_alive()) or "unreachable" in message:
+            status, outcome = 503, "disconnected"
+        else:
+            status, outcome = 502, "failed"
+    elif isinstance(exc, PermissionError):
+        status, outcome = 403, "blocked"
+    elif isinstance(exc, (TimeoutError, ConnectionError)):
+        status, outcome = 503, "disconnected"
+    elif isinstance(exc, RuntimeError):
+        status, outcome = 502, "failed"
+    else:
+        status, outcome = 400, "invalid_request"
+    if runtime is None and isinstance(exc, CDPError):
+        # Shared clients may see their alias only. A CDP message may embed the real
+        # browser target ID, URL, or another operator's lease identity.
+        message = {"paused": "A person took control of the shared tab", "blocked": "Shared tab is busy",
+                   "disconnected": "Browser connection unavailable", "failed": "Browser command failed"}[outcome]
+    return {"error": message, "outcome": outcome, "next_action": NEXT_ACTION[outcome]}, status
+
+
 __all__ = [
     "AGENT_NATIVE_API_VERSION",
     "AGENT_NATIVE_OPERATIONS",
     "build_agent_native_capabilities",
     "build_agent_native_openapi",
     "dispatch_agent_native",
+    "native_http_error",
 ]

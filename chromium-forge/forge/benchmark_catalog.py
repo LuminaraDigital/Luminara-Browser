@@ -137,10 +137,13 @@ def browser_client(binary):
         deadline = time.monotonic() + 25
         while time.monotonic() < deadline and proc.poll() is None:
             port_file = profile / "DevToolsActivePort"
-            if port_file.exists():
+            try:
                 lines = port_file.read_text(encoding="ascii").splitlines()
-                if lines and lines[0].isdigit():
-                    break
+            except (FileNotFoundError, PermissionError):
+                # Windows can see the new file while Chrome still holds its creation handle.
+                lines = []
+            if lines and lines[0].isdigit():
+                break
             time.sleep(0.1)
         else:
             raise RuntimeError(f"Isolated browser did not publish a debugging port; exit={proc.poll()}")

@@ -1,6 +1,5 @@
 import crypto from "node:crypto";
-import { ipcMain, type IpcMainInvokeEvent } from "electron";
-import type { BaseWindow, WebContentsView } from "electron";
+import { ipcMain, type IpcMainInvokeEvent, type BaseWindow, type WebContentsView } from "electron";
 import type {
   ApprovalDecision,
   ChatRequest,
@@ -277,6 +276,7 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
   );
 
   handleShell("bot:take-wheel", async () => {
+    ctx.getTabManager().sharing.revoke();
     const active = replay;
     if (active) {
       active.controller.abort();

@@ -2,10 +2,10 @@
 
 Each page-changing agent action calls `PresenceShield.hold`. That (re)installs a small banner in
 the page and blocks the person's clicks and keystrokes so they cannot collide with the agent
-mid-action. The person takes the tab back with the banner's button or the Escape key.
+mid-action. The banner button and Escape in focused top-level content provide in-page takeover.
 
-Everything fails open: the shield expires on its own if the daemon stops refreshing it, and a
-page that tampers with it can only unblock the person or stop the agent, never the reverse.
+The shield expires if the daemon stops refreshing it. The operator dashboard can revoke shared
+access independently when a page obscures the banner or a focused subframe receives Escape.
 """
 
 from __future__ import annotations
@@ -16,6 +16,21 @@ from .cdp_client import TabLeaseManager
 
 HOLD_TTL_MS = 20_000  # shield clears itself this long after the agent's last action
 ACTION_WINDOW_MS = 1_500  # the agent's own input events pass during this window
+
+# The isolated world's Escape listener stays active between actions and on read-only shares.
+# It observes input without consuming it. The active shield handles its own UI and lease.
+TAKEOVER_STATE_JS = """
+(() => {
+  if (typeof window.__luminaraTakeoverCount !== 'number') {
+    window.__luminaraPresenceWorld = crypto.getRandomValues(new Uint32Array(4)).join('-');
+    window.__luminaraTakeoverCount = 0;
+    window.addEventListener('keydown', event => {
+      if (event.isTrusted && event.key === 'Escape') window.__luminaraTakeoverCount++;
+    }, {capture: true, passive: true});
+  }
+  return {world: window.__luminaraPresenceWorld, epoch: window.__luminaraTakeoverCount};
+})()
+"""
 
 _HOLD_JS = """
 ((label, ttlMs, windowMs) => {
@@ -110,7 +125,12 @@ _HOLD_JS = """
     button.type = 'button';
     button.className = 'take';
     button.textContent = 'Take over (Esc)';
-    button.addEventListener('click', (ev) => { if (ev.isTrusted) release(true); });
+    button.addEventListener('click', (ev) => {
+      if (ev.isTrusted && st.active) {
+        window.__luminaraTakeoverCount++;
+        release(true);
+      }
+    });
     pill.append(dot, text, button);
     root.append(style, pill);
 
@@ -157,7 +177,9 @@ class PresenceShield:
         """Refresh the shield before an agent action; raises if the person took the tab back in the page."""
         label = "".join(ch for ch in agent_id if ch.isalnum() or ch in "-_ .")[:40] or "An agent"
         try:
-            state = self.cdp.evaluate_js(target_id, f"{_HOLD_JS}({label!r}, {HOLD_TTL_MS}, {ACTION_WINDOW_MS})")
+            state = self.cdp.evaluate_js(target_id,
+                f"{TAKEOVER_STATE_JS};{_HOLD_JS}({label!r}, {HOLD_TTL_MS}, {ACTION_WINDOW_MS})",
+                presence_world=True)
         except Exception:  # noqa: BLE001 - no shield (restricted page, mid-navigation) must never block the action
             return
         if isinstance(state, dict) and state.get("taken_over"):
@@ -166,6 +188,6 @@ class PresenceShield:
 
     def clear(self, target_id: str) -> None:
         try:
-            self.cdp.evaluate_js(target_id, _CLEAR_JS)
+            self.cdp.evaluate_js(target_id, _CLEAR_JS, presence_world=True)
         except Exception:  # noqa: BLE001
             pass

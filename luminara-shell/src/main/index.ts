@@ -3,6 +3,8 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { app, BaseWindow, Menu, nativeTheme, safeStorage, WebContentsView } from "electron";
+import { SharedTab } from "./shared-tab";
+import { verifySharedTab } from "./shared-tab-smoke";
 import type {
   CoPresenceState,
   RecordedStep,
@@ -29,10 +31,6 @@ function resolveBackgroundColor(theme: ThemeMode): string {
   return dark ? "#141519" : "#FAF9F6";
 }
 
-function resolvePiBotBuiltinDir(): string {
-  return path.resolve(__dirname, "../../../vendor/PiBot/packages/teams/builtin");
-}
-
 function resolveWindowIcon(): string | undefined {
   const iconPath = path.resolve(__dirname, "../../src/renderer/assets/luminara-icon-256.png");
   return fs.existsSync(iconPath) ? iconPath : undefined;
@@ -45,6 +43,7 @@ let shield: PrivacyShieldManager;
 let firewall: MutationFirewallManager;
 let brain: BotBrain;
 let tabManager: TabManager;
+const sharing = new SharedTab(() => broadcastSnapshot());
 
 let activeSpaceId = "research";
 let activeTabId: string | null = null;
@@ -85,7 +84,7 @@ function buildSnapshot(): ShellSnapshot {
     memories: store.getMemories(),
     settings,
     shield: shield.getStatus(activeTabId, activeTab?.url ?? ""),
-    coPresence: replayPresence ?? coPresence,
+    coPresence: replayPresence ?? sharing.presence(coPresence),
     recordingTabId,
     recordingSteps,
     windowMaximized: mainWindow?.isMaximized() ?? false,
@@ -111,7 +110,7 @@ function setCoPresence(next: CoPresenceState, isReplay = false): void {
   if (isReplay) replayPresence = next.active ? { ...next, canTakeWheel: true } : null;
   else coPresence = next;
   if (shellView && !shellView.webContents.isDestroyed()) {
-    shellView.webContents.send("bot:co-presence", replayPresence ?? coPresence);
+    shellView.webContents.send("bot:co-presence", replayPresence ?? sharing.presence(coPresence));
   }
   broadcastSnapshot();
 }
@@ -211,7 +210,7 @@ function createWindow(): void {
     onNavAction: (action) => {
       if (activeTabId) tabManager.navAction(activeTabId, action);
     },
-    isEscapeBlocking: () => replayPresence !== null
+    isEscapeBlocking: () => replayPresence !== null || sharing.target !== null
   };
   attachWindowShortcuts(shellView.webContents, shortcutHost, true);
 
@@ -242,6 +241,7 @@ function createWindow(): void {
   });
 
   tabManager = new TabManager({
+    sharing,
     win: mainWindow,
     webPreloadPath: path.join(__dirname, "web-preload.js"),
     shield,
@@ -346,6 +346,7 @@ async function runElectronSmokeVerification(): Promise<void> {
   tabManager.closeTab(other.id);
   tabManager.closeTab(testTab.id);
   await verifyBrowserFlows(mainWindow, shellView.webContents, store, tabManager, app.getPath("userData"));
+  await verifySharedTab(shellView.webContents, tabManager);
 
   const ok =
     domCheck.rootChildren > 0 &&
@@ -364,6 +365,7 @@ async function runElectronSmokeVerification(): Promise<void> {
       settingsFailureVisible,
       replayVerified: true,
       workspaceVerified: true,
+      sharedTabVerified: true,
       tabExtractedPrices: snap?.prices ?? [],
       hibernated,
       woke,
@@ -400,7 +402,7 @@ app.whenReady().then(() => {
     },
     broadcastSnapshot
   );
-  brain = new BotBrain(resolvePiBotBuiltinDir());
+  brain = new BotBrain(path.resolve(__dirname, "../../../vendor/PiBot/packages/teams/builtin"));
 
   registerShellIpc({
     shellDocumentUrl,

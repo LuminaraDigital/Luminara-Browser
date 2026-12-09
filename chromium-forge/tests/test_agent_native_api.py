@@ -94,6 +94,28 @@ class AgentNativeAPITests(unittest.TestCase):
         self.assertEqual(runtime.calls[-1][0], "browser_bulk_extract")
         self.assertEqual(runtime.calls[-1][1]["agent_id"], "crawler")
 
+    def test_rejects_invalid_batch_and_schema_before_dispatch(self):
+        runtime = _Runtime()
+        for operation, body in (
+            ("scrape", {"urls": ["https://example.com", "file:///local"]}),
+            ("extract", {"schema": {"type": "object", "properties": []}}),
+            ("observe", {"interactive_only": "false"}),
+            ("act", {"action": "click", "index": False}),
+        ):
+            with self.subTest(operation=operation), self.assertRaises(ValueError):
+                dispatch_agent_native(runtime, operation, body)
+        self.assertEqual(runtime.calls, [])
+
+    def test_mixed_batch_preserves_rows_and_surfaces_failure(self):
+        runtime = _Runtime()
+        partial = {"status": "COMPLETED", "items": [{"status": "COMPLETED"}, {"status": "FAILED"}],
+                   "rows": [{"SKU": "ok"}]}
+        runtime.dispatch_tool = lambda name, args: partial
+        result = dispatch_agent_native(runtime, "scrape", {"urls": ["https://a.example", "https://b.example"]})
+        self.assertEqual(result["outcome"], "failed")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["data"], partial)
+
 
 if __name__ == "__main__":
     unittest.main()

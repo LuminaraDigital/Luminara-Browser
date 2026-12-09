@@ -109,6 +109,9 @@ def build_luminara_newtab_html(
     details.dev-drawer summary {{ cursor:pointer; font-weight:600; font-size:13px; color:var(--ink-2); user-select:none; }}
     .dev-body {{ margin-top:14px; display:grid; gap:14px; }}
     .toast-tray {{ position:fixed; right:16px; bottom:16px; z-index:9999; display:grid; gap:8px; max-width:min(380px, calc(100vw - 32px)); }}
+    #shareDialog {{ margin:auto; max-width:min(32rem,calc(100vw - 2rem)); padding:1rem; color:var(--ink-0); background:var(--bg-1); border:1px solid var(--border-control); border-radius:var(--r-card); }}
+    #shareDialog p {{ margin:.75rem 0; overflow-wrap:anywhere; }}
+    #shareDialog [hidden] {{ display:none; }}
     .toast {{ background:var(--bg-1); border:1px solid var(--accent); box-shadow:var(--card-shadow); border-radius:var(--r-control); padding:10px 14px; font-size:12.5px; color:var(--ink-0); display:flex; justify-content:space-between; align-items:center; gap:10px; }}
     footer {{ font-size:12px; color:var(--ink-2); padding-top:8px; }}
 {LOGO_3D_CSS}
@@ -332,6 +335,14 @@ def build_luminara_newtab_html(
     <span>{brand_esc} · Private by default · Zero Google Telemetry</span>
     <span class="mono">Alt+K Command Palette · Alt+L Team Panel</span>
   </footer>
+  <dialog id="shareDialog" aria-labelledby="shareHeading">
+    <h2 id="shareHeading">Read-only tab sharing</h2>
+    <p id="shareStatus" role="status"></p>
+    <button class="btn primary" type="button" id="shareIssue">Create connection</button>
+    <button class="btn" type="button" id="shareCopy" hidden>Copy connection</button>
+    <button class="btn" type="button" id="shareStop">Revoke tab access</button>
+    <button class="btn subtle" type="button" id="shareClose">Close</button>
+  </dialog>
   <div class="toast-tray" id="toastTray" aria-live="polite"></div>
 
   <script>
@@ -708,6 +719,47 @@ def build_luminara_newtab_html(
       document.getElementById('inboxCount').textContent = items.length ? (items.length + ' waiting') : '';
     }}
 
+    const shareDialog = document.getElementById('shareDialog'), shareStatus = document.getElementById('shareStatus');
+    const shareIssue = document.getElementById('shareIssue'), shareCopy = document.getElementById('shareCopy'), shareStop = document.getElementById('shareStop');
+    let shareTarget = null, shareConnection = null, shareEpoch = 0;
+    function showShare(tab) {{
+      shareEpoch++; shareTarget = tab.target_id; shareConnection = null;
+      shareStatus.textContent = (tab.title || 'Untitled tab') + ' · ' + new URL(tab.url).origin + ' · Five minutes of read-only access.';
+      shareIssue.disabled = false; shareCopy.hidden = true; shareStop.disabled = false;
+      shareDialog.showModal();
+    }}
+    shareIssue.onclick = async () => {{
+      const target = shareTarget, epoch = shareEpoch;
+      shareIssue.disabled = true; shareStop.disabled = true;
+      try {{
+        const grant = await apiFetch('/api/agent/shared-tabs', {{action:'share', target_id:target, allow_actions:false, ttl_sec:300}});
+        if (!shareDialog.open || shareEpoch !== epoch) {{
+          await apiFetch('/api/agent/shared-tabs', {{action:'revoke', session_id:grant.session_id}});
+          return;
+        }}
+        shareConnection = {{base_url:grant.base_url, token:grant.token, target_id:grant.target_id}};
+        shareCopy.hidden = false; shareCopy.focus(); shareStatus.textContent = 'Connection ready. Copy it to the agent you want to authorize.';
+      }} catch (err) {{ if (shareEpoch === epoch) {{ shareStatus.textContent = err.message || 'Could not share this tab.'; shareIssue.disabled = false; }} }}
+      finally {{ if (shareEpoch === epoch) shareStop.disabled = false; }}
+    }};
+    shareCopy.onclick = async () => {{
+      if (!shareConnection) return;
+      try {{ await navigator.clipboard.writeText(JSON.stringify(shareConnection)); shareStatus.textContent = 'Copied the read-only connection.'; }}
+      catch (_err) {{ shareStatus.textContent = 'Clipboard unavailable. Allow clipboard access and try again.'; }}
+    }};
+    shareStop.onclick = async () => {{
+      const target = shareTarget, epoch = shareEpoch;
+      shareStop.disabled = true; shareIssue.disabled = true;
+      try {{
+        await apiFetch('/api/agent/shared-tabs', {{action:'revoke_target', target_id:target}});
+        if (shareEpoch !== epoch) return;
+        shareConnection = null; shareCopy.hidden = true; shareStatus.textContent = 'Access revoked for this tab.';
+      }} catch (err) {{ if (shareEpoch === epoch) shareStatus.textContent = err.message || 'Could not revoke tab access.'; }}
+      finally {{ if (shareEpoch === epoch) {{ shareIssue.disabled = false; shareStop.disabled = false; }} }}
+    }};
+    document.getElementById('shareClose').onclick = () => shareDialog.close();
+    shareDialog.addEventListener('close', () => {{ shareEpoch++; shareConnection = null; shareTarget = null; }});
+
     async function syncDaemon() {{
       const dot = document.getElementById('daemonDot'), lbl = document.getElementById('daemonLabel'), refreshBtn = document.getElementById('btnRefreshDaemon');
       if (!COBROWSE_ENABLED) {{ dot.classList.add('offline'); lbl.textContent = 'Private Mode'; return; }}
@@ -752,6 +804,7 @@ def build_luminara_newtab_html(
           }});
           const clsBtn = mkBtn('btn subtle', '×', async () => {{ clsBtn.disabled = true; try {{ await apiFetch('/api/agent/close', {{ target_id: t.target_id }}); syncDaemon(); }} catch (err) {{ notify(humanError(err)); clsBtn.disabled = false; }} }});
           clsBtn.setAttribute('aria-label', 'Close tab ' + (t.title || ''));
+          if (UI_KEY && /^https?:/i.test(t.url)) acts.append(mkBtn('btn subtle', 'Share read-only', () => showShare(t)));
           acts.append(hibBtn, clsBtn); row.append(focusBtn, acts); tBox.appendChild(row);
         }});
 

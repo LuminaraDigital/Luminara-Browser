@@ -9,9 +9,9 @@ Compare correct unique rows per minute with today's bulk implementation on the s
 
 ## Testable definition of done
 
-- [ ] Python client and MCP exercise a visible marker on both launch paths with isolated profiles.
+- [x] Python client and MCP exercise a visible marker on both launch paths with isolated profiles.
 - [ ] Two sessions have distinct grants. Revocation stops queued actions. Closed or replaced targets invalidate grants.
-- [ ] Six operations have typed contracts, explicit outcomes and negative tests.
+- [x] Six operations have typed contracts, explicit outcomes and negative tests.
 - [ ] Scalar validation and recipe replay return fresh data. Bounded Pi repair passes a second page.
 - [ ] A 100-page batch resumes without missing or duplicating records.
 - [ ] Ten paired cold/warm trials report median and range, p95 duration, exact precision and recall, failed URLs, memory and model use. Precision and recall each reach 99% and meet baseline. No unintended mutations.
@@ -43,6 +43,8 @@ Risks and assumptions: the primary metric is warm repeated extraction under equa
 - Phase 1 added a regression for allowed external interaction verbs. All seven facade tests passed. Independent reviewer ran the shared-tab test with a fixture bearer token and confirmed takeover rejection.
 - First 100-page calibration pair: cold 400/400 correct in 14.640 s, warm 400/400 in 14.021 s, with zero retries and mutations. Same-origin throttling has a 50 ms minimum request interval. The final comparison requires held-out, instrumented runs.
 - Strict suite after corrections: 104 tests passed in 95.374 s, zero skips. The independent Ponytail re-review cleared the oracle, comparison, sampled process memory and native action allowlist after fixes. Its focused rerun passed 3 oracle/comparison tests and 7 API tests. The fixture counts offline model calls and measures sampled RSS across the daemon and browser processes. Raw per-page calibration records are in `chromium-forge/outputs/catalog-baseline-100`.
+- Exact phase commit `3feafa6`: clean npm install, lint, typecheck, audit, production build and five real shell smoke stages passed on first attempts. Rust 14/14 and release passed. Wheel, source and standalone checks passed, 66/66 Forge modules reachable. Worker dry run passed (6 assets). Exact-archive strict suite ran 104 tests in 116.854 s, one launcher test skipped because only the browser's App directory had been copied. Copied the portable PowerShell launcher and ran the skipped AST test separately: 1/1 passed. The worktree strict suite had already exercised it. Local historical secret scan and exact archive scan each flagged five synthetic fixtures and one empty build setting; no actionable credential was identified in that scope.
+- Frozen held-out baseline: 10 pairs × 100 pages × 4 rows, seed 4912, 4-worker limit, Chrome 157.0.8103.50, Python 3.12.16. All 8,000 records correct, no duplicates, failed sources, retries, source mutations, model calls or tokens. Cold median 1,629.00 correct rows/minute, p95 16.248 s; warm median 1,695.78, p95 16.233 s. Maximum sampled aggregate RSS 664.37 MiB. Raw rows, module hashes and sample counts are in `chromium-forge/outputs/catalog-baseline-frozen`. Some baseline samples overlapped isolated gates on the same machine. Repeat paired runs under controlled load for a release claim.
 
 | Release item | Status for this revision | Required evidence |
 |---|---|---|
@@ -53,6 +55,19 @@ Risks and assumptions: the primary metric is warm repeated extraction under equa
 | Accessibility | Pending | Keyboard-only flow, accessible names and minimum-width layout |
 | Config and CI | Pending | Environment docs, Worker dry run, hosted CI on exact revision |
 | Docs and rollback | Pending | README, changelog and demonstrated fallback |
+
+### Phase 2 live checks
+
+- The portable host retains its trusted local CDP integration for existing clients. Outside agents receive a separate loopback URL, document-bound token and opaque tab ID. Processes allowed to access raw CDP remain trusted. The v4 shell uses a private stdio child and shares only the selected WebContentsView.
+- `py -3.12 -W error -m unittest discover -s tests -p test_portable_session.py -v` initially found a click reported as completed on a hidden tab even though no input reached the fixture. After adding a visibility check, 4/4 passed in 20.770 s. Independent page-state checks verified the foreground click, cross-tab isolation and a real queued request denied after revocation.
+- The Electron smoke initially failed twice while reading the fixture. Replaced the missing DOM table collection with the supported table lookup. The third `npm run smoke` passed 5/5 with zero console errors. Python REST and MCP read the same visible marker, a second tab at the same URL stayed private, and takeover and navigation revoked access. The lint gate also passed after two corrections. Verified launch layout is the v4 checkout launcher with Python 3 and the adjacent Forge tree.
+- Scoped sidecar subprocess tests passed 2/2. The typed agent API and live HTTP contract passed 11/11. Independent review and the complete phase gate are pending.
+- The isolated portable supervisor launched the bundled MV3 New Tab page. Its share, copy and revoke controls produced the expected catalog row through a separate client, rejected writes and returned HTTP 401 after revocation. The fixture intercepted clipboard writes.
+- Independent review found guard lifetime, in-page takeover, cross-session diagnostics and scoped tool schema defects. Writable portable grants now require an operator-enabled mutation guard. Scope tests verify that a grant leaves the operator's guard intact. Structured MCP extraction retains the projection and validation results. The hardware Escape test and blocked-response confidentiality check passed in the six-test live suite (30.265 s). The browser harness now tolerates Windows briefly locking its new DevToolsActivePort file.
+- The wheel's first standalone architecture check found the Electron sidecar unreachable. The new `python -m forge shell-bridge` command is the actual Electron entry point. Installed-wheel checks passed 11/11, covering all 70 modules. Rust passed 14/14 plus a locked release build and executable diagnostics. The Worker dry run included six assets and a 5.17 KiB compressed Worker. The clean shell archive passed install, lint, typecheck, audit, build and its first live smoke. Later changes to the MCP tool error response and sidecar invocation require another smoke run.
+- Strict suite after the first review corrections passed 119/119 in 149.200 s. The Windows startup retry changed the harness file hash outside the timed region. The comparison utility requires identical harness hashes. Use the corrected harness for both arms of any new paired comparison and preserve the original baseline evidence.
+- The independent reviewer cleared all findings after inspecting the dedicated CDP isolation world, the guard acknowledgement flag and the corrected MCP smoke assertion. Readiness regressions passed 2/2. Presence and portable scope tests passed 4/4 and 7/7. The clean shell gate repeated all six commands successfully with zero reported vulnerabilities and a 301.39 kB renderer (89.48 kB gzip). See `.research/phase2-shell-3feafa6-03/phase2-shell-evidence.md` and `.research/phase2-infra-3feafa6-02/phase2-infra-evidence.md`.
+- The full strict gate after final production fixes passed 122 tests in 202.042 s with zero skips. A focused follow-up verified native closed-target invalidation in 9.838 s. The reviewer inspected both hosts' close regressions.
 
 ---
 

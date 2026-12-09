@@ -9,6 +9,7 @@ import { replaySkill } from "./skill-replay";
 import { attachSessionGuards } from "./session-guards";
 import type { ShortcutHost } from "./window-shortcuts";
 import { createManagedWebView } from "./tab-view-factory";
+import type { SharedTab } from "./shared-tab";
 
 interface LiveTabEntry {
   record: TabRecord;
@@ -37,6 +38,7 @@ export class TabManager {
 
   constructor(opts: {
     win: BaseWindow;
+    sharing: SharedTab;
     webPreloadPath: string;
     shield: PrivacyShieldManager;
     firewall: MutationFirewallManager;
@@ -50,6 +52,7 @@ export class TabManager {
     onToast: (message: string) => void;
   }) {
     this.win = opts.win;
+    this.sharing = opts.sharing;
     this.webPreloadPath = opts.webPreloadPath;
     this.shield = opts.shield;
     this.firewall = opts.firewall;
@@ -64,6 +67,8 @@ export class TabManager {
   }
 
   private focusClock = 0;
+  public readonly sharing: SharedTab;
+
   private lastFocused: string | null = null;
 
   public rememberFocus(id: string | null): void {
@@ -361,6 +366,7 @@ export class TabManager {
   }
 
   private destroyView(entry: LiveTabEntry): void {
+    if (this.sharing.target === entry.record.id) this.sharing.revoke();
     this.replayGuards.delete(entry.record.id);
     if (!entry.view) return;
     const wc = entry.view.webContents;
@@ -387,7 +393,8 @@ export class TabManager {
       onRecordedNavStep: this.onRecordedNavStep,
       onCaptureMemory: (id) => void this.captureMemoryAfterLoad(id),
       onChanged: this.onChanged,
-      onToast: this.onToast
+      onToast: this.onToast,
+      sharing: this.sharing
     });
     this.webContentsToTabId.set(view.webContents.id, record.id);
     return view;

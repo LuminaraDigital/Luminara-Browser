@@ -13,7 +13,7 @@ from unittest.mock import MagicMock
 from forge.agent_server import LuminaraAgentRuntime
 from forge.cdp_client import CDPBridge, CDPError, PersonControlError, TabLeaseManager, terminate_browser_process
 from forge.models import ForkProfile
-from forge.presence import PresenceShield
+from forge.presence import ACTION_WINDOW_MS, PresenceShield
 from forge.verifier_agentic import find_chromium_binary
 
 FORGE_ROOT = Path(__file__).resolve().parent.parent
@@ -107,7 +107,9 @@ class TestPresenceLive(unittest.TestCase):
                 self.assertEqual(person_or_agent_clicks(), 1)
 
                 # Between agent actions the person's clicks are held.
-                js(tid, "window.__luminaraPresence.passUntil = 0; 1")
+                self.assertTrue(js(tid, "typeof window.__luminaraPresence === 'undefined'"))
+                self.assertTrue(js(tid, "typeof window.__luminaraTakeoverCount === 'undefined'"))
+                time.sleep(ACTION_WINDOW_MS / 1000 + 0.05)
                 self.assertEqual(person_or_agent_clicks(), 1)
 
                 # Escape hands control back: banner gone, input flows, agent refused exactly once.
@@ -121,6 +123,17 @@ class TestPresenceLive(unittest.TestCase):
                     rt.cdp.leases.check_allowed(tid, "agent-a")
                 rt.cdp.leases.check_allowed(tid, "agent-a")
                 self.assertIsNotNone(js(tid, "document.getElementById('__luminara_presence')"))
+
+                # The visible button takes over only on a browser-generated input event.
+                button = "document.querySelector('#__luminara_presence_host').shadowRoot.querySelector('button')"
+                js(tid, f"{button}.click()")
+                self.assertIsNotNone(js(tid, "document.getElementById('__luminara_presence')"))
+                point = js(tid, f"(() => {{ const r = {button}.getBoundingClientRect(); return [r.x+r.width/2,r.y+r.height/2] }})()")
+                rt.cdp.dispatch_mouse_click(tid, *point)
+                self.assertIsNone(js(tid, "document.getElementById('__luminara_presence')"))
+                with self.assertRaises(PersonControlError):
+                    rt.cdp.leases.check_allowed(tid, "agent-a")
+                rt.cdp.leases.check_allowed(tid, "agent-a")
 
                 # The human_takeover tool clears the shield as well.
                 rt.dispatch_tool("browser_act", {"action": "human_takeover", "target_id": tid})

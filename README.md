@@ -28,13 +28,16 @@ Luminara Browser v4.0.0 combines **134 Ungoogled-Chromium C++ privacy & Windows 
    Python agents can use the zero-dependency client without learning the 28 low-level tools:
 
    ```python
+   import os
    from forge.agent_client import LuminaraAgentClient
 
-   browser = LuminaraAgentClient(agent_id="research-agent")
-   browser.connect()
-   observed = browser.observe(query="Pricing", interactive_only=True)
-   browser.act("click", ref="e7")
-   data = browser.extract(schema={
+   browser = LuminaraAgentClient(agent_id="research-agent", token=os.getenv("LUMINARA_AGENT_TOKEN", ""))
+   connection = browser.connect()["data"]["browser"]
+   target_id = os.environ["LUMINARA_TARGET_ID"]  # ID of the tab selected by the operator
+   if not any(tab["target_id"] == target_id for tab in connection["tabs"]):
+       raise RuntimeError("The selected tab is unavailable")
+   observed = browser.observe(target_id=target_id, interactive_only=True)
+   data = browser.extract(target_id=target_id, schema={
        "type": "array",
        "items": {
            "type": "object",
@@ -42,7 +45,7 @@ Luminara Browser v4.0.0 combines **134 Ungoogled-Chromium C++ privacy & Windows 
            "required": ["plan", "price"],
        },
    })
-   browser.assist("Compare the visible plans and open the best-value option")
+   print(data["structured_data"])
    ```
 
    `observe`, deterministic `act`, and schema projection mirror Stagehand's compact ergonomics; `scrape`/`extract` provide ScrapeGraph-style multi-page jobs; `assist` delegates a bounded goal to Luminara's own agent. All calls still use per-agent tab leases, human preemption, mutation guards, redaction, and signed receipts.
@@ -67,6 +70,18 @@ Luminara Browser v4.0.0 combines **134 Ungoogled-Chromium C++ privacy & Windows 
 ---
 
 ## Developer Verification & Cloud Deployment
+
+### Share one tab with an outside agent
+
+On the portable Windows host, set `LUMINARA_AGENT_TOKEN` in the launch environment and start `Launch-Luminara-Browser.cmd`. Open the bundled New Tab page, find the website under **Live Tabs**, and select **Share read-only**. Check the site shown in the dialog, select **Create connection**, then **Copy connection**. Access lasts five minutes. To stop access earlier, open the same tab's sharing dialog and select **Revoke tab access**.
+
+In the v4 Electron shell, open a website, right-click in the page and select **Share this tab read-only and copy agent connection**. The shell copies a connection for the current document. Navigation, closing the tab and human takeover revoke access.
+
+Pass the copied JSON privately to the intended local client. It contains the scoped `base_url`, `target_id` and bearer `token`. A Python client can consume those values with `LuminaraAgentClient(connection["base_url"], token=connection["token"]).extract(target_id=connection["target_id"])`. An MCP client uses `<base_url>/api/agent/mcp` with the same bearer. Keep the operator passport and UI key with the operator.
+
+The portable host preserves the existing CDP endpoint for trusted programs on the same OS account. Give outside agents the scoped connection only. An operator requesting a writable grant through the management API must enable the tab's all-request mutation guard first. Granting and revoking a connection preserve that guard and its pending approvals. Input requires the person to select the tab. Escape in the top-level page revokes its grants when the page receives that key. Use the operator's New Tab dialog or desktop takeover control when focus is inside an embedded frame.
+
+The v4 checkout launcher runs the adjacent Forge sidecar with Python 3.11 or newer. Sharing also ends after one hour, hibernation or renderer failure. For a local rollback, revoke the connection and continue using the existing browser controls. The portable operator can revoke every grant for a tab from its sharing dialog.
 
 ### Reproduce the shared-tab check and catalog benchmark
 
