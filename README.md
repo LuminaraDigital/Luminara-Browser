@@ -68,6 +68,17 @@ Luminara Browser v4.0.0 combines **134 Ungoogled-Chromium C++ privacy & Windows 
 
 ## Developer Verification & Cloud Deployment
 
+### Reproduce the shared-tab check and catalog benchmark
+
+From `chromium-forge` on Windows, use the installed portable Chromium build and Python 3.12. The live test starts its own browser profile and daemon, reads a known SKU through the public Python client, then checks that a client-queued click is refused after takeover. Check the unittest output for an executed test when qualifying a release.
+
+```powershell
+py -3.12 -m unittest discover -s tests -p test_shared_tab_live.py -v
+py -3.12 -m forge benchmark-catalog --out outputs/catalog-baseline-run1 --label baseline --pairs 10 --pages 100 --held-out
+```
+
+Use a fresh output directory for each run. Measure the candidate with the same harness, browser, hardware, seed, concurrency and fixture settings, then run `py -3.12 -m forge compare-catalog outputs/catalog-baseline-run1 outputs/catalog-candidate-run1`. Each trial records returned rows and elapsed time so the comparison can count correct, unique records. The standalone Electron shell and the portable host are separate browser experiences. This fixture exercises the portable engine.
+
 Use Node.js 22 and the npm lockfile for the Electron shell. The native host uses Rust on Windows, and the Forge verification suite uses Python 3.12. Optional Forge environment variables are listed in [.env.example](.env.example). Enter Electron AI credentials through AI & Settings.
 
 Run the following from `luminara-shell` to verify and open the Windows shell.

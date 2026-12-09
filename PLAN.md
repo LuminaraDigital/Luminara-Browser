@@ -1,4 +1,62 @@
-# Browser audit repairs
+# Shared-tab and repeat scraping implementation
+
+Branch `codex/shared-tab-throughput` started at `47583f1` with the prior agent API and task plan in the working tree. Preserve that exact facade as the baseline. The older audit evidence below belongs to a separate release.
+
+An external agent should read the tab the person shared and stop acting when the person takes over.
+Pi should repair a failed read-only extraction within a specified budget and return a verified recipe.
+A repeated batch should return current records after interruptions and expose per-source outcomes.
+Compare correct unique rows per minute with today's bulk implementation on the same fixtures.
+
+## Testable definition of done
+
+- [ ] Python client and MCP exercise a visible marker on both launch paths with isolated profiles.
+- [ ] Two sessions have distinct grants. Revocation stops queued actions. Closed or replaced targets invalidate grants.
+- [ ] Six operations have typed contracts, explicit outcomes and negative tests.
+- [ ] Scalar validation and recipe replay return fresh data. Bounded Pi repair passes a second page.
+- [ ] A 100-page batch resumes without missing or duplicating records.
+- [ ] Ten paired cold/warm trials report median and range, p95 duration, exact precision and recall, failed URLs, memory and model use. Precision and recall each reach 99% and meet baseline. No unintended mutations.
+- [ ] Every phase has reproducible install, lint, typecheck, unit/integration, production build and independent review evidence.
+- [ ] Final review, pstack, CI, security, accessibility, performance, docs, changelog and rollback gates have current evidence.
+
+## Build loop phases
+
+1. Run the live portable-client test, six existing API tests and strict suite. Freeze a seeded baseline with the existing bulk engine. Review and commit the harness.
+2. Type the API and bind sessions to grants across REST and MCP. Add the opt-in shell adapter and demonstrate both launch paths.
+3. Add precise validation, fresh read-only recipe replay and bounded Pi repair. Compare cold and repeat behavior.
+4. Implement bounded, resumable batches, profile both paths and retain changes with measured benefit.
+5. Run held-out paired trials and both clients, fresh full review, pstack and final release checklist. Use local builds and Cloudflare dry run for deployment preparation.
+
+Detailed dependencies and acceptance tests are in [the implementation plan](tasks/plan.md). The runtime spans the Python stdlib Forge daemon, Rust Win32 supervisor and Electron/React/TypeScript shell using npm, Vite and esbuild. CI runs on Windows and Ubuntu. Wrangler serves the Worker and static portal. Provider keys and optional agent authentication are configured through the existing environment template or desktop settings.
+
+Risks and assumptions: the primary metric is warm repeated extraction under equal origin limits; the recorded ratio may fall below 100×. Any release claim requires measured results. Use disposable fixture profiles and fresh install directories. Human takeover can stop pending actions, while a dispatched action may already have reached the page. Feature-branch commits stay local during preparation. Hosted CI evidence requires a remote run of this revision. Never reuse the historical evidence below for these gates.
+
+## Current run evidence
+
+- Phase 0 inventory completed. `py -0p` outside the sandbox lists Python 3.12 and 3.11. The isolated test can use the existing portable Chromium binary. A separate Codex runtime also has Python 3.12.
+- Frozen baseline commit: `34e88c148c632a376d67e76063940d7518452313`. The benchmark records its module hashes and seed alongside the rows. Keep later candidate trials on the same seed sequence.
+- `py -3.12 -W error -m unittest discover -s tests -p test_agent_native_api.py -v` from `chromium-forge`: 6/6 passed. `py -3.12 -m unittest discover -s tests -p test_shared_tab_live.py -v`: one live test passed in 3.545 seconds, zero skips. The click was queued at the external client. This test does not exercise an in-flight server action or the v4 launcher.
+- Independent Phase 0 reviewer used the installed Ponytail skill because a standalone ponytail-review command was unavailable. Findings covered reproducible revision, gate ledger and final evidence. A fresh reviewer will apply thermo-nuclear-code-quality-review to the full diff. Pstack will check observable behavior, boundary validation, atomic state changes and unnecessary abstraction.
+- Gate commands: shell `npm ci`, `npm run lint`, `npm run typecheck`, `npm audit --audit-level=high`, `npm run build`, `npm run smoke`; Forge `py -3.12 -W error -m unittest discover -s tests -v` and wheel checks from CI; desktop `cargo test` and `cargo build --release`; Worker `wrangler deploy --dry-run`. Record each executed result below. Stop after three consecutive failures of one check.
+- Approval boundaries: ask before pushing to main, merging, deploying to production, running database migrations or deleting user files.
+- Clean archive gate at `34e88c1`: npm installed 83 packages, audited 84 and found zero vulnerabilities. Lint and typecheck passed. Build passed on approved retry after sandbox access denied. Vite produced 301.39 kB JS (89.48 kB gzip) and 21.56 kB CSS (4.85 kB gzip). All five smoke stages passed. Rust passed 14 tests and a locked release build. Wrangler dry run packaged six assets and a 5.17 KiB gzip Worker.
+- First strict suite: 100 tests, five failures. Four shared the architecture reachability check during harness integration. The fifth found external skill drift. Added benchmark CLI entry points and ran standalone wheel checks against 65 reachable modules. With explicit permission, verified the three installed skill documents against the prior Git blob, backed each up as `SKILL.md.pre-34e88c1.bak`, synced the current repo copy and verified SHA-256.
+- Phase 1 added a regression for allowed external interaction verbs. All seven facade tests passed. Independent reviewer ran the shared-tab test with a fixture bearer token and confirmed takeover rejection.
+- First 100-page calibration pair: cold 400/400 correct in 14.640 s, warm 400/400 in 14.021 s, with zero retries and mutations. Same-origin throttling has a 50 ms minimum request interval. The final comparison requires held-out, instrumented runs.
+- Strict suite after corrections: 104 tests passed in 95.374 s, zero skips. The independent Ponytail re-review cleared the oracle, comparison, sampled process memory and native action allowlist after fixes. Its focused rerun passed 3 oracle/comparison tests and 7 API tests. The fixture counts offline model calls and measures sampled RSS across the daemon and browser processes. Raw per-page calibration records are in `chromium-forge/outputs/catalog-baseline-100`.
+
+| Release item | Status for this revision | Required evidence |
+|---|---|---|
+| Clean build and tests | Pending | Clean install, typecheck, lint, production build, full test logs |
+| Security | Pending | Redacted history scan, dependency audit, grants, input and origin tests |
+| UI/error handling | Pending | Loading, empty, partial, failure and takeover in isolated app |
+| Performance | Pending | Bundle and query counts, memory, measured cache/replay benefit |
+| Accessibility | Pending | Keyboard-only flow, accessible names and minimum-width layout |
+| Config and CI | Pending | Environment docs, Worker dry run, hosted CI on exact revision |
+| Docs and rollback | Pending | README, changelog and demonstrated fallback |
+
+---
+
+# Browser audit repairs (historical)
 
 Fix the defects identified in the latest v4 Electron shell audit.
 Preserve existing profile data and keep user control reliable during replay.

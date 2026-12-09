@@ -14,6 +14,8 @@ from .ab_benchmark import run_ab_benchmark_suite
 from .agent_server import APP_VERSION, run_agent_daemon
 from .arch_ratchet import run_architecture_ratchet
 from .benchmark_100x import run_100x_benchmark_suite
+from .benchmark_catalog import configure_catalog_parser, run_catalog
+from .compare_catalog import compare as compare_catalog
 from .chromium_src import (
     audit_version_provenance,
     ensure_sparse_chromium_checkout,
@@ -133,6 +135,12 @@ def main(argv: list[str] | None = None) -> int:
     p_bench.add_argument("--out-json", type=Path, default=None)
     p_bench.add_argument("--out-md", type=Path, default=None)
 
+    p_catalog = sub.add_parser("benchmark-catalog", parents=[sub_common], help="Measure cold and warm bulk extraction on an isolated catalog")
+    configure_catalog_parser(p_catalog)
+    p_compare = sub.add_parser("compare-catalog", parents=[sub_common], help="Compare two paired catalog benchmark reports")
+    p_compare.add_argument("baseline", type=Path)
+    p_compare.add_argument("candidate", type=Path)
+
     p_port = sub.add_parser("build-portable", parents=[sub_common], help="Build a working portable Luminara Browser Windows x64 app")
     p_port.add_argument("--zip", type=Path, default=None)
     p_port.add_argument("--release", action="store_true", help="Scrub build-host UI keys and runtime outputs for clean public release ZIP packaging")
@@ -211,6 +219,14 @@ def main(argv: list[str] | None = None) -> int:
     win_repo = (args.windows_repo or def_win_for_root).resolve()
     profile_path = (args.profile or (forge_root / "fork.json")).resolve()
     in_repo_layout = (forge_root.parent / "ungoogled-chromium").is_dir()
+
+    if args.command == "benchmark-catalog":
+        run_catalog(args, forge_root)
+        return 0
+
+    if args.command == "compare-catalog":
+        print(json.dumps(compare_catalog(args.baseline, args.candidate), indent=2))
+        return 0
 
     if args.command == "init":
         prof = ForkProfile(

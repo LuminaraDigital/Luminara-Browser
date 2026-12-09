@@ -170,6 +170,8 @@ def dispatch_agent_native(runtime: Any, operation: str, body: dict[str, Any]) ->
             )
         else:
             action = _require_text(body, "action").lower()
+            if action not in {"click", "type", "select", "scroll", "navigate", "clear_hud"}:
+                raise ValueError("Unsupported external-agent action")
             if body.get("ref") and action in ("click", "type"):
                 result = runtime.dispatch_tool(
                     "browser_outline",

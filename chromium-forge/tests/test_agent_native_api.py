@@ -67,6 +67,12 @@ class AgentNativeAPITests(unittest.TestCase):
         self.assertEqual(assisted["delegated_to"], "luminara-agent")
         self.assertEqual(runtime.calls[-1][1]["agent_id"], "outside")
 
+    def test_external_actions_are_limited_to_browser_interactions(self) -> None:
+        runtime = _Runtime()
+        with self.assertRaisesRegex(ValueError, "Unsupported external-agent action"):
+            dispatch_agent_native(runtime, "act", {"action": "human_takeover"})
+        self.assertEqual(runtime.calls, [])
+
     def test_extract_projects_and_validates_json_schema(self) -> None:
         runtime = _Runtime()
         schema = {
