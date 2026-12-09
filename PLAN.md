@@ -16,7 +16,7 @@ Compare correct unique rows per minute with today's bulk implementation on the s
 - [x] A 100-page batch resumes without missing or duplicating records.
 - [x] Ten paired cold/warm trials report median and range, p95 duration, exact precision and recall, failed URLs, memory and model use. Precision and recall each reached 100% and matched baseline. No unintended mutations.
 - [x] Every phase has reproducible install, lint, typecheck, unit/integration, production build and independent review evidence.
-- [ ] Final review, pstack, CI, security, accessibility, performance, docs, changelog and rollback gates have current evidence.
+- [x] Final review, pstack, CI, security, accessibility, performance, docs, changelog and rollback gates have current evidence.
 
 ## Build loop phases
 
@@ -114,6 +114,12 @@ The exact clean build commands, per-command exit codes, lockfile and artifact di
 Ten final paired cold/warm trials exercised `c4ecac9` against the frozen, instrumentation-matched reference. Median paired speedup was 2.210× cold and 2.273× warm. The release client delivered 3,458.90 and 3,678.91 correct unique rows per minute respectively. Each of the 20 jobs returned 400/400 correct, with zero duplicates, failures, retries, mutations or model calls. All ten pairs improved in each mode. The 100× stretch target was unmet.
 
 The separately timed operator-issued site grants each delivered 8,000/8,000 correct rows across 20 jobs. The portable launcher's median throughput was 3,799.38 cold and 3,805.21 warm. Electron delivered 3,255.09 cold and 3,371.12 warm. The versioned [CSV](docs/agent-throughput-trials.csv) links each of the 80 final samples to its raw evidence by SHA-256.
+
+### Hosted CI and final sign-off
+
+Both hosted jobs passed on `48c9b5e` after the local verification and independent review of every trial record. The Windows job ran the native build and real Electron smoke. Ubuntu ran the Linux shell checks and Worker dry run. Each runner discovered 174 Python tests. The stock Windows image skipped 24 environment-dependent cases and Ubuntu skipped 26. The pinned Windows release environment ran all 174 with zero skips. GitHub issued an advisory for existing third-party Actions that declare Node 20. [Hosted run 48234193484](https://github.com/LuminaraDigital/Luminara-Browser/actions/runs/48234193484) · [Draft release PR](https://github.com/LuminaraDigital/Luminara-Browser/pull/2)
+
+The final report and CSV include all 80 raw-file hashes and 32,000 correct records. The independent reviewer recalculated every rate and pair ratio. A new history and tracked-tree scan at `48c9b5e` confirmed the same six known matches across 25 reachable commits and 505 tracked files. Rebuilding the non-editable wheel at that commit incorporated the updated README and passed all 11 CLI checks. Its SHA-256 is `30373db0c660c5d012f04a528f076b90e29e6064a2267e637070c511ebc056ac`. Security and wheel evidence are in `.research/release-readiness-48c9b5e` and `.research/final-doc-wheel-48c9b5e`.
 
 ---
 
