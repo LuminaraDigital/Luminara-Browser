@@ -21,6 +21,7 @@ export interface TabViewFactoryOpts {
   webPreloadPath: string;
   shortcutHost: ShortcutHost;
   allowDataHtml: boolean;
+  isReplayGuarded: () => boolean;
   isRecordingTab: (tabId: string) => boolean;
   onOpenNewTab: (spaceId: string, url: string, background: boolean) => void;
   onRecordedNavStep: (tabId: string, url: string) => void;
@@ -50,7 +51,7 @@ export function createManagedWebView(opts: TabViewFactoryOpts): WebContentsView 
   });
 
   wc.setWindowOpenHandler(({ url, disposition }) => {
-    if (isAllowedWebNavigation(url, false)) {
+    if (!opts.isReplayGuarded() && isAllowedWebNavigation(url, false)) {
       opts.onOpenNewTab(record.spaceId, url, disposition === "background-tab");
     }
     return { action: "deny" };

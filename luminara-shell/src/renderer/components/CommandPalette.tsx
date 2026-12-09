@@ -17,7 +17,7 @@ interface CommandPaletteProps {
   skills: WebSkill[];
   onClose: () => void;
   onActivateTab: (tabId: string) => void;
-  onOpenUrl: (input: string) => void;
+  onOpenUrl: (input: string, spaceId?: string) => void;
   onAskTeam: (prompt: string) => void;
   onRunAction: (action: "new-tab" | "lens" | "inbox" | "routines" | "settings" | "theme" | "split") => void;
   onReplaySkill: (skillId: string) => void;
@@ -113,7 +113,7 @@ export function CommandPalette(props: CommandPaletteProps): React.JSX.Element | 
           group: `${mem.spaceId} Space memory`,
           title: mem.title,
           subtitle: `${mem.domain} · ${mem.snippet.slice(0, 64)}`,
-          run: () => props.onOpenUrl(mem.url)
+          run: () => props.onOpenUrl(mem.url, mem.spaceId)
         });
       }
     }

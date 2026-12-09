@@ -294,7 +294,7 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
         </label>
 
         <label><input type="checkbox" checked={rememberPages} disabled={!rememberPages && (!props.settings.encryptionAvailable || props.settings.memoriesLocked)} onChange={e => setRememberPages(e.target.checked)} /> Remember visited pages and excerpts in encrypted Space memory</label>
-        {props.settings.memoriesLocked && <p role="status">Saved page memories are locked. Restart after restoring access to this Windows profile, or clear memories to start over.</p>}
+        {props.settings.memoriesLocked && <p role="status">Saved page memories are locked. Restore access to this profile and restart Luminara to try again.</p>}
         <button type="button" className="btn-ghost" disabled={saving}
           onClick={() => { if (window.confirm("Clear saved page memories from all Spaces?")) void save({ clearMemories: true }, false); }}>
           Clear saved page memories

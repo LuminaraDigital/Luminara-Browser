@@ -364,6 +364,11 @@
   border-color: var(--accent-brand);
 }
 
+.chat-source-list {
+  max-height: min(12rem, 25vh);
+  overflow-y: auto;
+}
+
 @media (max-width: 1024px) {
   .team-drawer {
     width: 296px;

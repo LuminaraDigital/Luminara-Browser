@@ -103,9 +103,8 @@ export function App(): React.JSX.Element {
       if (paletteOpen) setPaletteOpen(false);
       else if (settingsOpen) setSettingsOpen(false);
       else if (findOpen) closeFind();
-      else if (snapshot?.coPresence.active) {
-        void window.luminaraShell.takeWheel();
-        showToast("You have the wheel.");
+      else if (snapshot?.coPresence.canTakeWheel) {
+        takeWheel();
       }
     }
   });
@@ -116,19 +115,24 @@ export function App(): React.JSX.Element {
     if (mode === "lens") void refreshLiveLens();
   };
 
-  const openUrlInActiveSpace = async (input: string) => {
+  const openUrlInActiveSpace = async (input: string, spaceId?: string) => {
     if (!snapshot) return;
-    await window.luminaraShell.openTab(snapshot.activeSpaceId, input, null, false);
-    setStageMode("web");
+    try {
+      await window.luminaraShell.openTab(spaceId ?? snapshot.activeSpaceId, input, null, false);
+      setStageMode("web");
+    } catch {
+      showToast("Could not open this page in its Space.");
+    }
   };
 
+  const visibleTab = stageMode === "web" ? activeTab : null;
   const sendBotChat = (prompt: string, sourceTabIds?: string[]) => {
     if (!snapshot) return;
     setDrawerOpen(true);
     void chat.sendMessage({
       botId: selectedBotId,
       spaceId: snapshot.activeSpaceId,
-      activeTabId: snapshot.activeTabId,
+      activeTabId: visibleTab?.id ?? null,
       sourceTabIds,
       mode: botMode,
       prompt
@@ -157,13 +161,16 @@ export function App(): React.JSX.Element {
     });
   };
 
+  const takeWheel = () => void window.luminaraShell.takeWheel()
+    .then(() => showToast("You have the wheel."))
+    .catch(() => showToast("Could not stop the current operation."));
   const replaySkill = (skillId: string) => {
     if (!snapshot?.activeTabId) {
       showToast("Open a web tab first to replay a skill.");
       return;
     }
     setStageMode("web");
-    void window.luminaraShell.replayWebSkill(skillId, snapshot.activeTabId).then((r) => showToast(r.message));
+    void window.luminaraShell.replayWebSkill(skillId, snapshot.activeTabId).then(r => showToast(r.message)).catch(reportProfileError);
   };
 
   if (!snapshot || !activeSpace || !selectedBot) {
@@ -345,7 +352,7 @@ export function App(): React.JSX.Element {
         <CoPresenceBar
           coPresence={snapshot.coPresence}
           toast={toast}
-          onTakeWheel={() => void window.luminaraShell.takeWheel()}
+          onTakeWheel={takeWheel}
         />
       </main>
 
@@ -359,10 +366,12 @@ export function App(): React.JSX.Element {
           messages={chat.chatByBot[`${snapshot.activeSpaceId}/${selectedBot.id}`] ?? []}
           loading={chat.isBotLoading(selectedBot.id)}
           errorText={chat.getBotError(selectedBot.id)}
-          activeTab={activeTab}
+          activeTab={visibleTab}
           pendingApprovals={snapshot.pendingApprovals}
           settings={snapshot.settings}
-          key={`${snapshot.activeSpaceId}:${activeTab?.id ?? ''}`}
+          key={`${snapshot.activeSpaceId}:${visibleTab?.id ?? ""}`}
+          draft={chat.getDraft(selectedBot.id)}
+          onDraftChange={text => chat.setDraft(selectedBot.id, text)}
           sourceTabs={snapshot.tabs.filter(t => t.spaceId === snapshot.activeSpaceId && !t.hibernated)}
           onSend={sendBotChat}
           onAbort={() => chat.abort(selectedBot.id)}
@@ -402,7 +411,7 @@ export function App(): React.JSX.Element {
           void window.luminaraShell.activateTab(id);
           setStageMode("web");
         }}
-        onOpenUrl={(input) => void openUrlInActiveSpace(input)}
+        onOpenUrl={(input, spaceId) => void openUrlInActiveSpace(input, spaceId)}
         onAskTeam={(prompt) => sendBotChat(prompt)}
         onRunAction={(action) => {
           if (action === "lens" || action === "inbox" || action === "routines") openStage(action);

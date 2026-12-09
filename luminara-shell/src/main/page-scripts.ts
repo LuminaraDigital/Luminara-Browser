@@ -18,6 +18,7 @@ export const PAGE_EXTRACT_SCRIPT = `(() => {
     }
   } catch {}
   return {
+    url: location.href,
     title,
     textExcerpt: bodyText.slice(0, 1400),
     wordCount: words,
@@ -28,62 +29,48 @@ export const PAGE_EXTRACT_SCRIPT = `(() => {
   };
 })()`;
 
-export function buildReplayScript(steps: RecordedStep[]): string {
-  const serialized = JSON.stringify(steps);
-  return `(async () => {
-    const steps = ${serialized};
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    const inputSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-    const areaSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
-    let completed = 0;
-
-    for (const step of steps) {
+export function buildReplayStep(step: RecordedStep, expectedUrl: string, followingSubmit?: string): string {
+  return `(() => {
+    if (location.href !== ${JSON.stringify(expectedUrl)}) return false;
+    const step = ${JSON.stringify(step)};
+    const matches = document.querySelectorAll(step.selector);
+    if (matches.length !== 1) return false;
+    const el = matches[0];
+    if (el.matches(':disabled') || el.closest('[inert]')) return false;
+    if (step.action === 'click' && el instanceof HTMLElement) {
+      if (el instanceof HTMLAnchorElement && el.target && el.target !== '_self') return false;
+      const submitSelector = ${JSON.stringify(followingSubmit ?? "")};
+      const form = 'form' in el && el.form;
+      const submitTarget = submitSelector ? document.querySelectorAll(submitSelector) : [];
+      let submitted = false;
+      const observe = () => { submitted = true; };
+      if (form && submitTarget.length === 1 && submitTarget[0] === form) form.addEventListener('submit', observe, true);
       try {
-        if (step.action === 'navigate') {
-          completed += 1;
-          continue;
-        }
-        const el = document.querySelector(step.selector);
-        if (!el) continue;
-
-        if (step.action === 'click' && el instanceof HTMLElement) {
-          el.focus();
-          el.click();
-          completed += 1;
-        } else if (step.action === 'input') {
-          if (el instanceof HTMLInputElement) {
-            if ((el.type || '').toLowerCase() === 'password') continue;
-            el.focus();
-            if (inputSetter) inputSetter.call(el, step.valuePreview);
-            else el.value = step.valuePreview;
-            el.dispatchEvent(new Event('input', { bubbles: true }));
-            el.dispatchEvent(new Event('change', { bubbles: true }));
-            completed += 1;
-          } else if (el instanceof HTMLTextAreaElement) {
-            el.focus();
-            if (areaSetter) areaSetter.call(el, step.valuePreview);
-            else el.value = step.valuePreview;
-            el.dispatchEvent(new Event('input', { bubbles: true }));
-            el.dispatchEvent(new Event('change', { bubbles: true }));
-            completed += 1;
-          } else if (el instanceof HTMLSelectElement) {
-            el.value = step.valuePreview;
-            el.dispatchEvent(new Event('change', { bubbles: true }));
-            completed += 1;
-          }
-        } else if (step.action === 'submit') {
-          const form = el instanceof HTMLFormElement ? el : el.closest('form');
-          if (form) {
-            if (typeof form.requestSubmit === 'function') form.requestSubmit();
-            else form.submit();
-            completed += 1;
-          }
-        }
-      } catch {
-        // Continue remaining steps safely
+        el.click();
+        return submitted ? 'submitted' : true;
+      } finally {
+        if (form) form.removeEventListener('submit', observe, true);
       }
-      await sleep(120);
     }
-    return completed;
+    if (step.action === 'input' && (el instanceof HTMLInputElement ||
+      el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement)) {
+      if ((el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && el.readOnly) return false;
+      if (el instanceof HTMLInputElement && ['password', 'hidden', 'file'].includes(el.type)) return false;
+      if (step.valuePreview === '[redacted]') return false;
+      if (el instanceof HTMLSelectElement && !Array.from(el.options).some(option => option.value === step.valuePreview && !option.disabled && !option.closest('optgroup:disabled'))) return false;
+      el.value = step.valuePreview;
+      if (el.value !== step.valuePreview) return false;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    }
+    if (step.action === 'submit') {
+      const form = el?.closest('form');
+      if (form && form.reportValidity()) {
+        HTMLFormElement.prototype.requestSubmit.call(form);
+        return true;
+      }
+    }
+    return false;
   })()`;
 }
