@@ -52,6 +52,14 @@ const requiredDist = [
 for (const rel of requiredDist) {
   assert.ok(fs.existsSync(path.join(rootDir, rel)), `Missing build output: ${rel}`);
 }
+const distAssetFiles = fs.readdirSync(path.join(rootDir, "dist/renderer/assets"));
+assert.ok(distAssetFiles.some((n) => /^luminara-logo-.*\.png$/.test(n)), "Bundled luminara-logo PNG missing from dist/renderer/assets");
+assert.ok(distAssetFiles.some((n) => /^luminara-icon-256-.*\.png$/.test(n)), "Bundled luminara-icon-256 PNG missing from dist/renderer/assets");
+for (const assetRel of ["src/renderer/assets/luminara-logo.png", "src/renderer/assets/luminara-icon-256.png"]) {
+  const buf = fs.readFileSync(path.join(rootDir, assetRel));
+  assert.equal(buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), true, `${assetRel} is not a PNG`);
+  assert.equal(buf[25], 6, `${assetRel} must be RGBA color type (6) for transparent dark/light surfaces`);
+}
 
 // 3. Compile & unit-test main process modules via esbuild into temp dir
 console.log("[smoke] 3/5 Running unit tests on privacy-shield, mutation-firewall, store, bot-brain, session-guards...");
@@ -343,6 +351,11 @@ assert.equal(guardsMod.isWebPermissionAllowed("media"), false);
 assert.equal(guardsMod.isWebPermissionAllowed("notifications"), false);
 assert.equal(guardsMod.isWebPermissionAllowed("fullscreen"), true);
 assert.equal(guardsMod.isWebPermissionAllowed("clipboard-sanitized-write"), true);
+const fakeFrame = { url: "file:///C:/Luminara/dist/renderer/index.html" };
+const fakeShell = { id: 1, mainFrame: fakeFrame };
+assert.equal(guardsMod.isTrustedShellSender({ sender: { id: 1 }, senderFrame: fakeFrame }, fakeShell, "file:///c:/Luminara/dist/renderer/index.html"), true);
+assert.equal(guardsMod.isTrustedShellSender({ sender: { id: 1 }, senderFrame: { url: "https://evil.example/" } }, fakeShell, "file:///c:/Luminara/dist/renderer/index.html"), false);
+assert.equal(guardsMod.isTrustedShellSender({ sender: { id: 2 }, senderFrame: fakeFrame }, fakeShell, "file:///C:/Luminara/dist/renderer/index.html"), false);
 console.log("[smoke]   BotBrain + Security Guards PASS (SSRF block, localhost routing, step redaction, permissions)");
 
 // 4. Boot REAL Electron binary unless LUMINARA_SMOKE_UNIT_ONLY=1

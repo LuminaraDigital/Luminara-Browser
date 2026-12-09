@@ -1,4 +1,4 @@
-import { session, type Session } from "electron";
+import { session, type IpcMainInvokeEvent, type Session, type WebContents } from "electron";
 import type { PrivacyShieldManager } from "./privacy-shield";
 import type { MutationFirewallManager } from "./mutation-firewall";
 import type { TabRecord } from "../shared/types";
@@ -29,6 +29,16 @@ export function hardenShellSession(shellSession: Session): void {
   shellSession.setPermissionRequestHandler((_wc, _permission, callback) => {
     callback(false);
   });
+}
+
+function normalizeLocalFileUrl(raw: string): string {
+  return raw.replace(/^(file:\/\/\/[A-Za-z]:)/, (m) => m.toLowerCase());
+}
+
+export function isTrustedShellSender(event: IpcMainInvokeEvent, shell: WebContents | undefined, url: string): boolean {
+  return Boolean(shell && event.sender.id === shell.id && event.senderFrame
+    && event.senderFrame === shell.mainFrame
+    && normalizeLocalFileUrl(event.senderFrame.url) === normalizeLocalFileUrl(url));
 }
 
 export function attachSessionGuards(partition: string, deps: SessionGuardDeps): void {

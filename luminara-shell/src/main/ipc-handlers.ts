@@ -24,6 +24,7 @@ import {
   validateHttpUrl
 } from "./bot-brain";
 import type { TabManager } from "./tab-manager";
+import { isTrustedShellSender } from "./session-guards";
 
 export const IDLE_COPRESENCE: CoPresenceState = {
   active: false,
@@ -35,6 +36,7 @@ export const IDLE_COPRESENCE: CoPresenceState = {
 };
 
 export interface ShellRuntimeContext {
+  shellDocumentUrl: string;
   getWindow: () => BaseWindow | null;
   getShellView: () => WebContentsView | null;
   store: LocalStore;
@@ -72,8 +74,9 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
     fn: (ev: IpcMainInvokeEvent, ...args: A) => R
   ): void {
     ipcMain.handle(channel, (ev, ...args) => {
-      const shellId = ctx.getShellView()?.webContents.id;
-      if (!shellId || ev.sender.id !== shellId) throw new Error("Unauthorized IPC sender");
+      if (!isTrustedShellSender(ev, ctx.getShellView()?.webContents, ctx.shellDocumentUrl)) {
+        throw new Error("Unauthorized IPC sender");
+      }
       return fn(ev, ...(args as A));
     });
   }

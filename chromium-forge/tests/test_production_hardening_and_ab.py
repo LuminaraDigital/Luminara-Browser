@@ -503,10 +503,26 @@ class TestProductionHardeningAndAB(unittest.TestCase):
             self.assertIn("storage", manifest.get("permissions", []))
 
         cf_pub = STUDIO_ROOT / "cloudflare" / "public"
-        for asset in ("luminara-logo.webp", "icon48.png", "icon128.png"):
+        for asset in ("luminara-logo.webp", "icon16.png", "icon48.png", "icon128.png"):
             self.assertTrue((cf_pub / asset).is_file(), f"Missing Cloudflare portal asset: {asset}")
+        for png_name in ("icon16.png", "icon48.png", "icon128.png"):
+            raw = (cf_pub / png_name).read_bytes()
+            self.assertTrue(raw.startswith(b"\x89PNG\r\n\x1a\n"))
+            self.assertEqual(raw[25], 6, f"{png_name} must be RGBA color type 6")
+        try:
+            from PIL import Image
+            with Image.open(cf_pub / "luminara-logo.webp") as webp_im:
+                self.assertEqual(webp_im.mode, "RGBA")
+                self.assertEqual(webp_im.getpixel((0, 0))[3], 0, "Logo corners must remain transparent")
+                self.assertGreater(webp_im.getpixel((webp_im.width // 2, webp_im.height // 2))[3], 200)
+        except ImportError:
+            pass
         self.assertFalse((cf_pub / "favicon.svg").exists(), "Legacy green-dot favicon.svg should be removed")
-        self.assertNotIn(".innerHTML", (cf_pub / "app.js").read_text(encoding="utf-8"))
+        cf_html = (cf_pub / "index.html").read_text(encoding="utf-8")
+        cf_js = (cf_pub / "app.js").read_text(encoding="utf-8")
+        self.assertIn('id="portalSplash"', cf_html)
+        self.assertIn('id="btnPortalReplaySplash"', cf_html)
+        self.assertNotIn(".innerHTML", cf_js)
 
 
 if __name__ == "__main__":

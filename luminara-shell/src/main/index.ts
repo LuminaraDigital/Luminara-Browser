@@ -17,9 +17,12 @@ import { BotBrain, sanitizeRecordedStep } from "./bot-brain";
 import { TabManager } from "./tab-manager";
 import { IDLE_COPRESENCE, registerShellIpc } from "./ipc-handlers";
 import { hardenShellSession } from "./session-guards";
+import { verifySplashAndLogo } from "./smoke-splash";
 import { attachWindowShortcuts, type ShortcutHost } from "./window-shortcuts";
 
 const IS_SMOKE = process.env.LUMINARA_SMOKE_TEST === "1";
+const rendererHtml = path.resolve(__dirname, "../renderer/index.html");
+const shellDocumentUrl = pathToFileURL(rendererHtml).href;
 
 function resolveBackgroundColor(theme: ThemeMode): string {
   const dark = theme === "dark" || (theme === "system" && nativeTheme.shouldUseDarkColors);
@@ -170,8 +173,7 @@ function startRoutineScheduler(): void {
 
 function createWindow(): void {
   const settings = store.getPublicSettings();
-  const rendererHtml = path.resolve(__dirname, "../renderer/index.html");
-  const allowedShellUrl = pathToFileURL(rendererHtml).href.toLowerCase();
+  const allowedShellUrl = shellDocumentUrl.toLowerCase();
 
   mainWindow = new BaseWindow({
     title: "Luminara Browser",
@@ -313,6 +315,8 @@ async function runElectronSmokeVerification(): Promise<void> {
     }))()`
   )) as { rootChildren: number; title: string; hasApi: boolean; bodyTextLen: number };
 
+  const splashAndLogoOk = await verifySplashAndLogo(shellView.webContents);
+
   const settingsFailureVisible = await shellView.webContents.executeJavaScript(`(async () => {
     const waitFor = async (selector) => {
       for (let i = 0; i < 60; i++) {
@@ -330,19 +334,8 @@ async function runElectronSmokeVerification(): Promise<void> {
     return Boolean(error?.textContent.includes('Could not save changes to this profile'));
   })()`);
 
-  const testTab = tabManager.openTab(
-    "research",
-    "data:text/html,<h1>Luminara%20Tab%20OK</h1><p>$49/mo</p>"
-  );
-  tabManager.syncLayout({
-    x: 248,
-    y: 48,
-    width: 820,
-    height: 760,
-    visible: true,
-    activeTabId: testTab.id,
-    splitTabId: null
-  });
+  const testTab = tabManager.openTab("research", "data:text/html,<h1>Luminara%20Tab%20OK</h1><p>$49/mo</p>");
+  tabManager.syncLayout({ x: 248, y: 48, width: 820, height: 760, visible: true, activeTabId: testTab.id, splitTabId: null });
   await tabManager.waitForTabLoad(testTab.id, 4000);
   const snap = await tabManager.readTabSnapshot(testTab.id);
   const hibernated = tabManager.hibernateTab(testTab.id);
@@ -359,26 +352,21 @@ async function runElectronSmokeVerification(): Promise<void> {
   tabManager.closeTab(testTab.id);
 
   const ok =
-    domCheck.rootChildren > 0 &&
-    domCheck.hasApi &&
-    domCheck.bodyTextLen > 40 &&
-    consoleErrors.length === 0 &&
-    hibernated &&
-    woke && restored && fallback && settingsFailureVisible &&
-    Boolean(snap?.prices.includes("$49/mo"));
+    domCheck.rootChildren > 0 && domCheck.hasApi && domCheck.bodyTextLen > 40 &&
+    consoleErrors.length === 0 && hibernated && woke && restored && fallback &&
+    splashAndLogoOk && settingsFailureVisible && Boolean(snap?.prices.includes("$49/mo"));
 
-  console.log(
-    JSON.stringify({
-      event: ok ? "SMOKE_OK" : "SMOKE_FAIL",
-      domCheck,
-      consoleErrors,
-      settingsFailureVisible,
-      tabExtractedPrices: snap?.prices ?? [],
-      hibernated,
-      woke,
-      botsLoaded: brain.getBots().length
-    })
-  );
+  console.log(JSON.stringify({
+    event: ok ? "SMOKE_OK" : "SMOKE_FAIL",
+    domCheck,
+    consoleErrors,
+    splashAndLogoOk,
+    settingsFailureVisible,
+    tabExtractedPrices: snap?.prices ?? [],
+    hibernated,
+    woke,
+    botsLoaded: brain.getBots().length
+  }));
   app.exit(ok ? 0 : 1);
 }
 
@@ -404,6 +392,7 @@ app.whenReady().then(() => {
   brain = new BotBrain(resolvePiBotBuiltinDir());
 
   registerShellIpc({
+    shellDocumentUrl,
     getWindow: () => mainWindow,
     getShellView: () => shellView,
     store,
