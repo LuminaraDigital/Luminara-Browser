@@ -10,6 +10,7 @@ Hardened production upgrades:
 from __future__ import annotations
 
 import csv
+from html import unescape
 from html.parser import HTMLParser
 import io
 import json
@@ -17,6 +18,21 @@ import math
 import re
 import time
 from typing import Any
+
+MAX_CAPTURE_BYTES = 250_000
+
+# Read the live top document in an isolated world, without installing marks or
+# dialog handlers. encodeInto reports how many complete UTF-16 units fit.
+READ_DOCUMENT_JS = r"""
+(() => {
+  const html = document.documentElement?.outerHTML || '';
+  const limit = __MAX_CAPTURE_BYTES__;
+  const read = html.length <= limit / 3 ? html.length :
+    new TextEncoder().encodeInto(html, new Uint8Array(limit)).read;
+  return {url: location.href, outer_html: html.slice(0, read),
+          capture_incomplete: !document.documentElement || read < html.length};
+})()
+""".replace("__MAX_CAPTURE_BYTES__", str(MAX_CAPTURE_BYTES))
 
 DIALOG_SUPERVISOR_INIT_JS = r"""
 (() => {
@@ -88,7 +104,8 @@ DOM_SNAPSHOT_JS_TEMPLATE = r"""
       if (fr.contentWindow && sup && sup.hookWindow) sup.hookWindow(fr.contentWindow);
     } catch (_e) {}
   });
-  const cleanOuterHtml = document.documentElement ? document.documentElement.outerHTML.slice(0, 250000) : '';
+  const sourceHtml = document.documentElement ? document.documentElement.outerHTML : '';
+  const cleanOuterHtml = sourceHtml.slice(0, 250000);
 
   function cssPath(el) {
     if (el.id && /^[a-zA-Z][\w-]*$/.test(el.id)) return '#' + CSS.escape(el.id);
@@ -233,12 +250,15 @@ DOM_SNAPSHOT_JS_TEMPLATE = r"""
     url: location.href,
     title: document.title,
     origin: location.origin,
+    ready_state: document.readyState,
+    response_status: (() => { try { return performance.getEntriesByType("navigation")[0]?.responseStatus || 0; } catch { return 0; } })(),
     viewport: { width: window.innerWidth, height: window.innerHeight, scrollY: Math.round(window.scrollY) },
     gate_detected: gateType,
     pending_dialogs: supOut.pending.slice(-10),
     recent_dialogs: supOut.recent.slice(-10),
     elements,
-    outer_html: cleanOuterHtml
+    outer_html: cleanOuterHtml,
+    capture_incomplete: sourceHtml.length > cleanOuterHtml.length
   };
 })()
 """
@@ -248,6 +268,26 @@ def build_dom_snapshot_js(show_badges: bool = True, agent_label: str = "Luminara
     return DOM_SNAPSHOT_JS_TEMPLATE.replace(
         "__SHOW_BADGES__", "true" if show_badges else "false"
     ).replace("__AGENT_LABEL__", json.dumps(str(agent_label)[:64]))
+
+
+_PASSIVE_TABLE_TAGS = re.compile(
+    r"<!doctype\s+html\s*>|</?(?:html|head|title|body|main|section|article|div|p|h[1-6]|"
+    r"table|caption|thead|tbody|tfoot|tr|th|td|span|strong|b|em|i)\s*>", re.IGNORECASE | re.ASCII)
+
+
+def is_passive_table_html(html: str) -> bool:
+    """Admit only small attribute-free table documents. Unknown markup takes the normal render path."""
+    if not isinstance(html, str) or len(html) > 250000:
+        return False
+    lower = html.lower()
+    if not all(tag in lower for tag in ("<table>", "<th>", "<td>")):
+        return False
+    text = _PASSIVE_TABLE_TAGS.sub("", html)
+    if "<" in text:
+        return False
+    visible = "".join(unescape(text).lower().split())
+    return not any(marker in visible for marker in (
+        "verifyyouarehuman", "securitycheck", "enablejavascriptandcookiestocontinue"))
 
 
 def build_dialog_control_js(action: str = "status", prompt_text: str = "", dialog_id: str | None = None) -> str:
@@ -435,6 +475,9 @@ class _StructuredDOMParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self._skip_stack: list[str] = []
+        self.capture_incomplete = False
+        self.list_truncated = False
+        self.links_truncated = False
         self._active_block = ""
         self._buf: list[str] = []
         self.title = ""
@@ -475,6 +518,8 @@ class _StructuredDOMParser(HTMLParser):
             or attr_map.get("aria-hidden", "").lower() == "true"
             or (style_raw and _HIDDEN_STYLE_RE.search(style_raw))
         ):
+            if self._in_table and t in {"td", "th"}:
+                self.capture_incomplete = True
             if t not in self.VOID_TAGS:
                 self._skip_stack.append(t)
             return
@@ -498,16 +543,28 @@ class _StructuredDOMParser(HTMLParser):
         elif t == "a" and attr_map.get("href", "").startswith(("http://", "https://")):
             self._link_href = attr_map["href"]
             self._link_buf = []
-        elif t == "table" and len(self.tables) < 6:
+        elif t == "table":
+            if self._in_table or len(self.tables) >= 6:
+                self.capture_incomplete = True
+                self._skip_stack.append(t)
+                return
             self._in_table = True
             self._cur_table = []
         elif t == "tr" and self._in_table:
             self._cur_row = []
-        elif t in ("td", "th") and self._in_table and len(self._cur_row) < 40:
+        elif t in ("td", "th") and self._in_table:
+            if len(self._cur_row) >= 40:
+                self.capture_incomplete = True
+                return
+            if any(attr_map.get(key, "1") != "1" for key in ("rowspan", "colspan")):
+                self.capture_incomplete = True
             self._in_cell = True
             self._cell_buf = []
-        elif t in ("ul", "ol") and len(self.lists) < 10 and self._cur_list is None:
-            self._cur_list = []
+        elif t in ("ul", "ol") and self._cur_list is None:
+            if len(self.lists) < 10:
+                self._cur_list = []
+            else:
+                self.list_truncated = True
         elif t == "li" and self._cur_list is not None:
             self._in_li = True
             self._li_buf = []
@@ -551,18 +608,22 @@ class _StructuredDOMParser(HTMLParser):
             ltxt = re.sub(r"\s+", " ", "".join(self._link_buf)).strip()
             if ltxt and len(self.links) < 50:
                 self.links.append({"text": ltxt[:80], "url": self._link_href})
+                if len(ltxt) > 80:
+                    self.links_truncated = True
+            elif ltxt:
+                self.links_truncated = True
             self._link_href = None
         elif t in ("td", "th") and self._in_cell:
             cell = re.sub(r"\s+", " ", "".join(self._cell_buf)).strip()
+            if len(cell) > 300:
+                self.capture_incomplete = True
             self._cur_row.append(cell[:300])
             self._in_cell = False
         elif t == "tr" and self._in_table:
-            if any(self._cur_row) and len(self._cur_table) < 60:
+            if len(self._cur_table) < 60:
                 self._cur_table.append(self._cur_row)
-            if len(self._cur_table) >= 60:
-                self.tables.append(self._cur_table)
-                self._cur_table = []
-                self._in_table = False
+            else:
+                self.capture_incomplete = True
         elif t == "table" and self._in_table:
             if self._cur_table:
                 self.tables.append(self._cur_table)
@@ -571,6 +632,10 @@ class _StructuredDOMParser(HTMLParser):
             item = re.sub(r"\s+", " ", "".join(self._li_buf)).strip()
             if item and len(self._cur_list) < 25:
                 self._cur_list.append(item[:240])
+                if len(item) > 240:
+                    self.list_truncated = True
+            elif item:
+                self.list_truncated = True
             self._in_li = False
         elif t in ("ul", "ol") and self._cur_list is not None:
             if self._cur_list:
@@ -578,32 +643,43 @@ class _StructuredDOMParser(HTMLParser):
             self._cur_list = None
 
 
-def extract_structured_page(html_source: str, source_url: str = "") -> dict[str, Any]:
+def extract_structured_page(html_source: str, source_url: str = "", *, capture_incomplete: bool = False) -> dict[str, Any]:
     """Parse raw HTML into structured tables, rows, headings, lists, links, and main_text."""
     parser = _StructuredDOMParser()
-    parser.feed(html_source or "")
+    source = html_source or ""
+    if len(source) > MAX_CAPTURE_BYTES // 4:
+        prefix = source[:MAX_CAPTURE_BYTES + 1].encode("utf-8", errors="replace")
+        if len(prefix) > MAX_CAPTURE_BYTES:
+            capture_incomplete = True
+            source = prefix[:MAX_CAPTURE_BYTES].decode("utf-8", errors="ignore")
+    parser.feed(source)
+    parser.close()
 
     rows: list[dict[str, Any]] = []
     for tbl in parser.tables:
-        if len(tbl) >= 2 and len(tbl[0]) >= 2:
+        if len(tbl) >= 2 and tbl[0]:
             headers: list[str] = []
             seen_hdrs: dict[str, int] = {}
             for i, raw_h in enumerate(tbl[0]):
                 base_h = raw_h or f"col_{i + 1}"
                 cnt = seen_hdrs.get(base_h, 0)
                 seen_hdrs[base_h] = cnt + 1
+                if cnt or base_h == "_source_url":
+                    capture_incomplete = True
                 headers.append(base_h if cnt == 0 else f"{base_h}_{cnt + 1}")
             for r in tbl[1:]:
-                if r and any(c for c in r):
-                    padded = (r + [""] * len(headers))[: len(headers)]
-                    row_dict = {headers[i]: padded[i] for i in range(len(headers))}
-                    row_dict["_source_url"] = source_url
-                    rows.append(row_dict)
+                if len(r) > len(headers):
+                    capture_incomplete = True
+                row_dict = dict(zip(headers, r))
+                row_dict["_source_url"] = source_url
+                rows.append(row_dict)
 
     if not rows and parser.lists:
+        capture_incomplete |= parser.list_truncated or len(parser.lists) > 1
         for idx, item in enumerate(parser.lists[0][:30], start=1):
             rows.append({"rank": idx, "item": item, "page": parser.title or source_url, "_source_url": source_url})
     if not rows and parser.links:
+        capture_incomplete |= parser.links_truncated or len(parser.links) > 25
         for idx, lnk in enumerate(parser.links[:25], start=1):
             rows.append({"index": idx, "title": lnk["text"], "url": lnk["url"], "_source_url": source_url})
     if not rows:
@@ -627,6 +703,7 @@ def extract_structured_page(html_source: str, source_url: str = "") -> dict[str,
         "lists": parser.lists,
         "links": parser.links,
         "rows": rows[:60],
+        "capture_incomplete": capture_incomplete or parser.capture_incomplete or len(rows) > 60,
     }
 
 

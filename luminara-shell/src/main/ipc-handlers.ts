@@ -1,6 +1,5 @@
 import crypto from "node:crypto";
-import { ipcMain, type IpcMainInvokeEvent } from "electron";
-import type { BaseWindow, WebContentsView } from "electron";
+import { ipcMain, type IpcMainInvokeEvent, type BaseWindow, type WebContentsView } from "electron";
 import type {
   ApprovalDecision,
   ChatRequest,
@@ -13,6 +12,7 @@ import type {
   ThemeMode
 } from "../shared/types";
 import type { PrivacyShieldManager } from "./privacy-shield";
+import { MAX_CHAT_SOURCES } from "../shared/types";
 import type { MutationFirewallManager } from "./mutation-firewall";
 import type { LocalStore } from "./store";
 import {
@@ -50,7 +50,6 @@ export interface ShellRuntimeContext {
     splitTabId: string | null;
     recordingTabId: string | null;
     recordingSteps: RecordedStep[];
-    coPresence: CoPresenceState;
   };
   setState: (
     patch: Partial<{
@@ -61,7 +60,7 @@ export interface ShellRuntimeContext {
       recordingSteps: RecordedStep[];
     }>
   ) => void;
-  setCoPresence: (next: CoPresenceState) => void;
+  setCoPresence: (next: CoPresenceState, isReplay?: boolean) => void;
   buildSnapshot: () => ShellSnapshot;
   broadcastSnapshot: () => void;
   runRoutine: (id: string) => Promise<{ routine: RoutineItem; summary: string }>;
@@ -69,14 +68,13 @@ export interface ShellRuntimeContext {
 }
 
 export function registerShellIpc(ctx: ShellRuntimeContext): void {
+  let replay: { tabId: string; controller: AbortController; done: Promise<unknown> } | null = null;
   function handleShell<A extends unknown[], R>(
     channel: string,
     fn: (ev: IpcMainInvokeEvent, ...args: A) => R
   ): void {
     ipcMain.handle(channel, (ev, ...args) => {
-      if (!isTrustedShellSender(ev, ctx.getShellView()?.webContents, ctx.shellDocumentUrl)) {
-        throw new Error("Unauthorized IPC sender");
-      }
+      if (!isTrustedShellSender(ev, ctx.getShellView()?.webContents, ctx.shellDocumentUrl)) throw new Error("Unauthorized IPC sender");
       return fn(ev, ...(args as A));
     });
   }
@@ -112,9 +110,13 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
     ) => {
       const url = formatSearchUrl(input, ctx.store.getPublicSettings().searchEngine);
       const bot = botId ? ctx.brain.getBot(botId) : null;
-      const tab = ctx.getTabManager().openTab(spaceId || ctx.getState().activeSpaceId, url, bot);
+      const state = ctx.getState();
+      const destination = spaceId || state.activeSpaceId;
+      if (!ctx.store.getSpaces().some(space => space.id === destination)) throw new Error("Space not found.");
+      const tab = ctx.getTabManager().openTab(destination, url, bot);
       if (!background) {
-        ctx.setState({ activeSpaceId: tab.spaceId, activeTabId: tab.id });
+        ctx.setState({ activeSpaceId: tab.spaceId, activeTabId: tab.id,
+          splitTabId: destination === state.activeSpaceId ? state.splitTabId : null });
       }
       ctx.broadcastSnapshot();
       return tab;
@@ -219,7 +221,7 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
     const bot = ctx.brain.getBot(req.botId);
     const spaceTabs = ctx.getTabManager().listTabs().filter((t) => t.spaceId === req.spaceId);
     const selected = new Set(req.sourceTabIds ?? [req.activeTabId]);
-    const targetTabs = spaceTabs.filter(t => selected.has(t.id) && !t.hibernated);
+    const targetTabs = spaceTabs.filter(t => selected.has(t.id) && !t.hibernated).slice(0, MAX_CHAT_SOURCES);
 
     if (req.activeTabId) {
       ctx.setCoPresence({
@@ -267,16 +269,21 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
       if (created[0]) {
         ctx.setState({ activeSpaceId: created[0].spaceId, activeTabId: created[0].id });
       }
-      // Do not leave Co-Presence stuck active once parallel tabs are spawned
       ctx.setCoPresence(IDLE_COPRESENCE);
       ctx.broadcastSnapshot();
       return created;
     }
   );
 
-  handleShell("bot:take-wheel", () => {
-    ctx.setCoPresence(IDLE_COPRESENCE);
-    return IDLE_COPRESENCE;
+  handleShell("bot:take-wheel", async () => {
+    ctx.getTabManager().sharing.revoke();
+    const active = replay;
+    if (active) {
+      active.controller.abort();
+      ctx.firewall.cancelTab(active.tabId);
+      await active.done;
+      ctx.firewall.cancelTab(active.tabId);
+    }
   });
 
   handleShell("lens:build", async (_ev, { spaceId }: { spaceId: string }) => {
@@ -293,6 +300,10 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
 
   handleShell("skills:toggle-teach", (_ev, { tabId }: { tabId: string }) => {
     const st = ctx.getState();
+    if (replay?.tabId === tabId) {
+      ctx.getShellView()?.webContents.send("shell:toast", "Stop replay before recording this tab.");
+      return { recording: false, steps: st.recordingSteps };
+    }
     if (st.recordingTabId === tabId) {
       ctx.getTabManager().setRecordingTab(null);
       ctx.setState({ recordingTabId: null });
@@ -332,9 +343,14 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
   handleShell("skills:replay", async (_ev, { skillId, tabId }: { skillId: string; tabId: string }) => {
     const skill = ctx.store.getSkills().find((s) => s.id === skillId);
     if (!skill) return { ok: false, message: "Skill not found." };
+    const tabs = ctx.getTabManager();
+    const target = tabs.getTab(tabId);
+    if (!target || target.spaceId !== ctx.getState().activeSpaceId) return { ok: false, message: "Select a tab in this Space." };
+    if (replay) return { ok: false, message: "A skill is already replaying." };
+    if (ctx.getState().recordingTabId === tabId) return { ok: false, message: "Stop recording before replaying this tab." };
     const bot = ctx.brain.getBot("pi");
+    const controller = new AbortController();
     ctx.setState({ activeTabId: tabId });
-    ctx.getTabManager().guardReplay(tabId, bot);
     ctx.setCoPresence({
       active: true,
       tabId,
@@ -342,16 +358,23 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
       botName: bot.name,
       botColor: bot.color,
       activity: `Replaying skill "${skill.name}"`
-    });
+    }, true);
+    const done = tabs.replaySkillOnTab(skill, tabId, bot, controller.signal);
+    replay = { tabId, controller, done };
     try {
-      const res = await ctx.getTabManager().replaySkillOnTab(skill, tabId);
+      const res = await done;
       if (res.ok) {
-        ctx.store.incrementSkillRun(skillId);
-        ctx.broadcastSnapshot();
+        try {
+          ctx.store.incrementSkillRun(skillId);
+          ctx.broadcastSnapshot();
+        } catch {
+          return { ...res, message: `${res.message} Could not save the run count.` };
+        }
       }
       return res;
     } finally {
-      ctx.setCoPresence(IDLE_COPRESENCE);
+      replay = null;
+      ctx.setCoPresence(IDLE_COPRESENCE, true);
     }
   });
 

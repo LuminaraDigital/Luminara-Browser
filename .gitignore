@@ -6,6 +6,7 @@ chromium-forge/cache/
 chromium-forge/outputs/
 _rea_targets/
 vendor/
+.research/
 ungoogled-chromium/build/
 ungoogled-chromium-windows/build/
 ungoogled-chromium-windows/ungoogled-chromium/

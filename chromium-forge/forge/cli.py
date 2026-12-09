@@ -14,6 +14,8 @@ from .ab_benchmark import run_ab_benchmark_suite
 from .agent_server import APP_VERSION, run_agent_daemon
 from .arch_ratchet import run_architecture_ratchet
 from .benchmark_100x import run_100x_benchmark_suite
+from .benchmark_catalog import configure_catalog_parser, run_catalog
+from .compare_catalog import compare as compare_catalog
 from .chromium_src import (
     audit_version_provenance,
     ensure_sparse_chromium_checkout,
@@ -133,6 +135,14 @@ def main(argv: list[str] | None = None) -> int:
     p_bench.add_argument("--out-json", type=Path, default=None)
     p_bench.add_argument("--out-md", type=Path, default=None)
 
+    from .benchmark_shared_host import configure_parser as configure_shared_catalog
+    configure_shared_catalog(sub.add_parser("benchmark-shared-host", help="Measure the public SDK on a real shared-site grant"))
+    p_catalog = sub.add_parser("benchmark-catalog", parents=[sub_common], help="Measure cold and warm bulk extraction on an isolated catalog")
+    configure_catalog_parser(p_catalog)
+    p_compare = sub.add_parser("compare-catalog", parents=[sub_common], help="Compare two paired catalog benchmark reports")
+    p_compare.add_argument("baseline", type=Path)
+    p_compare.add_argument("candidate", type=Path)
+
     p_port = sub.add_parser("build-portable", parents=[sub_common], help="Build a working portable Luminara Browser Windows x64 app")
     p_port.add_argument("--zip", type=Path, default=None)
     p_port.add_argument("--release", action="store_true", help="Scrub build-host UI keys and runtime outputs for clean public release ZIP packaging")
@@ -143,6 +153,8 @@ def main(argv: list[str] | None = None) -> int:
     p_studio.add_argument("--host", default="127.0.0.1")
     p_studio.add_argument("--port", type=int, default=8795)
 
+    p_shell = sub.add_parser("shell-bridge", help="Serve a document shared by the desktop shell over private JSONL stdio")
+    p_shell.add_argument("--recipe-dir", type=Path, help="Desktop-owned directory for saved recipes and repair receipts")
     p_agent = sub.add_parser("agent-daemon", parents=[sub_common], help="Launch the Luminara Agent Daemon (REST + MCP v2 + CDP Bridge)")
     p_agent.add_argument("--host", default="127.0.0.1")
     p_agent.add_argument("--port", type=int, default=8796)
@@ -187,7 +199,7 @@ def main(argv: list[str] | None = None) -> int:
     p_bdesk.add_argument("--debug", action="store_true", help="Build debug profile instead of optimized release")
     p_bdesk.add_argument("--dest", type=Path, default=None, help="Directory to stage LuminaraBrowser.exe (defaults to dist/<slug>-win64)")
 
-    p_inst = sub.add_parser("install-desktop", parents=[sub_common], help="Install Luminara Browser per-user (%LOCALAPPDATA%, Start Menu, Desktop, Apps & Features)")
+    p_inst = sub.add_parser("install-desktop", parents=[sub_common], help="Install Luminara Browser per-user (%%LOCALAPPDATA%%, Start Menu, Desktop, Apps & Features)")
     p_inst.add_argument("--source-dir", type=Path, default=None, help="Portable dist directory containing App/chrome.exe & LuminaraBrowser.exe")
     p_inst.add_argument("--install-dir", type=Path, default=None, help="Override per-user install directory")
     p_inst.add_argument("--no-start-menu", action="store_true")
@@ -198,7 +210,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_uninst = sub.add_parser("uninstall-desktop", parents=[sub_common], help="Uninstall Luminara Browser, shortcuts, and Apps & Features registry entries")
     p_uninst.add_argument("--install-dir", type=Path, default=None)
-    p_uninst.add_argument("--purge-data", action="store_true", help="Also delete %LOCALAPPDATA%\\Luminara Browser profile, vault, and logs")
+    p_uninst.add_argument("--purge-data", action="store_true", help="Also delete %%LOCALAPPDATA%%\\Luminara Browser profile, vault, and logs")
     p_uninst.add_argument("--no-unregister-os", action="store_true")
     p_uninst.add_argument("--dry-run", action="store_true")
 
@@ -206,11 +218,27 @@ def main(argv: list[str] | None = None) -> int:
     p_dstat.add_argument("--install-dir", type=Path, default=None)
 
     args = parser.parse_args(argv)
+    if args.command == "shell-bridge":
+        from .shell_bridge import main as run_shell_bridge
+        run_shell_bridge(args.recipe_dir)
+        return 0
     forge_root, def_core_for_root, def_win_for_root = _default_paths(args.forge_root or init_forge)
     core_repo = (args.core_repo or def_core_for_root).resolve()
     win_repo = (args.windows_repo or def_win_for_root).resolve()
     profile_path = (args.profile or (forge_root / "fork.json")).resolve()
     in_repo_layout = (forge_root.parent / "ungoogled-chromium").is_dir()
+
+    if args.command == "benchmark-shared-host":
+        from .benchmark_shared_host import run_stdio
+        run_stdio(args)
+        return 0
+    if args.command == "benchmark-catalog":
+        run_catalog(args, forge_root)
+        return 0
+
+    if args.command == "compare-catalog":
+        print(json.dumps(compare_catalog(args.baseline, args.candidate), indent=2))
+        return 0
 
     if args.command == "init":
         prof = ForkProfile(

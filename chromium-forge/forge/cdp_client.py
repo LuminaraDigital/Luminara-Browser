@@ -236,7 +236,7 @@ class TabLeaseManager:
         with self._lock:
             self._last_actor[target_id] = (time.time() + 20.0, agent_id)
 
-    def release(self, target_id: str, agent_id: str | None = None) -> bool:
+    def release(self, target_id: str, agent_id: str | None = None, *, remember_actor: bool = False) -> bool:
         with self._lock:
             existing = self._leases.get(target_id)
             if not existing:
@@ -246,7 +246,8 @@ class TabLeaseManager:
             if agent_id is not None and existing.agent_id != agent_id:
                 return False
             del self._leases[target_id]
-            self._last_actor.pop(target_id, None)
+            if not remember_actor:
+                self._last_actor.pop(target_id, None)
             return True
 
     def force_human_override(self, target_id: str, agent_id: str = "") -> None:
@@ -814,10 +815,17 @@ class CDPBridge:
         expression: str,
         await_promise: bool = True,
         frame_id: str | None = None,
+        *,
+        presence_world: bool = False,
     ) -> Any:
         tid = self._pick_target_id(target_id)
+        if presence_world and not frame_id:
+            _, tree = self.run_session(tid, [("Page.getFrameTree", {})])
+            frame_id = tree[0]["frameTree"]["frame"]["id"]
+            if not frame_id:
+                raise CDPError("Missing top frame for the presence shield")
         if frame_id:
-            is_oopif = any(
+            is_oopif = not presence_world and any(
                 item.get("type") == "iframe" and str(item.get("id") or "") == frame_id
                 for item in self._raw_targets()
             )
@@ -836,6 +844,7 @@ class CDPBridge:
             else:
                 world_cmd = (
                     "Page.createIsolatedWorld",
+                    {"frameId": frame_id, "worldName": "luminara_presence"} if presence_world else
                     {"frameId": frame_id, "worldName": "luminara_frame_bridge", "grantUniveralAccess": True},
                 )
                 if self.use_mux:

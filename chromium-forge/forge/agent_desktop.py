@@ -96,6 +96,10 @@ def build_desktop_heartbeat(runtime: Any, started_at: float) -> dict[str, Any]:
 
 def trigger_desktop_takeover(runtime: Any) -> dict[str, Any]:
     """Preempt every active/recent agent tab immediately and clear Presence + Set-of-Marks HUD."""
+    runtime.repairs.cancel_target()
+    runtime.batch_takeover.set()
+    runtime.batch_takeover = type(runtime.batch_takeover)()
+    runtime.shared_tabs.revoke()
     preempted = (
         runtime.cdp.leases.force_human_override_all()
         if hasattr(runtime.cdp.leases, "force_human_override_all")

@@ -3,6 +3,9 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { app, BaseWindow, Menu, nativeTheme, safeStorage, WebContentsView } from "electron";
+import { SharedTab } from "./shared-tab";
+import { verifySharedTab } from "./shared-tab-smoke";
+import { runBatchFixture } from "./shared-benchmark";
 import type {
   CoPresenceState,
   RecordedStep,
@@ -13,6 +16,7 @@ import type {
 import { PrivacyShieldManager } from "./privacy-shield";
 import { MutationFirewallManager } from "./mutation-firewall";
 import { LocalStore } from "./store";
+import { assertSmokeProfile, verifyBrowserFlows, verifySettingsFailure, verifySingleInstance } from "./smoke-flows";
 import { BotBrain, sanitizeRecordedStep } from "./bot-brain";
 import { TabManager } from "./tab-manager";
 import { IDLE_COPRESENCE, registerShellIpc } from "./ipc-handlers";
@@ -29,10 +33,6 @@ function resolveBackgroundColor(theme: ThemeMode): string {
   return dark ? "#141519" : "#FAF9F6";
 }
 
-function resolvePiBotBuiltinDir(): string {
-  return path.resolve(__dirname, "../../../vendor/PiBot/packages/teams/builtin");
-}
-
 function resolveWindowIcon(): string | undefined {
   const iconPath = path.resolve(__dirname, "../../src/renderer/assets/luminara-icon-256.png");
   return fs.existsSync(iconPath) ? iconPath : undefined;
@@ -45,6 +45,7 @@ let shield: PrivacyShieldManager;
 let firewall: MutationFirewallManager;
 let brain: BotBrain;
 let tabManager: TabManager;
+const sharing = new SharedTab(() => broadcastSnapshot());
 
 let activeSpaceId = "research";
 let activeTabId: string | null = null;
@@ -52,6 +53,7 @@ let splitTabId: string | null = null;
 let recordingTabId: string | null = null;
 let recordingSteps: RecordedStep[] = [];
 let coPresence: CoPresenceState = { ...IDLE_COPRESENCE };
+let replayPresence: CoPresenceState | null = null;
 let routineTimer: ReturnType<typeof setInterval> | null = null;
 let lastRoutineMinuteKey = "";
 
@@ -84,7 +86,7 @@ function buildSnapshot(): ShellSnapshot {
     memories: store.getMemories(),
     settings,
     shield: shield.getStatus(activeTabId, activeTab?.url ?? ""),
-    coPresence,
+    coPresence: replayPresence ?? sharing.presence(coPresence),
     recordingTabId,
     recordingSteps,
     windowMaximized: mainWindow?.isMaximized() ?? false,
@@ -106,10 +108,11 @@ function broadcastSnapshot(): void {
   }, 16);
 }
 
-function setCoPresence(next: CoPresenceState): void {
-  coPresence = next;
+function setCoPresence(next: CoPresenceState, isReplay = false): void {
+  if (isReplay) replayPresence = next.active ? { ...next, canTakeWheel: true } : null;
+  else coPresence = next;
   if (shellView && !shellView.webContents.isDestroyed()) {
-    shellView.webContents.send("bot:co-presence", next);
+    shellView.webContents.send("bot:co-presence", replayPresence ?? sharing.presence(coPresence));
   }
   broadcastSnapshot();
 }
@@ -173,7 +176,6 @@ function startRoutineScheduler(): void {
 
 function createWindow(): void {
   const settings = store.getPublicSettings();
-  const allowedShellUrl = shellDocumentUrl.toLowerCase();
 
   mainWindow = new BaseWindow({
     title: "Luminara Browser",
@@ -200,12 +202,8 @@ function createWindow(): void {
 
   hardenShellSession(shellView.webContents.session);
   shellView.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  shellView.webContents.on("will-navigate", (ev, url) => {
-    const lower = url.toLowerCase();
-    const devOrigin = process.env.LUMINARA_DEV_URL?.toLowerCase();
-    const allowed = lower === allowedShellUrl || (devOrigin ? lower.startsWith(devOrigin) : false);
-    if (!allowed) ev.preventDefault();
-  });
+  shellView.webContents.on("will-navigate", event => event.preventDefault());
+  shellView.webContents.on("will-redirect", event => event.preventDefault());
 
   const shortcutHost: ShortcutHost = {
     getShellWebContents: () =>
@@ -214,7 +212,7 @@ function createWindow(): void {
     onNavAction: (action) => {
       if (activeTabId) tabManager.navAction(activeTabId, action);
     },
-    isEscapeBlocking: () => coPresence.active
+    isEscapeBlocking: () => replayPresence !== null || sharing.target !== null
   };
   attachWindowShortcuts(shellView.webContents, shortcutHost, true);
 
@@ -245,6 +243,7 @@ function createWindow(): void {
   });
 
   tabManager = new TabManager({
+    sharing,
     win: mainWindow,
     webPreloadPath: path.join(__dirname, "web-preload.js"),
     shield,
@@ -291,19 +290,22 @@ function createWindow(): void {
   });
 
   void shellView.webContents.loadFile(rendererHtml);
-  if (IS_SMOKE) void runElectronSmokeVerification();
+  if (IS_SMOKE) void runElectronSmokeVerification().catch(error => {
+    console.error("Electron smoke failed:", error);
+    app.exit(1);
+  });
 }
 
 async function runElectronSmokeVerification(): Promise<void> {
-  if (!shellView) return;
+  if (!shellView || !mainWindow) return;
   const consoleErrors: string[] = [];
   shellView.webContents.on("console-message", (event) => {
     if (event.level === 'error') consoleErrors.push(event.message);
   });
-
   await new Promise<void>((resolve) => {
     shellView?.webContents.once("did-finish-load", () => resolve());
   });
+  if (await runBatchFixture(shellView.webContents, tabManager)) return;
   await new Promise((r) => setTimeout(r, 700));
 
   const domCheck = (await shellView.webContents.executeJavaScript(
@@ -316,23 +318,8 @@ async function runElectronSmokeVerification(): Promise<void> {
   )) as { rootChildren: number; title: string; hasApi: boolean; bodyTextLen: number };
 
   const splashAndLogoOk = await verifySplashAndLogo(shellView.webContents);
-
-  const settingsFailureVisible = await shellView.webContents.executeJavaScript(`(async () => {
-    const waitFor = async (selector) => {
-      for (let i = 0; i < 60; i++) {
-        const el = document.querySelector(selector);
-        if (el) return el;
-        await new Promise(resolve => setTimeout(resolve, 25));
-      }
-    };
-    const settings = [...document.querySelectorAll('button')].find(button => button.textContent.includes('AI & Settings'));
-    settings?.click();
-    const form = await waitFor('[aria-label="Setup and preferences"] form');
-    if (!form) return false;
-    form.requestSubmit();
-    const error = await waitFor('[aria-label="Setup and preferences"] [role="alert"]');
-    return Boolean(error?.textContent.includes('Could not save changes to this profile'));
-  })()`);
+  const settingsFailureVisible = await verifySettingsFailure(shellView.webContents);
+  await verifySingleInstance(app.getPath("userData"));
 
   const testTab = tabManager.openTab("research", "data:text/html,<h1>Luminara%20Tab%20OK</h1><p>$49/mo</p>");
   tabManager.syncLayout({ x: 248, y: 48, width: 820, height: 760, visible: true, activeTabId: testTab.id, splitTabId: null });
@@ -350,6 +337,8 @@ async function runElectronSmokeVerification(): Promise<void> {
   const fallback = tabManager.recentTab("research") === testTab.id;
   tabManager.closeTab(other.id);
   tabManager.closeTab(testTab.id);
+  await verifyBrowserFlows(mainWindow, shellView.webContents, store, tabManager, app.getPath("userData"));
+  await verifySharedTab(shellView.webContents, tabManager);
 
   const ok =
     domCheck.rootChildren > 0 && domCheck.hasApi && domCheck.bodyTextLen > 40 &&
@@ -362,6 +351,9 @@ async function runElectronSmokeVerification(): Promise<void> {
     consoleErrors,
     splashAndLogoOk,
     settingsFailureVisible,
+    replayVerified: true,
+    workspaceVerified: true,
+    sharedTabVerified: true,
     tabExtractedPrices: snap?.prices ?? [],
     hibernated,
     woke,
@@ -370,7 +362,15 @@ async function runElectronSmokeVerification(): Promise<void> {
   app.exit(ok ? 0 : 1);
 }
 
+if (!app.requestSingleInstanceLock()) app.exit(0);
+app.on("second-instance", () => {
+  if (IS_SMOKE || !mainWindow) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+});
 app.whenReady().then(() => {
+  if (IS_SMOKE) assertSmokeProfile(app.getPath("userData"));
   Menu.setApplicationMenu(null);
   store = new LocalStore(app.getPath("userData"), {
     isAvailable: () => safeStorage.isEncryptionAvailable(),
@@ -389,7 +389,7 @@ app.whenReady().then(() => {
     },
     broadcastSnapshot
   );
-  brain = new BotBrain(resolvePiBotBuiltinDir());
+  brain = new BotBrain(path.resolve(__dirname, "../../../vendor/PiBot/packages/teams/builtin"));
 
   registerShellIpc({
     shellDocumentUrl,
@@ -405,8 +405,7 @@ app.whenReady().then(() => {
       activeTabId,
       splitTabId,
       recordingTabId,
-      recordingSteps,
-      coPresence
+      recordingSteps
     }),
     setState: (patch) => {
       if (patch.activeSpaceId !== undefined) activeSpaceId = patch.activeSpaceId;
@@ -424,6 +423,9 @@ app.whenReady().then(() => {
 
   createWindow();
   if (!IS_SMOKE) startRoutineScheduler();
+}).catch(error => {
+  console.error("Luminara could not start:", error);
+  app.exit(1);
 });
 
 app.on("window-all-closed", () => {

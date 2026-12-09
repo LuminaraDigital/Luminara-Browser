@@ -12,7 +12,7 @@
     "lint": "node --check scripts/smoke-test.mjs && node scripts/smoke-test.mjs --lint-only",
     "start": "electron .",
     "dev": "npm run build && electron .",
-    "smoke": "node scripts/smoke-test.mjs"
+    "smoke": "node scripts/smoke-test.mjs && node scripts/benchmark-shared.mjs --check"
   },
   "dependencies": {
     "ipaddr.js": "2.5.0",

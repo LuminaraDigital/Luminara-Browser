@@ -9,6 +9,7 @@ import type {
   TabRecord
 } from "../../shared/types";
 import { CloseIcon, SendIcon, SettingsIcon, SparklesIcon, StopIcon } from "./Icons";
+import { MAX_CHAT_SOURCES } from "../../shared/types";
 
 interface TeamDrawerProps {
   bots: BotProfile[];
@@ -23,6 +24,8 @@ interface TeamDrawerProps {
   pendingApprovals: ApprovalCard[];
   settings: SettingsPublic;
   sourceTabs: TabRecord[];
+  draft: string;
+  onDraftChange: (text: string) => void;
   onSend: (prompt: string, sourceTabIds?: string[]) => void;
   onAbort: () => void;
   onQuickCompare: () => void;
@@ -35,7 +38,7 @@ interface TeamDrawerProps {
 }
 
 export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
-  const [draft, setDraft] = useState("");
+  const { draft, onDraftChange } = props;
   const [sources, setSources] = useState<string[]>(props.activeTab ? [props.activeTab.id] : []);
   const selectedSources = props.sourceTabs.filter(tab => sources.includes(tab.id));
   const [openReceipts, setOpenReceipts] = useState<Record<string, boolean>>({});
@@ -48,7 +51,7 @@ export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
   const submitDraft = () => {
     const text = draft.trim();
     if (!text || props.loading) return;
-    setDraft("");
+    onDraftChange("");
     props.onSend(text, selectedSources.map(tab => tab.id));
   };
 
@@ -301,8 +304,18 @@ export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
       </div>
 
       <div className="drawer-composer">
-        <details><summary>Sources ({selectedSources.length}) · {props.settings.provider}</summary>
-          {props.sourceTabs.map(tab => <label key={tab.id} style={{display:'block'}}><input type="checkbox" checked={sources.includes(tab.id)} onChange={e => setSources(e.target.checked ? [...sources, tab.id] : sources.filter(id => id !== tab.id))} /> {tab.title}</label>)}
+        <details><summary>Sources ({selectedSources.length}/{MAX_CHAT_SOURCES}) · {props.settings.provider}</summary>
+          {props.sourceTabs.length === 0 && <p>Open a tab to include page context.</p>}
+          <div className="chat-source-list">
+          {props.sourceTabs.map(tab => (
+            <label key={tab.id} style={{ display: "block", overflowWrap: "anywhere" }}>
+              <input type="checkbox" checked={sources.includes(tab.id)}
+                disabled={!sources.includes(tab.id) && selectedSources.length >= MAX_CHAT_SOURCES}
+                onChange={e => setSources(e.target.checked ? [...sources, tab.id] : sources.filter(id => id !== tab.id))} />
+              {tab.title}
+            </label>
+          ))}
+          </div>
         </details>
         <div className="composer-box">
           <textarea
@@ -314,7 +327,8 @@ export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
                 : `Message ${props.selectedBot.name}…`
             }
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => onDraftChange(e.target.value)}
+            aria-label={`Message ${props.selectedBot.name}`}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();

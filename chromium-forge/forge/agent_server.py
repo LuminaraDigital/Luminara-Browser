@@ -21,6 +21,13 @@ import urllib.parse
 
 from .agent_desktop import build_desktop_heartbeat, initiate_graceful_shutdown, trigger_desktop_takeover
 from .agent_engine import ActionLedger, AgentGoalRunner, BulkEngine
+from .agent_native import (
+    AGENT_NATIVE_OPERATIONS,
+    build_agent_native_capabilities,
+    build_agent_native_openapi,
+    dispatch_agent_native,
+    native_http_error,
+)
 from .agent_team_hub import TeamHub, handle_team_get, handle_team_post
 from .agent_tools_100x import _int_opt, dispatch_100x_tool
 from .agent_tools_core import dispatch_core_tool
@@ -45,6 +52,9 @@ from .perception_refs import OutlinePerception
 from .presence import PresenceShield
 from .scheduler import ScheduledTaskStore, ScheduleRunner
 from .sequence_guard import SequenceGuard
+from .shared_tabs import SharedTabs
+from .repair_calls import RepairCalls
+from .batch_jobs import BatchJobs
 from .vrt_isolation import VRTIsolationManager
 from .webmcp import WebMCPBridge
 
@@ -92,6 +102,10 @@ class LuminaraAgentRuntime:
         )
         self.scheduler = ScheduleRunner(self.schedules, lambda task: run_scheduled_task(self, task), on_tick=lambda: self.monitors_eval.run_due_monitors())
         self.team_hub = TeamHub(self)
+        self.shared_tabs = SharedTabs(self)
+        self.repairs = RepairCalls()
+        self.batch_jobs = BatchJobs(self.outputs_dir / "batch_jobs")
+        self.batch_takeover = threading.Event()
         self.goals.router.llm_config_getter = self.team_hub.llm_config.get_runtime_config
         self.passport_token = os.environ.get("LUMINARA_AGENT_TOKEN", "").strip()
         if self.passport_token:
@@ -108,6 +122,8 @@ class LuminaraAgentRuntime:
                 self.latest_genui = None
 
     def close(self) -> None:
+        self.shared_tabs.close()
+        self.batch_jobs.close()
         self.scheduler.stop()
         self.vrt_isolation.close()
         self.mutation_firewall.close()
@@ -211,7 +227,7 @@ class LuminaraAgentRuntime:
     def dispatch_tool(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         return self.redactor.redact_payload(self._dispatch_tool_raw(name, args))
 
-    def _dispatch_tool_raw(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+    def sequence_refusal(self, name: str, args: dict[str, Any]) -> dict[str, Any] | None:
         agent_id = str(args.get("agent_id") or "luminara-agent")
         if not self._is_readonly_or_recovery_tool(name, args):
             latched = self.sequence_guard.active_daemon_block()
@@ -242,6 +258,13 @@ class LuminaraAgentRuntime:
                         status="BLOCKED", summary=f"SequenceGuard blocked {name} (PAUSED_SEQUENCE_BLOCK)",
                     )
                     return {**seq_chk, "receipt": rec}
+        return None
+
+    def _dispatch_tool_raw(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        refusal = self.sequence_refusal(name, args)
+        if refusal is not None:
+            return refusal
+        agent_id = str(args.get("agent_id") or "luminara-agent")
         handled = (
             dispatch_core_tool(self, name, args, agent_id)
             or dispatch_100x_tool(self, name, args, agent_id)
@@ -268,7 +291,11 @@ def create_agent_http_server(
         session_verifier = staticmethod(runtime.signer.verify_token)
         allow_extension_origins = True
         forge_root_dir = runtime.forge_root
-        public_get_paths = frozenset({"/newtab", "/ui/newtab", "/workspace", "/ui/workspace", "/llms.txt", "/.well-known/agent.json"})
+        public_get_paths = frozenset({
+            "/newtab", "/ui/newtab", "/workspace", "/ui/workspace", "/llms.txt",
+            "/.well-known/agent.json",
+            "/api/agent/capabilities", "/api/agent/openapi.json",
+        })
 
         def do_GET(self) -> None:  # noqa: N802
             if not self.check_loopback_security(is_post=False):
@@ -281,7 +308,8 @@ def create_agent_http_server(
                 # Never expose static UI_KEY on unauthenticated public GET when LUMINARA_AGENT_TOKEN is active
                 fresh_ui_key = ensure_local_ui_key(runtime.forge_root)
                 runtime.local_ui_key = fresh_ui_key
-                embedded_ui_key = "" if (runtime.passport_token and not self._is_authenticated_caller()) else fresh_ui_key
+                supplied_key = (self.headers.get("X-Luminara-UI-Key") or "").strip()
+                embedded_ui_key = fresh_ui_key if not runtime.passport_token or self._has_static_ui_key(supplied_key) else ""
 
                 if path in ("/newtab", "/ui/newtab"):
                     html_doc = build_luminara_newtab_html(
@@ -303,6 +331,14 @@ def create_agent_http_server(
 
                 if path == "/.well-known/agent.json":
                     self.send_json(build_agent_manifest(runtime.current_profile(), host, srv_port, runtime.cdp.base_http))
+                    return
+
+                if path == "/api/agent/capabilities":
+                    self.send_json(build_agent_native_capabilities(host, srv_port, runtime.cdp.port))
+                    return
+
+                if path == "/api/agent/openapi.json":
+                    self.send_json(build_agent_native_openapi(host, srv_port, bearer_required=bool(self.bearer_token)))
                     return
 
                 if path == "/api/agent/desktop/status":
@@ -439,8 +475,41 @@ def create_agent_http_server(
                 return
 
             try:
+                if req_path == "/api/agent/shared-tabs":
+                    if not self._has_static_ui_key((self.headers.get("X-Luminara-UI-Key") or "").strip()):
+                        self.send_json({"error": "Sharing requires operator authorization"}, status=403)
+                        return
+                    runtime.server_port = self.server.server_port
+                    if body.get("action") == "share":
+                        try:
+                            self.send_json(runtime.shared_tabs.issue(body))
+                        except PermissionError as exc:
+                            self.send_json({"error": str(exc)}, status=403)
+                    elif body.get("action") == "revoke" and isinstance(body.get("session_id"), str) and body["session_id"]:
+                        self.send_json({"revoked": runtime.shared_tabs.revoke(session=body["session_id"])})
+                    elif body.get("action") == "revoke_target" and isinstance(body.get("target_id"), str) and body["target_id"]:
+                        self.send_json({"revoked": runtime.shared_tabs.revoke(target=body["target_id"])})
+                    else:
+                        raise ValueError("Choose share, revoke with session_id, or revoke_target with target_id")
+                    return
                 if req_path == "/api/agent/mcp":
                     self._handle_mcp(body)
+                    return
+
+                native_prefix = "/api/agent/v1/"
+                if req_path.startswith(native_prefix):
+                    operation = req_path[len(native_prefix):]
+                    if operation not in AGENT_NATIVE_OPERATIONS:
+                        self.send_json({"error": f"Unknown agent-native operation {operation}"}, status=404)
+                        return
+                    runtime.server_port = self.server.server_port
+                    try:
+                        result = dispatch_agent_native(runtime, operation, body)
+                    except (CDPError, ValueError, PermissionError) as exc:
+                        payload, status = native_http_error(exc, runtime)
+                        self.send_json(payload, status=status)
+                        return
+                    self.send_json(runtime.redactor.redact_payload(result))
                     return
 
                 if req_path in ("/api/agent/desktop/takeover", "/api/agent/shutdown"):

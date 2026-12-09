@@ -10,6 +10,7 @@ Shared by `agent_team_hub.py` and `agent_engine.py` (single source of truth):
 
 from __future__ import annotations
 
+from functools import partial
 import json
 from typing import Any
 import urllib.error
@@ -41,6 +42,10 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 _NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler())
+
+
+class CompletionLimitError(ValueError):
+    """The configured provider or transport reached the bounded call's output limit."""
 
 
 def validate_llm_base_url(base_url: str, *, blocked_ports: frozenset[int] | None = None) -> str:
@@ -83,20 +88,25 @@ def probe_ollama(
         return {"running": False, "models": []}
 
 
-def _post_json_no_redirect(url: str, payload: dict[str, Any], headers: dict[str, str], timeout: float) -> dict[str, Any]:
+def _post_json_no_redirect(url: str, payload: dict[str, Any], headers: dict[str, str], timeout: float, *, max_bytes: int | None = None) -> dict[str, Any]:
     req = urllib.request.Request(url, data=json.dumps(payload, ensure_ascii=False).encode(ENCODING), headers=headers, method="POST")
     with _NO_REDIRECT_OPENER.open(req, timeout=timeout) as resp:
-        data = json.loads(resp.read().decode(ENCODING))
+        raw = resp.read(max_bytes + 1) if max_bytes is not None else resp.read()
+        if max_bytes is not None and len(raw) > max_bytes:
+            raise CompletionLimitError("LLM response exceeds byte budget")
+        data = json.loads(raw.decode(ENCODING))
     if not isinstance(data, dict):
         raise ValueError("LLM provider returned non-object JSON payload")
     return data
 
 
-def _extract_gemini_text(data: dict[str, Any]) -> str:
+def _extract_gemini_text(data: dict[str, Any], *, bounded: bool = False) -> str:
     cands = data.get("candidates")
-    if not isinstance(cands, list) or not cands:
+    if not isinstance(cands, list) or not cands or not isinstance(cands[0], dict):
         raise ValueError("Gemini returned no candidates")
-    content = (cands[0] or {}).get("content") if isinstance(cands[0], dict) else None
+    if bounded and cands[0].get("finishReason") == "MAX_TOKENS":
+        raise CompletionLimitError("Gemini reached its output limit")
+    content = cands[0].get("content")
     parts = content.get("parts") if isinstance(content, dict) else None
     if not isinstance(parts, list):
         raise ValueError("Gemini returned no content parts")
@@ -130,10 +140,12 @@ def _extract_anthropic_text(data: dict[str, Any]) -> str:
     return joined
 
 
-def _extract_openai_text(data: dict[str, Any]) -> str:
+def _extract_openai_text(data: dict[str, Any], *, bounded: bool = False) -> str:
     choices = data.get("choices")
     if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
         raise ValueError("OpenAI-compatible provider returned no choices")
+    if bounded and choices[0].get("finish_reason") == "length":
+        raise CompletionLimitError("Provider reached its output limit")
     msg = choices[0].get("message")
     if not isinstance(msg, dict):
         raise ValueError("OpenAI-compatible provider returned malformed message")
@@ -170,11 +182,15 @@ def call_llm_completion(
     max_tokens: int = 900,
     timeout: float | None = None,
     blocked_ports: frozenset[int] | None = None,
+    bounded: bool = False,
 ) -> str:
     """Execute one non-redirecting LLM completion request across Gemini, Anthropic, or OpenAI-compatible APIs."""
     prov = (provider or "").strip().lower()
     if prov not in SUPPORTED_LLM_PROVIDERS:
         raise ValueError(f"Unsupported LLM provider: {provider!r}")
+    if bounded and (type(max_tokens) is not int or not 1 <= max_tokens <= 1024):
+        raise ValueError("Bounded completions require a token limit from 1 to 1024")
+    post = partial(_post_json_no_redirect, max_bytes=65536) if bounded else _post_json_no_redirect
     def_base, def_model = PROVIDER_DEFAULTS.get(prov, ("", "default"))
     eff_model = (model or "").strip() or def_model
     eff_timeout = float(timeout) if timeout is not None else (20.0 if prov == "ollama" else 15.0)
@@ -188,6 +204,8 @@ def call_llm_completion(
     if prov == "gemini":
         url = f"{eff_base}/models/{urllib.parse.quote(eff_model, safe='')}:generateContent"
         gen_cfg: dict[str, Any] = {"temperature": temperature}
+        if bounded:
+            gen_cfg["maxOutputTokens"] = max_tokens
         if json_mode:
             gen_cfg["responseMimeType"] = "application/json"
         body: dict[str, Any] = {
@@ -196,19 +214,21 @@ def call_llm_completion(
         }
         if system_prompt.strip():
             body["systemInstruction"] = {"parts": [{"text": system_prompt}]}
-        data = _post_json_no_redirect(url, body, {"Content-Type": "application/json", "x-goog-api-key": api_key}, eff_timeout)
-        return _extract_gemini_text(data)
+        data = post(url, body, {"Content-Type": "application/json", "x-goog-api-key": api_key}, eff_timeout)
+        return _extract_gemini_text(data, bounded=bounded)
 
     if prov == "anthropic":
         body = {
             "model": eff_model,
-            "max_tokens": max(64, int(max_tokens)),
+            "max_tokens": max_tokens if bounded else max(64, int(max_tokens)),
             "messages": [{"role": "user", "content": user_prompt}],
         }
         if system_prompt.strip():
             body["system"] = system_prompt
         hdrs = {"Content-Type": "application/json", "x-api-key": api_key, "anthropic-version": "2023-06-01"}
-        data = _post_json_no_redirect(f"{eff_base}/messages", body, hdrs, eff_timeout)
+        data = post(f"{eff_base}/messages", body, hdrs, eff_timeout)
+        if bounded and data.get("stop_reason") == "max_tokens":
+            raise CompletionLimitError("Anthropic reached its output limit")
         return _extract_anthropic_text(data)
 
     if prov == "ollama" and not eff_base.endswith("/v1"):
@@ -221,18 +241,20 @@ def call_llm_completion(
         messages.append({"role": "system", "content": system_prompt})
     messages.append({"role": "user", "content": user_prompt})
     body = {"model": eff_model, "temperature": temperature, "messages": messages}
+    if bounded:
+        body["max_tokens"] = max_tokens
     if json_mode:
         body["response_format"] = {"type": "json_object"}
     endpoint = f"{eff_base}/chat/completions"
     try:
-        data = _post_json_no_redirect(endpoint, body, headers, eff_timeout)
+        data = post(endpoint, body, headers, eff_timeout)
     except urllib.error.HTTPError as exc:
-        if json_mode and exc.code in (400, 422):
+        if json_mode and not bounded and exc.code in (400, 422):
             body.pop("response_format", None)
-            data = _post_json_no_redirect(endpoint, body, headers, eff_timeout)
+            data = post(endpoint, body, headers, eff_timeout)
         else:
             raise
-    return _extract_openai_text(data)
+    return _extract_openai_text(data, bounded=bounded)
 
 
 __all__ = [

@@ -4,10 +4,12 @@ import type { BotProfile, StageLayoutRect, TabRecord, WebSkill } from "../shared
 import { PrivacyShieldManager } from "./privacy-shield";
 import { MutationFirewallManager } from "./mutation-firewall";
 import type { PageSnapshot } from "./bot-brain";
-import { PAGE_EXTRACT_SCRIPT, buildReplayScript } from "./page-scripts";
+import { PAGE_EXTRACT_SCRIPT } from "./page-scripts";
+import { replaySkill } from "./skill-replay";
 import { attachSessionGuards } from "./session-guards";
 import type { ShortcutHost } from "./window-shortcuts";
 import { createManagedWebView } from "./tab-view-factory";
+import type { SharedTab } from "./shared-tab";
 
 interface LiveTabEntry {
   record: TabRecord;
@@ -36,6 +38,7 @@ export class TabManager {
 
   constructor(opts: {
     win: BaseWindow;
+    sharing: SharedTab;
     webPreloadPath: string;
     shield: PrivacyShieldManager;
     firewall: MutationFirewallManager;
@@ -49,6 +52,7 @@ export class TabManager {
     onToast: (message: string) => void;
   }) {
     this.win = opts.win;
+    this.sharing = opts.sharing;
     this.webPreloadPath = opts.webPreloadPath;
     this.shield = opts.shield;
     this.firewall = opts.firewall;
@@ -63,6 +67,8 @@ export class TabManager {
   }
 
   private focusClock = 0;
+  public readonly sharing: SharedTab;
+
   private lastFocused: string | null = null;
 
   public rememberFocus(id: string | null): void {
@@ -98,10 +104,6 @@ export class TabManager {
 
   public getTabIdForWebContents(wcId: number): string | null {
     return this.webContentsToTabId.get(wcId) ?? null;
-  }
-
-  public guardReplay(tabId: string, bot: BotProfile): void {
-    this.replayGuards.set(tabId, bot);
   }
 
   public openTab(spaceId: string, url: string, bot: BotProfile | null = null): TabRecord {
@@ -327,6 +329,7 @@ export class TabManager {
 
     try {
       const data = (await wc.executeJavaScript(PAGE_EXTRACT_SCRIPT, true)) as Partial<PageSnapshot>;
+      if (data.url !== base.url || wc.isDestroyed() || data.url !== wc.getURL()) return null;
       const tools = data.webMcpTools ?? [];
       entry.record.webMcpTools = tools;
       return {
@@ -347,18 +350,15 @@ export class TabManager {
 
   public async replaySkillOnTab(
     skill: WebSkill,
-    tabId: string
+    tabId: string,
+    bot: BotProfile,
+    signal: AbortSignal
   ): Promise<{ ok: boolean; message: string }> {
     this.ensureAwake(tabId);
-    await this.waitForTabLoad(tabId, 5000);
     const wc = this.getTabWebContents(tabId);
     if (!wc) return { ok: false, message: "Open a live web tab before replaying a skill." };
-    try {
-      const ran = (await wc.executeJavaScript(buildReplayScript(skill.steps), true)) as number;
-      return { ok: true, message: `Replayed ${ran}/${skill.steps.length} steps from "${skill.name}".` };
-    } catch {
-      return { ok: false, message: "Could not replay skill on the current page." };
-    }
+    return replaySkill(wc, skill, signal, () => this.waitForTabLoad(tabId, 5000),
+      () => this.replayGuards.set(tabId, bot));
   }
 
   public disposeAll(): void {
@@ -366,6 +366,7 @@ export class TabManager {
   }
 
   private destroyView(entry: LiveTabEntry): void {
+    if (this.sharing.target === entry.record.id) this.sharing.revoke();
     this.replayGuards.delete(entry.record.id);
     if (!entry.view) return;
     const wc = entry.view.webContents;
@@ -386,12 +387,14 @@ export class TabManager {
       webPreloadPath: this.webPreloadPath,
       shortcutHost: this.shortcutHost,
       allowDataHtml: this.allowDataHtml,
+      isReplayGuarded: () => this.replayGuards.has(record.id),
       isRecordingTab: (id) => this.recordingTabId === id,
       onOpenNewTab: this.onOpenNewTab,
       onRecordedNavStep: this.onRecordedNavStep,
       onCaptureMemory: (id) => void this.captureMemoryAfterLoad(id),
       onChanged: this.onChanged,
-      onToast: this.onToast
+      onToast: this.onToast,
+      sharing: this.sharing
     });
     this.webContentsToTabId.set(view.webContents.id, record.id);
     return view;

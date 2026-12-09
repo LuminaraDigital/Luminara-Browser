@@ -3,6 +3,7 @@ import { WebContentsView } from "electron";
 import type { TabRecord } from "../shared/types";
 import { attachWindowShortcuts, type ShortcutHost } from "./window-shortcuts";
 import { attachTabContextMenu } from "./tab-context-menu";
+import type { SharedTab } from "./shared-tab";
 
 export function isAllowedWebNavigation(url: string, allowDataHtml: boolean): boolean {
   if (url === "about:blank") return true;
@@ -21,12 +22,14 @@ export interface TabViewFactoryOpts {
   webPreloadPath: string;
   shortcutHost: ShortcutHost;
   allowDataHtml: boolean;
+  isReplayGuarded: () => boolean;
   isRecordingTab: (tabId: string) => boolean;
   onOpenNewTab: (spaceId: string, url: string, background: boolean) => void;
   onRecordedNavStep: (tabId: string, url: string) => void;
   onCaptureMemory: (tabId: string) => void;
   onChanged: () => void;
   onToast: (message: string) => void;
+  sharing: SharedTab;
 }
 
 export function createManagedWebView(opts: TabViewFactoryOpts): WebContentsView {
@@ -46,11 +49,12 @@ export function createManagedWebView(opts: TabViewFactoryOpts): WebContentsView 
   attachWindowShortcuts(wc, opts.shortcutHost, false);
   attachTabContextMenu(wc, {
     spaceId: record.spaceId,
+    onShare: allowBatch => opts.sharing.copyConnection(record.id, wc, opts.onToast, allowBatch),
     onOpenLinkNewTab: opts.onOpenNewTab
   });
 
   wc.setWindowOpenHandler(({ url, disposition }) => {
-    if (isAllowedWebNavigation(url, false)) {
+    if (!opts.isReplayGuarded() && isAllowedWebNavigation(url, false)) {
       opts.onOpenNewTab(record.spaceId, url, disposition === "background-tab");
     }
     return { action: "deny" };

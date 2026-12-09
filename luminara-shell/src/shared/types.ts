@@ -10,6 +10,7 @@ export type LlmProvider =
 
 export type StageMode = "home" | "web" | "lens" | "inbox" | "routines";
 export type BotMode = "execute" | "plan";
+export const MAX_CHAT_SOURCES = 6;
 export type ApprovalDecision = "deny" | "allow-once" | "always-site";
 export type ShortcutEvent =
   | "palette"
@@ -219,6 +220,7 @@ export interface ShieldStatus {
 }
 
 export interface CoPresenceState {
+  canTakeWheel?: boolean;
   active: boolean;
   tabId: string | null;
   botId: string | null;
@@ -285,7 +287,7 @@ export interface LuminaraShellApi {
   sendBotMessage: (req: ChatRequest) => Promise<ChatMessage>;
   abortBotMessage: (requestId: string) => Promise<void>;
   openBotWorktree: (botId: string, spaceId: string, urls: string[]) => Promise<TabRecord[]>;
-  takeWheel: () => Promise<CoPresenceState>;
+  takeWheel: () => Promise<void>;
   buildLiveLens: (spaceId: string) => Promise<LiveLensTable>;
   toggleTeachMode: (tabId: string) => Promise<{ recording: boolean; steps: RecordedStep[] }>;
   saveWebSkill: (name: string, description: string) => Promise<WebSkill | null>;

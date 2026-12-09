@@ -15,6 +15,7 @@ export function useTeamChat(spaceId: string) {
   const [errorByBot, setErrorByBot] = useState<Record<string, string>>({});
   const activeReqByBot = useRef<Record<string, string | null>>({});
   const chatRef = useRef<Record<string, ChatMessage[]>>({});
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
   chatRef.current = chatByBot;
 
   const sendMessage = async (opts: {
@@ -83,5 +84,7 @@ export function useTeamChat(spaceId: string) {
   const isBotLoading = (botId: string): boolean => Boolean(loadingByBot[`${spaceId}/${botId}`]);
   const getBotError = (botId: string): string => errorByBot[`${spaceId}/${botId}`] ?? "";
 
-  return { chatByBot, isBotLoading, getBotError, sendMessage, abort };
+  const getDraft = (botId: string) => drafts[`${spaceId}/${botId}`] ?? "";
+  const setDraft = (botId: string, text: string) => setDrafts(prev => ({ ...prev, [`${spaceId}/${botId}`]: text }));
+  return { chatByBot, isBotLoading, getBotError, sendMessage, abort, getDraft, setDraft };
 }

@@ -125,9 +125,9 @@ export function CoPresenceBar(props: {
               <strong>{props.coPresence.botName}</strong> · {props.coPresence.activity}
             </span>
           </div>
-          <button type="button" className="btn-ghost" style={{ padding: "3px 10px" }} onClick={props.onTakeWheel}>
+          {props.coPresence.canTakeWheel && <button type="button" className="btn-ghost" style={{ padding: "3px 10px" }} onClick={props.onTakeWheel}>
             Take wheel [Esc]
-          </button>
+          </button>}
         </>
       ) : (
         <span style={{ color: "var(--ink-secondary)" }}>{props.toast}</span>

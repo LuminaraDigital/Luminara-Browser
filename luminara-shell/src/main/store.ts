@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { isMemoryList, isProfileState } from "./profile-validation";
 import type {
   LlmProvider,
   MemoryEntry,
@@ -147,7 +148,7 @@ export class LocalStore {
       try {
         if (!this.cipher.isAvailable()) throw new Error("OS encryption unavailable");
         const memories = JSON.parse(this.cipher.decrypt(Buffer.from(this.sealedMemories, "base64")));
-        if (!Array.isArray(memories)) throw new Error("Invalid memory data");
+        if (!isMemoryList(memories)) throw new Error("Invalid memory data");
         this.state.memories = memories;
       } catch {
         this.memoriesLocked = true;
@@ -373,11 +374,21 @@ export class LocalStore {
     this.saveState({ ...this.state, memories });
   }
 
-  private loadJson<T>(filePath: string, fallback: T): T {
+  private loadJson<T extends object>(filePath: string, fallback: T): T {
     try {
       const parsed: unknown = JSON.parse(fs.readFileSync(filePath, "utf8"));
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid profile data");
-      return { ...fallback, ...(parsed as Partial<T>) };
+      const fields = parsed as Record<string, unknown>;
+      for (const [key, expected] of Object.entries(fallback)) {
+        if (!Object.hasOwn(fields, key)) continue;
+        const value = fields[key];
+        if (Array.isArray(expected) ? !Array.isArray(value) : typeof value !== typeof expected) {
+          throw new Error("Invalid profile field");
+        }
+      }
+      const merged = { ...fallback, ...fields };
+      if (filePath === this.statePath && !isProfileState(merged)) throw new Error("Invalid profile state");
+      return merged;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") this.unreadableFiles.add(filePath);
       return fallback;

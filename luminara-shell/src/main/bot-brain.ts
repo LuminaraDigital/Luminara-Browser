@@ -13,6 +13,7 @@ import type {
   WorkReceipt
 } from "../shared/types";
 import { loadBotProfiles } from "./pibot-roles";
+import { MAX_CHAT_SOURCES } from "../shared/types";
 import { callLlmProvider, detectOllamaModels, validateEndpointUrl } from "./llm-client";
 
 export { loadBotProfiles, detectOllamaModels, validateEndpointUrl };
@@ -190,13 +191,14 @@ export class BotBrain {
     totalTrackersBlocked: number;
     worktreeTabIds?: string[];
   }): Promise<ChatMessage> {
+    const snapshots = params.snapshots.slice(0, MAX_CHAT_SOURCES);
     const started = Date.now();
     const bot = this.getBot(params.req.botId);
     const ctrl = new AbortController();
     this.controllers.set(params.req.requestId, ctrl);
 
-    const webMcpToolsFound = params.snapshots.reduce((sum, s) => sum + s.webMcpTools.length, 0);
-    const contextBlock = this.buildContextBlock(params.snapshots, params.req.mode);
+    const webMcpToolsFound = snapshots.reduce((sum, s) => sum + s.webMcpTools.length, 0);
+    const contextBlock = this.buildContextBlock(snapshots, params.req.mode);
     const systemPrompt = `${bot.systemPrompt}\n\nMode: ${
       params.req.mode === "plan"
         ? "PLAN ONLY — propose a concise numbered plan without claiming actions were executed."
@@ -229,7 +231,7 @@ export class BotBrain {
         needsModelSetup = true;
         usedProvider = "local-on-device";
         usedModel = "DOM + WebMCP Reader";
-        content = this.buildLocalFallbackResponse(bot, params.req.mode, params.req.prompt, params.snapshots);
+        content = this.buildLocalFallbackResponse(bot, params.req.mode, params.req.prompt, snapshots);
       }
     } catch (err) {
       if (ctrl.signal.aborted) {
@@ -241,7 +243,7 @@ export class BotBrain {
         usedProvider = "local-fallback";
         usedModel = "DOM Reader";
         const msg = err instanceof Error ? err.message : "Model connection failed";
-        content = `${this.buildLocalFallbackResponse(bot, params.req.mode, params.req.prompt, params.snapshots)}\n\nNote: Could not reach ${params.settings.provider} (${msg}). Click "AI Setup" to pick a local Ollama model or API key.`;
+        content = `${this.buildLocalFallbackResponse(bot, params.req.mode, params.req.prompt, snapshots)}\n\nNote: Could not reach ${params.settings.provider} (${msg}). Click "AI Setup" to pick a local Ollama model or API key.`;
       }
     } finally {
       this.controllers.delete(params.req.requestId);
@@ -249,8 +251,8 @@ export class BotBrain {
 
     const receipt: WorkReceipt = {
       durationMs: Math.max(1, Date.now() - started),
-      tabsRead: params.snapshots.length,
-      sourceTitles: params.snapshots.map(s => s.title || s.domain),
+      tabsRead: snapshots.length,
+      sourceTitles: snapshots.map(s => s.title || s.domain),
       provider: usedProvider,
       model: usedModel,
       trackersBlocked: params.totalTrackersBlocked,
@@ -273,12 +275,11 @@ export class BotBrain {
   }
 
   private buildContextBlock(snapshots: PageSnapshot[], mode: BotMode): string {
-    if (snapshots.length === 0) return `No live web tabs are open in this Space yet. Mode: ${mode}.`;
+    if (snapshots.length === 0) return `No browser tabs were selected for this request. Mode: ${mode}.`;
     return snapshots
-      .slice(0, 6)
       .map((s, idx) =>
         [
-          `[${idx + 1}] ${s.title} (${s.url})`,
+          `[${idx + 1}] ${s.title} (${this.contextPageLocation(s.url)})`,
           s.prices.length > 0 ? `Prices/Metrics: ${s.prices.slice(0, 5).join(", ")}` : "",
           s.webMcpTools.length > 0 ? `WebMCP Tools: ${s.webMcpTools.slice(0, 6).join(", ")}` : "",
           s.headings.length > 0 ? `Headings: ${s.headings.slice(0, 4).join(" | ")}` : "",
@@ -288,6 +289,14 @@ export class BotBrain {
           .join("\n")
       )
       .join("\n\n");
+  }
+
+  private contextPageLocation(raw: string): string {
+    try {
+      const url = new URL(raw);
+      if (url.protocol === "http:" || url.protocol === "https:") return url.origin + url.pathname;
+    } catch { /* Unavailable page location */ }
+    return "page";
   }
 
   private buildLocalFallbackResponse(
@@ -335,7 +344,7 @@ export class BotBrain {
       ].join("\n");
     }
 
-    const lines = snapshots.slice(0, 4).map((s, idx) => {
+    const lines = snapshots.map((s, idx) => {
       const priceNote = s.prices.length > 0 ? ` · Metrics: ${s.prices.slice(0, 3).join(", ")}` : "";
       const toolNote = s.webMcpTools.length > 0 ? ` · Tools: ${s.webMcpTools.slice(0, 3).join(", ")}` : "";
       return `[${idx + 1}] ${s.title} (${s.domain}${priceNote}${toolNote})\n${s.textExcerpt.slice(0, 240)}`;

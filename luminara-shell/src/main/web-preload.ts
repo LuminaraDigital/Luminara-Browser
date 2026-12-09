@@ -114,6 +114,7 @@ function installWebMcpShim(): void {
 // Install immediately before early inline page scripts run
 installWebMcpShim();
 
+let clickedSubmitter: Element | null = null;
 document.addEventListener(
   "click",
   (event) => {
@@ -123,6 +124,11 @@ document.addEventListener(
         ? event.target.closest("a,button,input,select,[role='button']") ?? event.target
         : null;
     if (!target || isSensitiveElement(target)) return;
+    if ((target instanceof HTMLButtonElement || target instanceof HTMLInputElement)
+        && target.form && (target.type === "submit" || target.type === "image")) {
+      clickedSubmitter = target;
+      setTimeout(() => { if (clickedSubmitter === target) clickedSubmitter = null; }, 0);
+    }
     ipcRenderer.send("web:recorded-step", {
       action: "click",
       label: extractLabel(target),
@@ -165,6 +171,7 @@ document.addEventListener(
   "submit",
   (event) => {
     if (!teachRecording) return;
+    if (event instanceof SubmitEvent && clickedSubmitter && event.submitter === clickedSubmitter) return;
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
     ipcRenderer.send("web:recorded-step", {

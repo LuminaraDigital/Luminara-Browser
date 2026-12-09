@@ -68,7 +68,7 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
 
   return (
     <header className="topbar">
-      <div className="topbar-group">
+      <div className="topbar-group topbar-navigation">
         <button
           type="button"
           className="rail-icon-btn"
@@ -121,26 +121,28 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
         </span>
       </form>
 
-      <div className="topbar-group">
+      <div className="topbar-group topbar-actions">
         <button
           type="button"
           className={`topbar-pill ${props.shield.activeDomainPaused ? "warn" : props.shieldStripOpen ? "active" : ""}`}
           onClick={props.onToggleShieldStrip}
+          aria-label={`Privacy Shield, ${props.shield.activeTabBlocked} blocked`}
           title="Privacy Shield v3 — click to inspect or pause for this site"
         >
           <ShieldIcon size={14} />
-          <span className="mono">{props.shield.activeTabBlocked}</span>
+          <span className="mono">{props.shield.activeTabBlocked > 99 ? "99+" : props.shield.activeTabBlocked}</span>
         </button>
 
         {props.teachingActive ? <button
           type="button"
           className="topbar-pill warn"
           onClick={props.onToggleTeach}
+          aria-label="Stop recording"
           disabled={!props.activeTab || props.stageMode !== "web"}
           title="Teach-It-Once Skill Recorder (never records passwords)"
         >
           <RecordIcon size={13} color={props.teachingActive ? "var(--status-danger)" : undefined} />
-          <span>Stop recording</span>
+          <span className="topbar-action-label">Stop recording</span>
         </button> : <select className="topbar-pill" aria-label="Tab actions" value=""
           disabled={!props.activeTab || props.stageMode !== "web"}
           onChange={() => props.onToggleTeach()}>
@@ -152,31 +154,36 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
           type="button"
           className={`topbar-pill ${props.stageMode === "lens" ? "active" : ""}`}
           onClick={props.onOpenLens}
+          aria-label="Compare tabs"
           title="Live Lens — compare all open tabs in this Space"
         >
           <TableIcon size={14} />
-          <span>Compare tabs</span>
+          <span className="topbar-action-label">Compare tabs</span>
         </button>
 
         <button
           type="button"
           className={`topbar-pill ${props.splitActive ? "active" : ""}`}
           onClick={props.onToggleSplit}
+          aria-label="View side by side"
           disabled={!props.activeTab}
           title="Toggle native side-by-side Split View"
         >
           <SplitIcon size={14} />
-          <span>Side by side</span>
+          <span className="topbar-action-label">Side by side</span>
         </button>
 
         <button
           type="button"
           className={`topbar-pill ${props.drawerOpen ? "active" : ""}`}
           onClick={props.onToggleDrawer}
+          aria-label={`Team, ${props.pendingCount} pending approvals`}
+          aria-expanded={props.drawerOpen}
           title="Toggle Team Drawer (Ctrl+Shift+B)"
         >
           <PanelRightIcon size={14} />
-          <span>Team{props.pendingCount > 0 && ` (${props.pendingCount} pending)`}</span>
+          <span className="topbar-action-label">Team</span>
+          {props.pendingCount > 0 && <span>{props.pendingCount > 99 ? "99+" : props.pendingCount}</span>}
         </button>
       </div>
 

@@ -11,6 +11,7 @@ from typing import Any
 
 from .agent_tools_100x import _bool_opt, _int_opt, _require_str
 from .extractor import (
+    READ_DOCUMENT_JS,
     build_dialog_control_js,
     build_dom_action_js,
     build_dom_snapshot_js,
@@ -101,6 +102,8 @@ def dispatch_core_tool(runtime: Any, name: str, args: dict[str, Any], agent_id: 
         resolved_tid = runtime.cdp._pick_target_id(tid)
         runtime.lifecycle.touch_tab(resolved_tid)
         if act == "human_takeover":
+            runtime.repairs.cancel_target(resolved_tid)
+            runtime.shared_tabs.revoke(target=resolved_tid)
             runtime.cdp.leases.force_human_override(resolved_tid)
             try:
                 runtime.cdp.evaluate_js(resolved_tid, build_dom_action_js("clear_hud"))
@@ -298,10 +301,11 @@ def dispatch_core_tool(runtime: Any, name: str, args: dict[str, Any], agent_id: 
     if name in ("browser_extract_structured", "browser_generative_ui"):
         resolved_tid = runtime.cdp._pick_target_id(args.get("target_id"))
         runtime.lifecycle.touch_tab(resolved_tid)
-        snap = runtime.cdp.evaluate_js(resolved_tid, build_dom_snapshot_js(show_badges=False, agent_label=""))
-        html_src = snap.get("outer_html", "") if isinstance(snap, dict) else ""
-        url = snap.get("url", "") if isinstance(snap, dict) else ""
-        extracted = extract_structured_page(html_src, url)
+        snap = runtime.cdp.evaluate_js(resolved_tid, READ_DOCUMENT_JS, presence_world=True)
+        if not isinstance(snap, dict) or not isinstance(snap.get("outer_html"), str):
+            raise ValueError("Could not read the current tab document")
+        url = snap["url"]
+        extracted = extract_structured_page(snap["outer_html"], url, capture_incomplete=snap["capture_incomplete"])
         gen_ui = synthesize_generative_ui(extracted["rows"], title=extracted["title"] or "Live Tab Workspace")
         runtime.set_latest_genui(gen_ui)
         fmt = str(args.get("format") or "json")

@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
+from email.utils import parsedate_to_datetime
 import json
 import os
 from pathlib import Path
@@ -31,6 +32,7 @@ from .extractor import (
     build_dom_snapshot_js,
     extract_structured_page,
     format_extracted_rows,
+    is_passive_table_html,
     synthesize_generative_ui,
 )
 from .http_base import atomic_write_private, safe_join
@@ -47,6 +49,7 @@ class _DomainBucket:
     lock: threading.Lock = field(default_factory=threading.Lock)
     delay_sec: float = 0.25
     last_request_at: float = 0.0
+    cooldown_until: float = 0.0
 
 
 class PerDomainThrottle:
@@ -71,19 +74,27 @@ class PerDomainThrottle:
     def bucket_lock_id(self, domain: str) -> int:
         return id(self._bucket_for(domain).lock)
 
-    def wait(self, url_or_domain: str) -> float:
+    def wait(self, url_or_domain: str, cancel_event: threading.Event | None = None) -> float:
         parsed = urllib.parse.urlparse(url_or_domain)
         domain = parsed.hostname or url_or_domain or "local"
         bucket = self._bucket_for(domain)
-        with bucket.lock:
-            now = time.monotonic()
-            elapsed = now - bucket.last_request_at
-            slept = 0.0
-            if bucket.last_request_at > 0 and elapsed < bucket.delay_sec:
-                slept = bucket.delay_sec - elapsed
-                time.sleep(slept)
-            bucket.last_request_at = time.monotonic()
-            return slept
+        started = time.monotonic()
+        while True:
+            with bucket.lock:
+                now = time.monotonic()
+                if cancel_event is not None and cancel_event.is_set():
+                    return now - started
+                cooldown = bucket.cooldown_until - now
+                if cooldown > self.max_delay:
+                    raise CDPError("Source is cooling down after an HTTP retry response")
+                delay = max(bucket.last_request_at + bucket.delay_sec - now, cooldown)
+                if delay <= 0:
+                    bucket.last_request_at = now
+                    return now - started
+            if cancel_event is not None:
+                cancel_event.wait(delay)
+            else:
+                time.sleep(delay)
 
     def on_success(self, url_or_domain: str) -> float:
         domain = urllib.parse.urlparse(url_or_domain).hostname or url_or_domain or "local"
@@ -92,12 +103,20 @@ class PerDomainThrottle:
             bucket.delay_sec = max(self.min_delay, round(bucket.delay_sec * 0.8, 4))
             return bucket.delay_sec
 
-    def on_rate_limit(self, url_or_domain: str) -> float:
+    def on_rate_limit(self, url_or_domain: str, retry_after: str = "") -> float:
         domain = urllib.parse.urlparse(url_or_domain).hostname or url_or_domain or "local"
         bucket = self._bucket_for(domain)
+        delay = 0.0
+        if retry_after:
+            try:
+                delay = float(int(retry_after)) if retry_after.isascii() and retry_after.isdigit() else (
+                    parsedate_to_datetime(retry_after).timestamp() - time.time())
+            except (ValueError, TypeError, OverflowError):
+                pass
         with bucket.lock:
             bucket.delay_sec = min(self.max_delay, round(max(0.5, bucket.delay_sec * 2.0), 4))
-            return bucket.delay_sec
+            bucket.cooldown_until = max(bucket.cooldown_until, time.monotonic() + max(bucket.delay_sec, delay))
+            return max(bucket.delay_sec, delay)
 
 
 _SAFE_JOB_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
@@ -126,6 +145,29 @@ class BulkEngine:
     def cancel(self, job_id: str) -> None:
         self._event_for(job_id).set()
 
+    def _document_response(self, tid, navigation):
+        nav = navigation.get("nav") or {}
+        if not nav.get("loaderId") or not nav.get("frameId"):
+            return {}
+        for event in reversed(self.cdp.recent_events(method="Network.responseReceived", limit=256)):
+            params = event["params"]
+            if (event["target_id"] == tid and params.get("type") == "Document" and
+                    (params.get("frameId"), params.get("loaderId")) == (nav["frameId"], nav["loaderId"])):
+                return params
+        return {}
+
+    def _passive_response(self, tid, received, navigation):
+        response = received.get("response", {})
+        if (response.get("status") != 200 or response.get("mimeType") != "text/html"
+                or navigation.get("readyState") != "complete" or navigation.get("url") != response.get("url")
+                or any(name.lower() == "refresh" for name in response.get("headers", {}))):
+            return False
+        try:
+            _, replies = self.cdp.run_session(tid, [("Network.getResponseBody", {"requestId": received["requestId"]})])
+        except (CDPError, OSError):
+            return False
+        return not replies[0].get("base64Encoded") and is_passive_table_html(replies[0].get("body", ""))
+
     def _process_single_url(
         self,
         url: str,
@@ -136,19 +178,63 @@ class BulkEngine:
     ) -> dict[str, Any]:
         if cancel_ev.is_set():
             return {"url": url, "status": "CANCELLED", "rows": []}
-        self.throttle.wait(url)
-        if cancel_ev.is_set():
-            return {"url": url, "status": "CANCELLED", "rows": []}
-
         tid: str | None = None
         keep_open = False
+        timings = {"navigation_ms": 0.0, "read_ms": 0.0, "throttle_ms": 0.0}
+        diagnostics = {"read_path": "settled", "timings": timings}
         try:
+            timings["throttle_ms"] = round(self.throttle.wait(url, cancel_ev) * 1000, 2)
+            if cancel_ev.is_set():
+                return {"url": url, "status": "CANCELLED", "rows": [], **diagnostics}
+            started = time.perf_counter()
             tab = self.cdp.open_tab("about:blank", background=True)
             tid = tab["target_id"]
-            self.cdp.navigate(tid, url, settle_sec=settle_sec, allow_file=allow_file)
+            network = self.cdp.use_mux and url.lower().startswith(("http://", "https://"))
+            if network:
+                try:
+                    self.cdp.run_session(tid, [("Network.enable", {"maxTotalBufferSize": 262144,
+                        "maxResourceBufferSize": 250000, "maxPostDataSize": 0})])
+                except (CDPError, OSError):
+                    network = False
+            fast = network and os.environ.get("LUMINARA_BULK_FAST_PATH", "1") != "0"
+            nav = self.cdp.navigate(tid, url, settle_sec=0 if fast else settle_sec, allow_file=allow_file)
+            received = self._document_response(tid, nav) if network else {}
+            if fast:
+                if self._passive_response(tid, received, nav):
+                    diagnostics["read_path"] = "static_table"
+                elif received.get("response", {}).get("status") not in {429, 503} and settle_sec > 0 and cancel_ev.wait(settle_sec):
+                    return {"url": url, "status": "CANCELLED", "rows": [], **diagnostics}
+            timings["navigation_ms"] = round((time.perf_counter() - started) * 1000, 2)
+            started = time.perf_counter()
             snap = self.cdp.evaluate_js(tid, build_dom_snapshot_js(show_badges=False, agent_label=""))
             if not isinstance(snap, dict):
                 raise CDPError("Invalid snapshot returned from tab")
+            if diagnostics["read_path"] == "static_table" and (
+                    snap.get("ready_state") != "complete" or snap.get("url") != nav.get("url")
+                    or snap.get("capture_incomplete") or not is_passive_table_html(snap.get("outer_html", ""))):
+                diagnostics["read_path"] = "settled"
+                if settle_sec > 0 and cancel_ev.wait(settle_sec):
+                    return {"url": url, "status": "CANCELLED", "rows": [], **diagnostics}
+                snap = self.cdp.evaluate_js(tid, build_dom_snapshot_js(show_badges=False, agent_label=""))
+                if not isinstance(snap, dict):
+                    raise CDPError("Invalid snapshot returned from tab")
+            if network and not received:
+                received = self._document_response(tid, nav)
+            response = received.get("response", {})
+            status = response.get("status", 0)
+            if status < 400 and snap.get("url") != response.get("url"):
+                status = 0
+            status = status or snap.get("response_status", 0)
+            timings["read_ms"] = round((time.perf_counter() - started) * 1000, 2)
+            if status in {429, 503}:
+                retry = next((v for k, v in response.get("headers", {}).items() if k.lower() == "retry-after"), "")
+                delay = self.throttle.on_rate_limit(url, retry)
+                final_url = response.get("url")
+                if final_url and urllib.parse.urlsplit(final_url).hostname != urllib.parse.urlsplit(url).hostname:
+                    self.throttle.on_rate_limit(final_url, retry)
+                return {"url": url, "status": "FAILED", "http_status": status, "error": f"HTTP {status}",
+                        "retry_after": delay, "retryable": bool(response) and delay <= self.throttle.max_delay,
+                        "rows": [], **diagnostics, "read_path": "rate_limited"}
             gate = snap.get("gate_detected")
             if gate:
                 keep_open = keep_handoff_tabs and not cancel_ev.is_set()
@@ -158,8 +244,14 @@ class BulkEngine:
                     "gate_type": gate,
                     "target_id": tid if keep_open else "",
                     "rows": [],
+                    **diagnostics,
                 }
-            extracted = extract_structured_page(snap.get("outer_html", ""), snap.get("url", url))
+            if isinstance(status, (int, float)) and status >= 400:
+                return {"url": url, "status": "FAILED", "http_status": status, "error": f"HTTP {status}",
+                        "rows": [], **diagnostics}
+            extracted = extract_structured_page(snap.get("outer_html", ""), snap.get("url", url),
+                                                capture_incomplete=bool(snap.get("capture_incomplete")))
+            timings["read_ms"] = round((time.perf_counter() - started) * 1000, 2)
             self.throttle.on_success(url)
             return {
                 "url": snap.get("url", url),
@@ -167,11 +259,13 @@ class BulkEngine:
                 "status": "COMPLETED",
                 "rows": extracted["rows"],
                 "row_count": len(extracted["rows"]),
+                "capture_incomplete": extracted["capture_incomplete"],
+                **diagnostics,
             }
         except Exception as exc:  # noqa: BLE001
-            if "429" in str(exc) or "rate" in str(exc).lower():
+            if "429" in str(exc) or "503" in str(exc) or "rate" in str(exc).lower():
                 self.throttle.on_rate_limit(url)
-            return {"url": url, "status": "FAILED", "error": str(exc), "rows": []}
+            return {"url": url, "status": "FAILED", "error": str(exc), "rows": [], **diagnostics}
         finally:
             if tid and not keep_open:
                 self.cdp.close_tab(tid)

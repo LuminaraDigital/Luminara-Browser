@@ -295,6 +295,24 @@ const unreadable = new storeMod.LocalStore(unreadableDir, testCipher);
 assert.throws(() => unreadable.createSpace("Must not replace", "#117A5E"), /could not be read/);
 assert.throws(() => unreadable.updateSettings({ clearMemories: true }), /could not be read/);
 assert.equal(fs.readFileSync(unreadableState, "utf8"), "{incomplete");
+const invalidShape = '{"memories":null}';
+fs.writeFileSync(unreadableState, invalidShape);
+const invalidStore = new storeMod.LocalStore(unreadableDir, testCipher);
+assert.equal(invalidStore.getPublicSettings().memoriesLocked, true);
+assert.throws(() => invalidStore.updateSettings({ clearMemories: true }), /could not be read/);
+assert.equal(fs.readFileSync(unreadableState, "utf8"), invalidShape);
+const invalidEntry = '{"memories":[null]}';
+fs.writeFileSync(unreadableState, invalidEntry);
+const invalidEntries = new storeMod.LocalStore(unreadableDir, testCipher);
+assert.equal(invalidEntries.getPublicSettings().memoriesLocked, true);
+assert.throws(() => invalidEntries.updateSettings({ clearMemories: true }), /could not be read/);
+assert.equal(fs.readFileSync(unreadableState, "utf8"), invalidEntry);
+const malformedVault = JSON.stringify({ sealedMemories: testCipher.encrypt("[null]").toString("base64"), memories: [] });
+fs.writeFileSync(unreadableState, malformedVault);
+const invalidVault = new storeMod.LocalStore(unreadableDir, testCipher);
+assert.equal(invalidVault.getPublicSettings().memoriesLocked, true);
+assert.deepEqual(invalidVault.getMemories(), []);
+assert.equal(fs.readFileSync(unreadableState, "utf8"), malformedVault);
 assert.equal(pubEnc.hasApiKey, true);
 assert.equal(pubEnc.encryptionAvailable, true);
 assert.equal(storeEnc.getDecryptedApiKey(), "sk-or-test-987654");
@@ -372,6 +390,7 @@ const electronEnv = { ...process.env, LUMINARA_SMOKE_TEST: "1" };
 delete electronEnv.ELECTRON_RUN_AS_NODE;
 const smokeProfile = path.join(tmpDir, "smoke-profile");
 fs.mkdirSync(path.join(smokeProfile, "luminara-v4-config.json.tmp"), { recursive: true });
+fs.writeFileSync(path.join(smokeProfile, "luminara-v4-config.json.tmp", "smoke-sentinel"), "isolated settings failure fixture");
 
 const electronResult = await new Promise((resolve, reject) => {
   const child = spawn(electronExe, [rootDir, `--user-data-dir=${smokeProfile}`], {
