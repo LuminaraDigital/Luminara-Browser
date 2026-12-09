@@ -187,7 +187,7 @@ def main(argv: list[str] | None = None) -> int:
     p_bdesk.add_argument("--debug", action="store_true", help="Build debug profile instead of optimized release")
     p_bdesk.add_argument("--dest", type=Path, default=None, help="Directory to stage LuminaraBrowser.exe (defaults to dist/<slug>-win64)")
 
-    p_inst = sub.add_parser("install-desktop", parents=[sub_common], help="Install Luminara Browser per-user (%LOCALAPPDATA%, Start Menu, Desktop, Apps & Features)")
+    p_inst = sub.add_parser("install-desktop", parents=[sub_common], help="Install Luminara Browser per-user (%%LOCALAPPDATA%%, Start Menu, Desktop, Apps & Features)")
     p_inst.add_argument("--source-dir", type=Path, default=None, help="Portable dist directory containing App/chrome.exe & LuminaraBrowser.exe")
     p_inst.add_argument("--install-dir", type=Path, default=None, help="Override per-user install directory")
     p_inst.add_argument("--no-start-menu", action="store_true")
@@ -198,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_uninst = sub.add_parser("uninstall-desktop", parents=[sub_common], help="Uninstall Luminara Browser, shortcuts, and Apps & Features registry entries")
     p_uninst.add_argument("--install-dir", type=Path, default=None)
-    p_uninst.add_argument("--purge-data", action="store_true", help="Also delete %LOCALAPPDATA%\\Luminara Browser profile, vault, and logs")
+    p_uninst.add_argument("--purge-data", action="store_true", help="Also delete %%LOCALAPPDATA%%\\Luminara Browser profile, vault, and logs")
     p_uninst.add_argument("--no-unregister-os", action="store_true")
     p_uninst.add_argument("--dry-run", action="store_true")
 
