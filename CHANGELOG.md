@@ -7,6 +7,7 @@
 - Publish typed requests and recovery hints for the six agent operations. Portable writers need an operator-enabled mutation guard and a visible tab to click or type.
 - Validate extracted scalar fields, save declarative column mappings and replay them on fresh same-origin documents. Outside agents can delegate failed fields to Pi, cancel their own repair and inspect the linked receipts.
 - Add opt-in, origin-limited site batches with durable job credentials, progress cursors, cancellation, resumption and per-source outcomes. Skip the fixed settling delay on verified passive tables.
+- Publish each shared connection's own authenticated OpenAPI document. Preserve keyboard focus when Live Tabs refreshes and honor origin cooldowns on HTTP 429 and 503.
 
 - Preserve unreadable or locked profile data across visits and failed writes, and report settings failures in the app.
 - Validate each recorded replay step against the current page. Take wheel stops replay and accurate progress distinguishes completed and interrupted runs.
