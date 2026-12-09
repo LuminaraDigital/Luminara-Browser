@@ -159,7 +159,8 @@ class BulkEngine:
                     "target_id": tid if keep_open else "",
                     "rows": [],
                 }
-            extracted = extract_structured_page(snap.get("outer_html", ""), snap.get("url", url))
+            extracted = extract_structured_page(snap.get("outer_html", ""), snap.get("url", url),
+                                                capture_incomplete=bool(snap.get("capture_incomplete")))
             self.throttle.on_success(url)
             return {
                 "url": snap.get("url", url),
@@ -167,6 +168,7 @@ class BulkEngine:
                 "status": "COMPLETED",
                 "rows": extracted["rows"],
                 "row_count": len(extracted["rows"]),
+                "capture_incomplete": extracted["capture_incomplete"],
             }
         except Exception as exc:  # noqa: BLE001
             if "429" in str(exc) or "rate" in str(exc).lower():

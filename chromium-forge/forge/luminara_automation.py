@@ -139,6 +139,25 @@ class PlaybookMemory:
         clean_key = _DOMAIN_SLUG_RE.sub("_", raw.lower()).strip("._-") or "local"
         return safe_join(self.playbooks_dir, f"{clean_key[:64]}.json")
 
+    def save_extraction_recipe(self, recipe: dict[str, Any]) -> str:
+        content = json.dumps(recipe, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        recipe_id = "recipe_" + hashlib.sha256(content.encode(ENCODING)).hexdigest()
+        path = safe_join(self.playbooks_dir, "extraction", recipe_id + ".json")
+        atomic_write_private(path, content)
+        return recipe_id
+
+    def load_extraction_recipe(self, recipe_id: str) -> dict[str, Any]:
+        if not re.fullmatch(r"recipe_[0-9a-f]{64}", recipe_id):
+            raise ValueError("Invalid extraction recipe ID")
+        path = safe_join(self.playbooks_dir, "extraction", recipe_id + ".json")
+        try:
+            content = path.read_bytes()
+        except FileNotFoundError as exc:
+            raise ValueError("Unknown extraction recipe") from exc
+        if "recipe_" + hashlib.sha256(content).hexdigest() != recipe_id:
+            raise ValueError("Stored extraction recipe failed its integrity check")
+        return json.loads(content)
+
     @staticmethod
     def verify_entry(pb: dict[str, Any]) -> bool:
         steps = pb.get("steps")

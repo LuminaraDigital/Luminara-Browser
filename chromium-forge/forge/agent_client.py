@@ -67,16 +67,38 @@ class LuminaraAgentClient:
     def act(self, action: str = "", *, instruction: str = "", **kwargs: Any) -> dict[str, Any]:
         return self._post("act", {**({"action": action} if action else {}), "instruction": instruction, **kwargs})
 
-    def extract(self, *, target_id: str | None = None, schema: dict[str, Any] | None = None, fmt: str = "json") -> dict[str, Any]:
-        return self._post("extract", {"target_id": target_id, "schema": schema, "format": fmt})
+    def extract(self, *, target_id: str | None = None, schema: dict[str, Any] | None = None,
+                fmt: str = "json", save_recipe: bool = False, recipe: dict | None = None,
+                recipe_id: str | None = None, urls: list[str] | None = None) -> dict[str, Any]:
+        payload = {"target_id": target_id, "schema": schema, "format": fmt}
+        if save_recipe:
+            payload["save_recipe"] = True
+        if recipe is not None:
+            payload["recipe"] = recipe
+        if recipe_id is not None:
+            payload["recipe_id"] = recipe_id
+        if urls is not None:
+            payload["urls"] = urls
+        return self._post("extract", payload)
 
     def scrape(self, urls: str | list[str], *, fmt: str = "json", concurrency: int = 4) -> dict[str, Any]:
         payload = {"format": fmt, "concurrency": concurrency}
         payload["url" if isinstance(urls, str) else "urls"] = urls
         return self._post("scrape", payload)
 
-    def assist(self, goal: str, *, start_url: str = "", max_steps: int = 8) -> dict[str, Any]:
-        return self._post("assist", {"goal": goal, "start_url": start_url, "max_steps": max_steps})
+    def assist(self, goal: str, *, start_url: str = "", max_steps: int = 8, target_id: str | None = None) -> dict[str, Any]:
+        return self._post("assist", {"goal": goal, "start_url": start_url, "max_steps": max_steps, "target_id": target_id})
+
+    def repair(self, *, target_id: str, schema: dict, evidence: list[dict], max_steps: int = 2,
+               max_tokens: int = 1024, cancel_id: str | None = None) -> dict[str, Any]:
+        body = {"mode": "repair", "target_id": target_id, "schema": schema, "evidence": evidence,
+                "max_steps": max_steps, "max_tokens": max_tokens}
+        if cancel_id is not None:
+            body["cancel_id"] = cancel_id
+        return self._post("assist", body)
+
+    def cancel_repair(self, cancel_id: str) -> dict[str, Any]:
+        return self._post("assist", {"mode": "cancel_repair", "cancel_id": cancel_id})
 
 
 __all__ = ["LuminaraAgentClient", "LuminaraAPIError"]

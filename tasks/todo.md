@@ -7,10 +7,10 @@ Use the matching task IDs in [the implementation plan](plan.md) for dependencies
 - [x] 3. Verify session ownership, lease expiry and human takeover with two clients. The real portable suite also verifies foreground input and a queued action revoked before dispatch.
 - [x] Checkpoint — reproduce one successful and one interrupted job on the portable host.
 - [x] 4. Verify the same explicitly shared tab through both launchers. The portable supervisor test drives the bundled operator controls. The Electron smoke compares the shared marker with a second live tab at the same URL.
-- [ ] 5. Validate extracted rows against supported field types and source evidence.
-- [ ] 6. Replay a recipe on fresh data and detect layout drift.
-- [ ] Checkpoint — compare cold and warm correctness on fresh values.
-- [ ] 7. Repair one failed extraction with Pi and return a verified sample within budget.
+- [x] 5. Validate extracted rows against supported field types and source evidence.
+- [x] 6. Replay a recipe on fresh data and detect layout drift.
+- [x] Checkpoint — compare cold and warm correctness on fresh values.
+- [x] 7. Repair one failed extraction with Pi and return a verified sample within budget.
 - [ ] 8. Resume an interrupted batch with complete per-URL outcomes and no duplicates.
 - [ ] Checkpoint — run the full external-agent workflow, including cancellation.
 - [ ] 9. Profile and measure each throughput improvement against the frozen baseline.

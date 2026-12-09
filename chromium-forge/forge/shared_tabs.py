@@ -7,6 +7,7 @@ import time
 from urllib.parse import urlsplit
 
 from .agent_native import dispatch_agent_native
+from .agent_native_contract import RECIPE_OPTIONS, REPAIR_OPTIONS
 from .cdp_client import CDPError, is_internal_browser_url
 from .presence import TAKEOVER_STATE_JS
 
@@ -75,7 +76,7 @@ class SharedTabs:
                 raise ValueError("Too many active grants")
             if self._server is None:
                 self._server = create_scoped_server(self.resolve, self.dispatch,
-                    operations=("connect", "observe", "extract", "act"), interactive_observations=True)
+                    operations=("connect", "observe", "extract", "act", "assist"), interactive_observations=True)
                 threading.Thread(target=self._server.serve_forever, daemon=True).start()
             token = secrets.token_urlsafe(32)
             grant = _Grant(secrets.token_hex(16), secrets.token_hex(16), target, doc, writable, now + ttl)
@@ -98,7 +99,7 @@ class SharedTabs:
                 return None
             if self._grants.get(token) is not grant or time.monotonic() >= grant.deadline:
                 return None
-        operations = ["connect", "observe", "extract"]
+        operations = ["connect", "observe", "extract", "assist"]
         if grant.allow_actions:
             operations.append("act")
         return {"target_id": grant.alias, "document_id": grant.document, "title": "", "url": url,
@@ -113,14 +114,18 @@ class SharedTabs:
         with grant.lane:
             if self.resolve(token) is None or body.get("target_id", grant.alias) not in (None, grant.alias):
                 raise PermissionError("Tab grant expired or target is outside this session")
-            allowed = {"observe": {"query", "interactive_only"}, "extract": {"schema", "format"},
+            allowed = {"observe": {"query", "interactive_only"}, "extract": {"schema", "format", *RECIPE_OPTIONS},
+                       "assist": {"max_steps", *REPAIR_OPTIONS},
                        "act": {"action", "ref", "text", "press_enter"}}
+            cancelled = body.pop("_cancelled", None)
             if operation == "act" and body.get("instruction") == "":
                 body = {key: value for key, value in body.items() if key != "instruction"}
             if operation not in allowed or body.keys() - allowed[operation] - {"agent_id", "target_id"}:
                 raise ValueError("Unsupported option for shared tab")
             if operation == "act" and (not grant.allow_actions or body.get("action") not in {"click", "type"} or not body.get("ref")):
                 raise PermissionError("This grant does not permit the requested action")
+            if operation == "assist" and (body.get("mode") != "repair" or cancelled is None):
+                raise PermissionError("This grant permits only read-only repair")
             args = {**body, "target_id": grant.target, "agent_id": grant.session}
             if operation == "act":
                 if not self.runtime.mutation_firewall.guards_all_requests(grant.target):
@@ -133,7 +138,7 @@ class SharedTabs:
                 finally:
                     self.runtime.cdp.leases.release(grant.target, grant.session, remember_actor=True)
             else:
-                result = dispatch_agent_native(self.runtime, operation, args)
+                result = dispatch_agent_native(self.runtime, operation, args, cancelled=cancelled, allow_model=False)
             if self.resolve(token) is None:
                 raise PermissionError("Document or grant changed before completion")
             result["data"]["target_id"] = grant.alias

@@ -13,7 +13,9 @@ from typing import Any
 
 from .agent_native_contract import NEXT_ACTION, REQUESTS, operation_spec, validate_request
 from .cdp_client import CDPError, PersonControlError, _INTERNAL_CONTROL_PORTS, validate_navigation_url
+from .extraction_recipe import project_rows as _apply_json_schema
 from .luminara_security import DEFAULT_REDACTOR
+from .read_extraction import prepare_repair, project_extraction, project_sources
 
 AGENT_NATIVE_API_VERSION = "2026-12-09"
 AGENT_NATIVE_OPERATIONS = ("connect", "observe", "act", "extract", "scrape", "assist")
@@ -58,44 +60,6 @@ def _envelope(operation: str, data: dict[str, Any], **extra: Any) -> dict[str, A
     }
 
 
-def _normal_key(value: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", value.lower())
-
-
-def _apply_json_schema(rows: list[dict[str, Any]], schema: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Project extracted rows onto a simple JSON Schema object and report gaps.
-
-    This is deterministic rather than LLM-based. It accepts the useful subset
-    shared by agent SDKs: an object schema, or an array whose ``items`` is an
-    object schema. Values are matched by exact or normalized property names.
-    """
-    root = schema.get("items") if schema.get("type") == "array" else schema
-    if not isinstance(root, dict) or root.get("type", "object") != "object":
-        raise ValueError("schema must describe an object or an array of objects")
-    properties = root.get("properties", {})
-    if not isinstance(properties, dict):
-        raise ValueError("schema properties must be an object")
-    required = root.get("required", [])
-    if not isinstance(required, list) or not all(isinstance(k, str) for k in required):
-        raise ValueError("schema required must be an array of strings")
-
-    shaped: list[dict[str, Any]] = []
-    missing_by_row: list[dict[str, Any]] = []
-    for index, row in enumerate(rows):
-        lookup = {_normal_key(str(key)): value for key, value in row.items() if not str(key).startswith("_")}
-        projected: dict[str, Any] = {}
-        for key in properties:
-            if key in row:
-                projected[key] = row[key]
-            elif _normal_key(key) in lookup:
-                projected[key] = lookup[_normal_key(key)]
-        missing = [key for key in required if key not in projected or projected[key] in (None, "")]
-        if missing:
-            missing_by_row.append({"row": index, "missing": missing})
-        shaped.append(projected)
-    return shaped, {"valid": not missing_by_row, "row_count": len(shaped), "errors": missing_by_row}
-
-
 def build_agent_native_capabilities(host: str, port: int, cdp_port: int = 9229) -> dict[str, Any]:
     base = f"http://{host}:{port}/api/agent/v1"
     return {
@@ -131,7 +95,8 @@ def build_agent_native_openapi(host: str, port: int) -> dict[str, Any]:
     }
 
 
-def dispatch_agent_native(runtime: Any, operation: str, body: dict[str, Any]) -> dict[str, Any]:
+def dispatch_agent_native(runtime: Any, operation: str, body: dict[str, Any], *,
+                          cancelled=None, allow_model=True) -> dict[str, Any]:
     """Translate a high-level outside-agent operation into guarded MCP tools."""
     op = operation.strip().lower()
     if op not in REQUESTS:
@@ -234,10 +199,14 @@ def dispatch_agent_native(runtime: Any, operation: str, body: dict[str, Any]) ->
             )
             extracted = result.get("extracted") or {}
             rows = extracted.get("rows") or []
-        extra: dict[str, Any] = {}
-        if schema is not None:
-            shaped, validation = _apply_json_schema(rows, schema)
-            extra = {"structured_data": shaped, "schema_validation": validation}
+        source = "" if isinstance(urls, list) else str(extracted.get("url") or result.get("url") or "")
+        if result.get("blocked"):
+            extra = {}
+        elif isinstance(urls, list) and schema is not None and "items" in result:
+            extra = project_sources(result["items"], body)
+        else:
+            extra = project_extraction(rows, source, body, getattr(runtime, "playbooks", None),
+                                       capture_incomplete=False if isinstance(urls, list) else extracted.get("capture_incomplete", False))
         return _envelope(op, result, agent_id=args["agent_id"], **extra)
 
     if op == "scrape":
@@ -258,6 +227,38 @@ def dispatch_agent_native(runtime: Any, operation: str, body: dict[str, Any]) ->
         return _envelope(op, result, agent_id=args["agent_id"])
 
     if op == "assist":
+        if body.get("mode") == "cancel_repair":
+            return _envelope(op, {"cancelled": runtime.repairs.cancel("operator", body["cancel_id"])})
+        if body.get("mode") == "repair":
+            target = _require_text(body, "target_id")
+            if cancelled is None:
+                with runtime.repairs.track("operator", body.get("cancel_id"), target) as is_cancelled:
+                    return dispatch_agent_native(runtime, op, body, cancelled=is_cancelled, allow_model=allow_model)
+            original = runtime.shared_tabs._document(target)
+            capture = runtime.dispatch_tool("browser_extract_structured",
+                                            {"target_id": target, "agent_id": args["agent_id"], "format": "json"})
+            if capture.get("blocked") or capture.get("ok") is False:
+                return _envelope(op, capture)
+            parent = capture["receipt"]["receipt_id"]
+            extracted = capture["extracted"]
+            def stopped():
+                return cancelled() or runtime.shared_tabs._document(target) != original
+            router = runtime.team_hub.llm_config if allow_model else None
+            repair = prepare_repair(extracted["rows"], original[1], body, cancelled=stopped, router=router,
+                                    capture_incomplete=extracted.get("capture_incomplete", False))
+            if runtime.shared_tabs._document(target) != original:
+                raise PermissionError("Document changed during repair")
+            if cancelled() and repair["status"] != "cancelled":
+                repair = {**{key: repair[key] for key in ("provider", "steps", "model_calls", "tokens")},
+                          "status": "cancelled", "errors": [{"code": "cancelled"}]}
+            child = runtime.ledger.record("luminara-pi", "repair_extraction", target,
+                                          {"parent_receipt_id": parent, "provider": repair["provider"],
+                                           "steps": repair["steps"], "model_calls": repair["model_calls"]},
+                                          status=repair["status"].upper(), summary="Read-only extraction repair")
+            data = {"ok": repair["status"] == "repaired", "repair": repair, "target_id": target,
+                    "parent_receipt_id": parent, "child_receipt_id": child["receipt_id"]}
+            extra = {k: repair[k] for k in ("recipe", "structured_data", "schema_validation") if repair.get(k) is not None}
+            return _envelope(op, data, delegated_to="luminara-pi", **extra)
         result = runtime.dispatch_tool(
             "browser_run_goal",
             {

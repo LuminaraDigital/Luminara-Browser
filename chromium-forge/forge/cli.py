@@ -151,7 +151,8 @@ def main(argv: list[str] | None = None) -> int:
     p_studio.add_argument("--host", default="127.0.0.1")
     p_studio.add_argument("--port", type=int, default=8795)
 
-    sub.add_parser("shell-bridge", help="Serve a document shared by the desktop shell over private JSONL stdio")
+    p_shell = sub.add_parser("shell-bridge", help="Serve a document shared by the desktop shell over private JSONL stdio")
+    p_shell.add_argument("--recipe-dir", type=Path, help="Desktop-owned directory for saved recipes and repair receipts")
     p_agent = sub.add_parser("agent-daemon", parents=[sub_common], help="Launch the Luminara Agent Daemon (REST + MCP v2 + CDP Bridge)")
     p_agent.add_argument("--host", default="127.0.0.1")
     p_agent.add_argument("--port", type=int, default=8796)
@@ -217,7 +218,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "shell-bridge":
         from .shell_bridge import main as run_shell_bridge
-        run_shell_bridge()
+        run_shell_bridge(args.recipe_dir)
         return 0
     forge_root, def_core_for_root, def_win_for_root = _default_paths(args.forge_root or init_forge)
     core_repo = (args.core_repo or def_core_for_root).resolve()

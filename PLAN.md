@@ -10,9 +10,9 @@ Compare correct unique rows per minute with today's bulk implementation on the s
 ## Testable definition of done
 
 - [x] Python client and MCP exercise a visible marker on both launch paths with isolated profiles.
-- [ ] Two sessions have distinct grants. Revocation stops queued actions. Closed or replaced targets invalidate grants.
+- [x] Two sessions have distinct grants. Revocation stops queued actions. Closed or replaced targets invalidate grants.
 - [x] Six operations have typed contracts, explicit outcomes and negative tests.
-- [ ] Scalar validation and recipe replay return fresh data. Bounded Pi repair passes a second page.
+- [x] Scalar validation and recipe replay return fresh data. Bounded Pi repair passes a second page.
 - [ ] A 100-page batch resumes without missing or duplicating records.
 - [ ] Ten paired cold/warm trials report median and range, p95 duration, exact precision and recall, failed URLs, memory and model use. Precision and recall each reach 99% and meet baseline. No unintended mutations.
 - [ ] Every phase has reproducible install, lint, typecheck, unit/integration, production build and independent review evidence.
@@ -68,6 +68,14 @@ Risks and assumptions: the primary metric is warm repeated extraction under equa
 - Strict suite after the first review corrections passed 119/119 in 149.200 s. The Windows startup retry changed the harness file hash outside the timed region. The comparison utility requires identical harness hashes. Use the corrected harness for both arms of any new paired comparison and preserve the original baseline evidence.
 - The independent reviewer cleared all findings after inspecting the dedicated CDP isolation world, the guard acknowledgement flag and the corrected MCP smoke assertion. Readiness regressions passed 2/2. Presence and portable scope tests passed 4/4 and 7/7. The clean shell gate repeated all six commands successfully with zero reported vulnerabilities and a 301.39 kB renderer (89.48 kB gzip). See `.research/phase2-shell-3feafa6-03/phase2-shell-evidence.md` and `.research/phase2-infra-3feafa6-02/phase2-infra-evidence.md`.
 - The full strict gate after final production fixes passed 122 tests in 202.042 s with zero skips. A focused follow-up verified native closed-target invalidation in 9.838 s. The reviewer inspected both hosts' close regressions.
+- Final Phase 2 close assertions passed both launch paths. Shell gate logs are in `.research/phase2-shell-close-01`. Commit `02d1f5c` contains the reviewed feature.
+
+### Phase 3 extraction checks
+
+- A real external Python client taught SKU and integer quantity on a shared tab, replayed its saved recipe after a quantity changed from 12 to 31, detected a renamed column, invoked Pi and verified the repaired recipe against different records in a second document. The live workflow and both scoped contract tests passed 3/3 in 6.416 s. Parent and child receipts were checked against the ledger.
+- The v4 clean shell gate passed all six commands, including a real Electron fixture using ordinary Python and MCP clients. The local repair path made zero model calls. Provider tests use controlled responses; their token figures describe conservative reservations.
+- First Phase 3 strict suite passed 145/145 in 166.821 s. The clean wheel passed all 11 installed checks (74 modules), Rust passed 14 tests and its locked release build, and Wrangler packaged six assets in its dry run. Independent review found side effects in the legacy capture, absent and truncated cells being presented as complete, a missing OpenAPI repair precondition and native operator takeover failing to cancel a pending repair. Corrections are being verified on both hosts. The live cancellation checks passed 2/2 in 7.905 s.
+- Independent re-review cleared the pure portable capture, typed constraints, malformed provider responses, isolated takeover, shell and portable truncation checks and multi-source evidence. A live 61-row fixture exceeded the parser cap. Typed extraction diagnosed that source and preserved the second site's validated row (1/1 in 6.931 s). Electron independently verified cell-width, row-shape and row-limit failures. Failed captures yield no verified recipe. The caller can fall back to the original raw extraction by omitting the schema and recipe.
 
 ---
 

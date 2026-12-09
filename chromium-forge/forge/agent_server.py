@@ -53,6 +53,7 @@ from .presence import PresenceShield
 from .scheduler import ScheduledTaskStore, ScheduleRunner
 from .sequence_guard import SequenceGuard
 from .shared_tabs import SharedTabs
+from .repair_calls import RepairCalls
 from .vrt_isolation import VRTIsolationManager
 from .webmcp import WebMCPBridge
 
@@ -101,6 +102,7 @@ class LuminaraAgentRuntime:
         self.scheduler = ScheduleRunner(self.schedules, lambda task: run_scheduled_task(self, task), on_tick=lambda: self.monitors_eval.run_due_monitors())
         self.team_hub = TeamHub(self)
         self.shared_tabs = SharedTabs(self)
+        self.repairs = RepairCalls()
         self.goals.router.llm_config_getter = self.team_hub.llm_config.get_runtime_config
         self.passport_token = os.environ.get("LUMINARA_AGENT_TOKEN", "").strip()
         if self.passport_token:

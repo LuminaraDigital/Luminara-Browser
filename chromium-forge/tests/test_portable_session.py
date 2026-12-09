@@ -225,6 +225,92 @@ class PortableSessionTests(unittest.TestCase):
         self.assertEqual(result["data"]["receipt"], {"receipt_id": "operator-review"})
         self.assertNotIn("private-elsewhere", json.dumps(result))
 
+    def test_external_client_teaches_repairs_and_replays_on_a_second_document(self):
+        grant, client = self.share("Alpha")
+        target = grant["target_id"]
+        schema = {"type": "object", "properties": {"SKU": {"type": "string"}, "Qty": {"type": "integer"}},
+                  "required": ["SKU", "Qty"]}
+        taught = client.extract(target_id=target, schema=schema, save_recipe=True)
+        self.assertEqual(taught["structured_data"], [{"SKU": "Alpha", "Qty": 12}])
+        self.runtime.cdp.evaluate_js(self.targets["Alpha"], "document.querySelectorAll('td')[1].textContent='31'")
+        replay = client.extract(target_id=target, recipe_id=taught["recipe_id"])
+        self.assertEqual(replay["structured_data"], [{"SKU": "Alpha", "Qty": 31}])
+        self.runtime.cdp.evaluate_js(self.targets["Alpha"], "document.querySelector('th').textContent='Item Code'")
+        drift = client.extract(target_id=target, recipe=taught["recipe"])
+        self.assertFalse(drift["ok"])
+        evidence = drift["schema_validation"]["errors"]
+        repaired = client.repair(target_id=target, schema=schema, evidence=evidence)
+        self.assertTrue(repaired["ok"], repaired["data"]["repair"]["status"])
+        parent = repaired["data"]["parent_receipt_id"]
+        child = repaired["data"]["child_receipt_id"]
+        self.assertNotEqual(parent, child)
+        self.assertEqual(next(r for r in self.runtime.ledger.recent(10) if r["receipt_id"] == child)
+                         ["params"]["parent_receipt_id"], parent)
+        self.runtime.cdp.evaluate_js(self.targets["Bravo"], "document.querySelector('th').textContent='Item Code'")
+        second, other = self.share("Bravo")
+        sample = other.extract(target_id=second["target_id"], recipe=repaired["recipe"])
+        self.assertEqual(sample["structured_data"], [{"SKU": "Bravo", "Qty": 12}])
+        self.assertEqual(repaired["data"]["repair"]["model_calls"], 0)
+
+    def test_only_owner_can_cancel_pending_read_only_repair(self):
+        from forge.read_extraction import prepare_repair
+        grant, client = self.share("Alpha")
+        _, other = self.share("Bravo")
+        entered, proceed = threading.Event(), threading.Event()
+        def delayed(*args, **kwargs):
+            entered.set()
+            if not proceed.wait(8):
+                raise TimeoutError("Fixture timed out waiting for cancellation")
+            return prepare_repair(*args, **kwargs)
+        schema = {"type": "object", "properties": {"quantity": {"type": "integer"}}, "required": ["quantity"]}
+        with patch("forge.agent_native.prepare_repair", delayed), ThreadPoolExecutor(max_workers=1) as workers:
+            pending = workers.submit(client.repair, target_id=grant["target_id"], schema=schema,
+                                     evidence=[{"field": "quantity"}], cancel_id="pending")
+            try:
+                self.assertTrue(entered.wait(5))
+                self.assertFalse(other.cancel_repair("pending")["data"]["cancelled"])
+                self.assertTrue(client.cancel_repair("pending")["data"]["cancelled"])
+            finally:
+                proceed.set()
+            result = pending.result(timeout=8)
+        self.assertEqual(result["data"]["repair"]["status"], "cancelled")
+        self.assertFalse(result["ok"])
+        self.assertNotIn("recipe", result)
+
+    def test_operator_takeover_cancels_unnamed_native_repair(self):
+        from forge.read_extraction import prepare_repair
+        entered, proceed = threading.Event(), threading.Event()
+        def delayed(*args, **kwargs):
+            entered.set()
+            if not proceed.wait(8):
+                raise TimeoutError("Fixture timed out waiting for takeover")
+            return prepare_repair(*args, **kwargs)
+        schema = {"type": "object", "properties": {"quantity": {"type": "integer"}}, "required": ["quantity"]}
+        with patch("forge.agent_native.prepare_repair", delayed), ThreadPoolExecutor(max_workers=1) as workers:
+            pending = workers.submit(self.admin.repair, target_id=self.targets["Alpha"], schema=schema,
+                                     evidence=[{"field": "quantity"}])
+            try:
+                self.assertTrue(entered.wait(5))
+                _post(self.admin.base_url + "/api/agent/desktop/takeover", {},
+                      token=self.admin.token, ui_key=self.runtime.local_ui_key)
+            finally:
+                proceed.set()
+            result = pending.result(timeout=8)
+        self.assertEqual(result["data"]["repair"]["status"], "cancelled")
+        self.assertNotIn("recipe", result)
+
+    def test_typed_multi_url_capture_reports_rows_beyond_the_extractor_limit(self):
+        fixtures = CatalogServer(("127.0.0.1", 0), CatalogHandler)
+        lines = "".join(f"<tr><td>{i}</td><td>1</td></tr>" for i in range(61))
+        fixtures.reset({"/long": f"<table><tr><th>SKU</th><th>Qty</th></tr>{lines}</table>".encode()})
+        schema = {"type": "object", "properties": {"SKU": {"type": "string"}}, "required": ["SKU"]}
+        with serving(fixtures) as origin:
+            result = self.admin.extract(urls=[origin + "/long", self.origin + "/Alpha"], schema=schema)
+        self.assertTrue(result["data"]["items"][0]["capture_incomplete"])
+        self.assertFalse(result["schema_validation"]["valid"])
+        self.assertEqual(result["schema_validation"]["errors"][0]["code"], "incomplete_capture")
+        self.assertEqual(result["structured_data"], [{"SKU": "Alpha"}])
+
     def test_grant_creation_requires_human_authorization_and_bounded_ttl(self):
         body = {"action": "share", "target_id": self.targets["Alpha"]}
         with self.assertRaises(HTTPError) as denied:

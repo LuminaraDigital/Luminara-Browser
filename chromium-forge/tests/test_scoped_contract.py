@@ -39,7 +39,8 @@ class ScopedContractTests(unittest.TestCase):
                          {"action", "ref", "text", "press_enter", "agent_id", "target_id"})
         self.assertEqual(tools["browser_act"]["required"], ["action", "ref"])
         self.assertFalse(tools["browser_act"]["additionalProperties"])
-        self.assertEqual(set(tools["browser_extract_structured"]["properties"]), {"agent_id", "target_id", "schema", "format"})
+        self.assertEqual(set(tools["browser_extract_structured"]["properties"]),
+                         {"agent_id", "target_id", "schema", "format", "recipe_id", "recipe", "save_recipe"})
         self.assertNotIn("instruction", tools["browser_outline"]["properties"])
         denied = self.rpc("tools/call", {"name": "browser_act", "arguments": {"action": "click"}})
         self.assertEqual(denied["structuredContent"]["outcome"], "invalid_request")

@@ -20,6 +20,17 @@ def main():
     rows = client.extract(target_id=tid)["data"]["extracted"]["rows"]
     assert len(rows) == 1 and rows[0]["Record"] == test["marker"]
     assert "?" not in rows[0]["_source_url"]
+    schema = {"type": "object", "properties": {"Record": {"type": "string"}}, "required": ["Record"]}
+    taught = client.extract(target_id=tid, schema=schema, save_recipe=True)
+    assert taught["schema_validation"]["valid"]
+    assert client.extract(target_id=tid, recipe_id=taught["recipe_id"])["structured_data"] == [{"Record": test["marker"]}]
+    renamed = {"type": "object", "properties": {"SKU": {"type": "string"}}, "required": ["SKU"]}
+    failed = client.extract(target_id=tid, schema=renamed)
+    assert not failed["schema_validation"]["valid"]
+    repaired = client.repair(target_id=tid, schema=renamed, evidence=failed["schema_validation"]["errors"])
+    assert repaired["data"]["repair"]["status"] == "repaired" and repaired["data"]["repair"]["model_calls"] == 0
+    assert repaired["data"]["parent_receipt_id"] != repaired["data"]["child_receipt_id"]
+    assert client.extract(target_id=tid, recipe=repaired["recipe"])["structured_data"] == [{"SKU": "A-1"}]
 
     def rpc(target):
         request = Request(info["base_url"] + "/api/agent/mcp", headers={

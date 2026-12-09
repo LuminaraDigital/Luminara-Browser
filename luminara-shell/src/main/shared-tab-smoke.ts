@@ -20,10 +20,48 @@ async function canConnect(connection: ShareConnection): Promise<boolean> {
   }
 }
 
+async function verifyCaptureBounds(wc: WebContents, connection: ShareConnection): Promise<void> {
+  const schema = {type:"object", properties:{Record:{type:"string"}}, required:["Record"]};
+  const read = async (operation: string, params: Record<string, unknown>) => {
+    const response = await fetch(connection.base_url + "/api/agent/v1/" + operation, {
+      method:"POST", headers:{"Content-Type":"application/json", Authorization:"Bearer " + connection.token},
+      body:JSON.stringify({target_id:connection.target_id, ...params}), signal:AbortSignal.timeout(5000)
+    });
+    assert(response.ok);
+    return response.json();
+  };
+  const taught = await read("extract", {schema, save_recipe:true});
+  assert(taught.recipe_id);
+  const cases = [
+    ['document.querySelector("td").textContent = "x".repeat(129)', "cell_text_limit"],
+    ['document.querySelector("td").textContent = "short"; document.querySelector("table").insertRow().insertCell()', "nonrectangular_row"],
+    [`const table = document.querySelector("table"); table.rows[2].insertCell();
+      for (let i=2; i<32; i++) { const r=table.insertRow(); r.insertCell().textContent=String(i); r.insertCell(); }
+      table.insertRow().insertCell().textContent="malformed row 33"`, "row_limit"],
+  ];
+  for (const [update, reason] of cases) {
+    await wc.executeJavaScript(`(() => { ${update}; return true })()`);
+    const raw = (await read("extract", {})).data.extracted;
+    assert(raw.capture_incomplete && raw.capture_issues.includes(reason));
+    assert(raw.rows.length <= 32);
+    for (const options of [{schema, save_recipe:true}, {recipe_id:taught.recipe_id}]) {
+      const checked = await read("extract", options);
+      assert.equal(checked.schema_validation.valid, false);
+      assert.equal(checked.schema_validation.errors[0].code, "incomplete_capture");
+      assert.deepEqual(checked.structured_data, []);
+      assert(!checked.recipe && !checked.recipe_id);
+    }
+    const repair = await read("assist", {mode:"repair", schema, evidence:[{code:"incomplete_capture"}]});
+    assert.equal(repair.data.repair.errors[0].code, "incomplete_capture");
+    assert.equal(repair.data.repair.model_calls, 0);
+    assert(!repair.recipe);
+  }
+}
+
 export async function verifySharedTab(shell: WebContents, tabs: TabManager): Promise<void> {
   const fixture = createServer((_request, response) => {
     response.writeHead(200, {"Content-Type": "text/html; charset=utf-8"});
-    response.end('<title>Same page</title><table><tr><th>Record</th></tr><tr><td></td></tr></table>' +
+    response.end('<title>Same page</title><table><tr><th>Record</th><th>Product code</th></tr><tr><td></td><td>A-1</td></tr></table>' +
       '<div hidden>private-fixture</div><form><textarea>private-fixture</textarea></form>');
   });
   await new Promise<void>((resolve, reject) => fixture.once("error", reject).listen(0, "127.0.0.1", resolve));
@@ -62,6 +100,7 @@ export async function verifySharedTab(shell: WebContents, tabs: TabManager): Pro
     });
     child.stdin.end(JSON.stringify({connection, marker, decoy, decoyId}) + "\n");
     await result;
+    await verifyCaptureBounds(wc, connection);
     await shell.executeJavaScript("window.luminaraShell.takeWheel()");
     assert.equal(tabs.sharing.target, null);
     assert.equal(await canConnect(connection), false, "Take wheel must disconnect the client");

@@ -6,15 +6,16 @@ import json
 from collections.abc import Callable
 
 from .agent_native import _envelope, native_http_error
-from .agent_native_contract import REQUESTS, validate_request
+from .agent_native_contract import RECIPE_OPTIONS, REPAIR_OPTIONS, REPAIR_VARIANTS, REQUESTS, validate_request
 from .http_base import LoopbackHTTPServer, LoopbackJSONHandler
 from .luminara_security import DEFAULT_REDACTOR
 from .mcp_specs import APP_VERSION, MCP_PROTOCOL_VERSION
+from .repair_calls import RepairCalls
 
 
 TOOL_OPERATIONS = {
     "browser_list_tabs": "connect", "browser_outline": "observe",
-    "browser_extract_structured": "extract", "browser_act": "act",
+    "browser_extract_structured": "extract", "browser_act": "act", "browser_repair_extraction": "assist",
 }
 
 
@@ -22,16 +23,20 @@ def create_scoped_server(resolve: Callable, dispatch: Callable, *,
                          operations=("connect", "observe", "extract"), port=0, interactive_observations=False):
     """resolve(token) -> current grant metadata or None; dispatch(token, op, args) -> native envelope."""
     allowed = frozenset(operations)
+    repairs = RepairCalls()
     if allowed - set(TOOL_OPERATIONS.values()):
         raise ValueError("Unsupported scoped operation")
     # Use the same restricted schemas for authorization-bound inputs and MCP discovery.
     fields = {"connect": ("agent_id",), "observe": ("agent_id", "target_id", "query", "interactive_only"),
-              "extract": ("agent_id", "target_id", "format", "schema"),
+              "extract": ("agent_id", "target_id", "format", "schema", *RECIPE_OPTIONS),
+              "assist": ("agent_id", "target_id", "max_steps", *REPAIR_OPTIONS),
               "act": ("agent_id", "target_id", "action", "ref", "text", "press_enter")}
     schemas = {op: {"type": "object", "additionalProperties": False,
                     "properties": {k: REQUESTS[op]["properties"][k] for k in keys}} for op, keys in fields.items()}
     schemas["act"]["properties"]["action"] = {"enum": ["click", "type"]}
     schemas["act"]["required"] = ["action", "ref"]
+    schemas["assist"].update(required=["mode"], oneOf=REPAIR_VARIANTS)
+    schemas["extract"]["allOf"] = REQUESTS["extract"]["allOf"]
     if not interactive_observations:
         schemas["observe"]["properties"]["interactive_only"] = {"type": "boolean", "const": False}
 
@@ -67,6 +72,12 @@ def create_scoped_server(resolve: Callable, dispatch: Callable, *,
                 tab = {k: grant[k] for k in ("target_id", "title", "url")}
                 payload = _envelope(op, {"browser": {"tabs": [tab], "connected": True},
                                          "capabilities": {"operations": sorted(scoped_ops)}})
+            elif op == "assist" and args["mode"] == "cancel_repair":
+                payload = _envelope(op, {"cancelled": repairs.cancel(token, args["cancel_id"])})
+            elif op == "assist":
+                with repairs.track(token, args.get("cancel_id")) as cancelled:
+                    payload = dispatch(token, op, {**args, "target_id": grant["target_id"],
+                                                   "_cancelled": lambda: cancelled() or resolve(token) is None})
             else:
                 payload = dispatch(token, op, {**args, "target_id": grant["target_id"]})
             result = DEFAULT_REDACTOR.redact_payload(payload)
@@ -122,7 +133,7 @@ def create_scoped_server(resolve: Callable, dispatch: Callable, *,
                         "content": [{"type": "text", "text": json.dumps(error, ensure_ascii=False)}]}
             data = payload["data"]["browser"] if op == "connect" else payload["data"]
             output = {**data, **{key: payload[key] for key in
-                                ("outcome", "next_action", "structured_data", "schema_validation") if key in payload}}
+                                ("outcome", "next_action", "structured_data", "schema_validation", "recipe", "recipe_id") if key in payload}}
             return {"isError": not payload.get("ok", False), "structuredContent": output,
                     "content": [{"type": "text", "text": json.dumps(output, ensure_ascii=False)}]}
 

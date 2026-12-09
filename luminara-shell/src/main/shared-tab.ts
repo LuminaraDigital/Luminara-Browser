@@ -27,28 +27,47 @@ const capture = `(() => {
     const v = n.textContent.trim().slice(0, remaining);
     if (v) { words.push(v); remaining -= v.length + 1; }
   }
+  const issues = new Set();
   function cellText(cell) {
     if (!visible(cell)) return "";
     const reader = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
     let value = "";
-    for (let i = 0, n; i < 100 && value.length < 128 && (n = reader.nextNode()); i++) {
-      if (visible(n.parentElement)) value += n.textContent.slice(0, 128 - value.length);
+    let n = reader.nextNode();
+    for (let i = 0; n && i < 100; i++, n = reader.nextNode()) {
+      if (!visible(n.parentElement)) continue;
+      const capacity = 128 - value.length;
+      if (n.length > capacity) issues.add("cell_text_limit");
+      value += n.substringData(0, capacity);
     }
+    if (n) issues.add("cell_node_limit");
     return value.trim();
   }
   const rows = [];
   const tables = document.getElementsByTagName("table");
+  if (tables.length > 8) issues.add("table_limit");
   for (let i = 0; i < Math.min(tables.length, 8); i++) {
     const table = tables[i], header = table.rows[0];
-    if (!header || !header.querySelector("th") || header.cells.length > 12) continue;
+    if (!header || !visible(table)) continue;
+    if (!header.querySelector("th") || header.cells.length > 12 ||
+        Array.from(header.cells).some(c => c.rowSpan !== 1 || c.colSpan !== 1)) {
+      issues.add("unsupported_header");
+      continue;
+    }
     const keys = Array.from(header.cells, cellText);
-    if (keys.some(k => !k) || new Set(keys).size !== keys.length) continue;
-    for (let j = 1; j < Math.min(100, table.rows.length) && rows.length < 32; j++) {
+    if (keys.some(k => !k) || new Set(keys).size !== keys.length) { issues.add("unsupported_header"); continue; }
+    if (table.rows.length > 100) issues.add("row_scan_limit");
+    for (let j = 1; j < Math.min(100, table.rows.length); j++) {
       const r = table.rows[j];
-      if (visible(r) && r.cells.length === keys.length) rows.push(Object.fromEntries(keys.map((k,c) => [k,cellText(r.cells[c])])));
+      if (!visible(r)) continue;
+      if (rows.length >= 32) { issues.add("row_limit"); break; }
+      if (r.cells.length !== keys.length || Array.from(r.cells).some(c => c.rowSpan !== 1 || c.colSpan !== 1)) {
+        issues.add("nonrectangular_row");
+        continue;
+      }
+      rows.push(Object.fromEntries(keys.map((k,c) => [k,cellText(r.cells[c])])));
     }
   }
-  return {title:document.title.slice(0,256),text:words.join(" "),rows};
+  return {title:document.title.slice(0,256),text:words.join(" "),rows,capture_issues:[...issues]};
 })()`;
 
 export class SharedTab {
@@ -80,7 +99,7 @@ export class SharedTab {
     const initialUrl = page.href;
     const publicUrl = page.origin + page.pathname;
     const documentId = randomUUID();
-    const child = spawnForge(["-m", "forge", "shell-bridge"]);
+    const child = spawnForge(["-m", "forge", "shell-bridge", "--recipe-dir", path.join(app.getPath("userData"), "playbooks")]);
     const grantId = randomUUID();
     let grantResolve!: (info: ShareConnection) => void;
     let grantReject!: (error: Error) => void;

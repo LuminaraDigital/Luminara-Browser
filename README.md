@@ -83,6 +83,29 @@ The portable host preserves the existing CDP endpoint for trusted programs on th
 
 The v4 checkout launcher runs the adjacent Forge sidecar with Python 3.11 or newer. Sharing also ends after one hour, hibernation or renderer failure. For a local rollback, revoke the connection and continue using the existing browser controls. The portable operator can revoke every grant for a tab from its sharing dialog.
 
+### Teach and reuse a read-only extraction
+
+Supply a schema on the shared document. Teaching saves a column mapping and returns an inline recipe and a local recipe ID. Replay reads the current document. A failed projection includes the source, row and field errors. Give those errors to Pi to request a bounded, read-only repair.
+
+Schemas support an object or an array of objects with named string, integer, number, boolean or null properties and a `required` list. Validation rejects unsupported constraints, ambiguous columns and duplicate projected rows. Only validated rows appear in `structured_data`.
+
+```python
+schema = {"type": "object", "properties": {"SKU": {"type": "string"}}, "required": ["SKU"]}
+client = LuminaraAgentClient(connection["base_url"], token=connection["token"])
+target = connection["target_id"]
+taught = client.extract(target_id=target, schema=schema, save_recipe=True)
+if taught["ok"]:
+    current = client.extract(target_id=target, recipe=taught["recipe"])
+    if not current["ok"] and current.get("schema_validation"):
+        repair = client.repair(target_id=target, schema=schema,
+                               evidence=current["schema_validation"]["errors"],
+                               max_steps=2, max_tokens=1024, cancel_id="catalog-repair")
+        if repair["ok"]:
+            current = client.extract(target_id=target, recipe=repair["recipe"])
+```
+
+Use another client with the same scoped connection to call `cancel_repair("catalog-repair")` while that request is running. Repairs made through shared connections run locally. On the operator daemon, an explicitly configured provider can propose a mapping from column names. Pi validates the mapping against the actual rows before returning it. The result reports provider, step count, model calls and reserved token budget. The parent and child receipt IDs link the source read to Pi's work.
+
 ### Reproduce the shared-tab check and catalog benchmark
 
 From `chromium-forge` on Windows, use the installed portable Chromium build and Python 3.12. The live test starts its own browser profile and daemon, reads a known SKU through the public Python client, then checks that a client-queued click is refused after takeover. Check the unittest output for an executed test when qualifying a release.

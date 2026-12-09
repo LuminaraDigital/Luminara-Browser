@@ -15,6 +15,23 @@ _BOOLEAN = {"type": "boolean"}
 _TARGET = {"target_id": {"type": ["string", "null"]}}
 _ROWS = {"type": "array", "items": {"type": "object"}}
 _URLS = {"type": "array", "items": _NONEMPTY, "minItems": 1}
+RECIPE_OPTIONS = {"recipe": {"type": "object"}, "recipe_id": {"type": "string", "pattern": "^recipe_[a-f0-9]{64}$"},
+                  "save_recipe": _BOOLEAN}
+REPAIR_OPTIONS = {"mode": {"enum": ["repair", "cancel_repair"]}, "schema": {"type": "object"},
+                  "evidence": _ROWS, "max_tokens": {"type": "integer", "minimum": 0, "maximum": 8192},
+                  "cancel_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}}
+REPAIR_VARIANTS = [
+    {"required": ["mode", "schema", "evidence"], "properties": {"mode": {"const": "repair"}}},
+    {"required": ["mode", "cancel_id"], "properties": {"mode": {"const": "cancel_repair"}}},
+]
+_HAS_SCHEMA = {"required": ["schema"], "properties": {"schema": {"type": "object"}}}
+EXTRACT_RULES = [
+    {"not": {"required": ["recipe", "recipe_id"]}},
+    {"if": _HAS_SCHEMA, "then": {"not": {"anyOf": [{"required": ["recipe"]}, {"required": ["recipe_id"]}]}}},
+    {"if": {"required": ["save_recipe"], "properties": {"save_recipe": {"const": True}}}, "then": _HAS_SCHEMA},
+    {"if": {"required": ["urls"]}, "then": {"properties": {"save_recipe": {"const": False}},
+                                            "not": {"anyOf": [{"required": ["recipe"]}, {"required": ["recipe_id"]}]}}},
+]
 _GOAL_OPTIONS = {
     "start_url": _TEXT, "max_steps": {"type": "integer", "minimum": 1, "maximum": 15},
     "show_badges": _BOOLEAN,
@@ -41,9 +58,14 @@ REQUESTS = {
         "frame_id": _TEXT, "url": _NONEMPTY, "text": _TEXT, "press_enter": _BOOLEAN,
     }, anyOf=[{"required": ["action"], "properties": {"action": {"enum": list(ACTIONS)}}},
               {"required": ["instruction"], "properties": {"instruction": _NONEMPTY}}]),
-    "extract": _request({**_TARGET, **_EXTRACT_OPTIONS, "schema": {"type": ["object", "null"]}}),
+    "extract": _request({**_TARGET, **_EXTRACT_OPTIONS, **RECIPE_OPTIONS, "schema": {"type": ["object", "null"]}},
+                        allOf=EXTRACT_RULES),
     "scrape": _request({**_EXTRACT_OPTIONS, "url": _NONEMPTY}, oneOf=[{"required": ["url"]}, {"required": ["urls"]}]),
-    "assist": _request({**_TARGET, **_GOAL_OPTIONS, "goal": _NONEMPTY}, required=["goal"]),
+    "assist": _request({**_TARGET, **_GOAL_OPTIONS, **REPAIR_OPTIONS, "goal": _NONEMPTY},
+                       oneOf=[{"required": ["goal"], "not": {"required": ["mode"]}},
+                              {"required": ["mode", "schema", "evidence", "target_id"],
+                               "properties": {"mode": {"const": "repair"}, "target_id": _NONEMPTY}},
+                              REPAIR_VARIANTS[1]]),
 }
 
 _GOAL_DATA = {"status": _TEXT, "run_id": _TEXT, "target_id": _TEXT, "receipt": {"type": "object"}}
@@ -55,7 +77,8 @@ RESPONSE_DATA = {
     "act": {**_GOAL_DATA, "result": {"type": "object"}, "navigation": {"type": "object"}, "lines": _TEXT},
     "extract": {**_BULK_DATA, "target_id": _TEXT, "extracted": _obj({"rows": _ROWS}), "formatted": _TEXT},
     "scrape": _BULK_DATA,
-    "assist": _GOAL_DATA,
+    "assist": {**_GOAL_DATA, "repair": {"type": "object"}, "cancelled": _BOOLEAN,
+               "parent_receipt_id": _TEXT, "child_receipt_id": _TEXT},
 }
 NEXT_ACTION = {
     "completed": "Use the returned data.",
@@ -103,13 +126,32 @@ def validate_request(operation, body, schema=None):
         raise ValueError("act needs an action or instruction")
     if operation == "scrape" and ("url" in body) == ("urls" in body):
         raise ValueError("scrape needs exactly one of url or urls")
+    if operation == "extract":
+        if sum(k in body and body[k] is not None for k in ("recipe", "recipe_id", "schema")) > 1:
+            raise ValueError("Choose recipe, recipe_id or schema")
+        if body.get("save_recipe") and body.get("schema") is None:
+            raise ValueError("Teaching an extraction recipe requires a schema")
+        if "urls" in body and (body.get("save_recipe") or "recipe" in body or "recipe_id" in body):
+            raise ValueError("Teach or replay on a selected document")
+    if operation == "assist":
+        mode = body.get("mode")
+        if mode is None and ("goal" not in body or body.keys() & REPAIR_OPTIONS.keys()):
+            raise ValueError("Supply a goal or choose repair mode")
+        if mode is not None and body.keys() & {"goal", "start_url", "show_badges"}:
+            raise ValueError("Repair accepts read-only extraction options")
+        if mode == "repair" and ("schema" not in body or "evidence" not in body or len(body["evidence"]) > 100 or
+                                 not all(isinstance(e, dict) for e in body["evidence"])):
+            raise ValueError("Repair requires a schema and up to 100 field errors")
+        if mode == "cancel_repair" and ("cancel_id" not in body or body.keys() - {"mode", "cancel_id", "agent_id", "target_id"}):
+            raise ValueError("Cancel using the repair's cancel_id")
 
 
 def operation_spec(operation):
     envelope = _obj({
         "ok": _BOOLEAN, "operation": {"const": operation}, "outcome": {"enum": list(NEXT_ACTION)},
         "next_action": _TEXT, "data": _obj(RESPONSE_DATA[operation]), "agent_id": _TEXT,
-        **({"structured_data": _ROWS, "schema_validation": {"type": "object"}} if operation == "extract" else {}),
+        **({"structured_data": _ROWS, "schema_validation": {"type": "object"},
+            "recipe": {"type": "object"}, "recipe_id": _TEXT} if operation in {"extract", "assist"} else {}),
     }, required=["ok", "operation", "outcome", "data"])
     error = _obj({"error": _TEXT, "outcome": {"enum": list(NEXT_ACTION)}, "next_action": _TEXT}, required=["error"])
     def json_body(schema):
