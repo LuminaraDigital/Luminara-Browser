@@ -44,6 +44,26 @@ Luminara Browser v4.0.0 combines **134 Ungoogled-Chromium C++ privacy & Windows 
 
 ## Developer Verification & Cloud Deployment
 
+Use Node.js 22 and the npm lockfile for the Electron shell. The native host uses Rust on Windows, and the Forge verification suite uses Python 3.12. Optional Forge environment variables are listed in [.env.example](.env.example). Enter Electron AI credentials through AI & Settings.
+
+Run the following from `luminara-shell` to verify and open the Windows shell.
+
+```powershell
+npm.cmd ci
+npm.cmd run lint
+npm.cmd run typecheck
+npm.cmd audit --audit-level=high
+npm.cmd run build
+npm.cmd run smoke
+npm.cmd start
+```
+
+The Windows smoke gate opens Electron with a temporary profile and exercises settings failure, replay takeover, the source picker and palette. Its provider and websites are local fixtures.
+
+Validate the portal without publishing from the repository root with `npx wrangler@4 deploy --dry-run`. Deploy from an approved revision with `npx wrangler@4 deploy`. This command publishes the Worker and portal assets. The Electron desktop build is separate.
+
+For rollback, keep the last verified desktop build and record the Worker version before publishing. Close the shell and back up the full profile before switching versions. Rebuild the previous Git revision with its lockfile, then launch it against an isolated copy of the profile first. For the portal, an operator can select the prior Worker version in Cloudflare's deployment history. Check that both the portal and its discovery endpoints respond after rollback.
+
 ```powershell
 # 1. Run strict unit, security, PowerShell AST, upstream C++ patch, REA & 100x benchmark suite (zero warnings)
 cd chromium-forge

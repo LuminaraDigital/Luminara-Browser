@@ -20,6 +20,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Binary & Secret Tracked-File Guard (< 5 MB, zero .zip/.exe/.dll/.env)
         shell: python
         run: |
@@ -42,11 +47,6 @@ jobs:
               print("\n".join(bad), file=sys.stderr)
               sys.exit(1)
           print(f"Verified {len(files)} tracked files (zero binaries/secrets).")
-
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
 
       - name: Install non-editable wheel, audit patches & run static REA + 100x benchmarks
         shell: bash
@@ -98,11 +98,13 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Verify Luminara v4 Desktop Shell (typecheck, build & smoke)
+      - name: Verify Luminara v4 Desktop Shell (lint, audit, typecheck, build & smoke)
         working-directory: luminara-shell
         shell: bash
         run: |
           npm ci
+          npm run lint
+          npm audit --audit-level=high
           npm run typecheck
           npm run build
           if [ "${{ matrix.os }}" = "ubuntu-latest" ]; then
