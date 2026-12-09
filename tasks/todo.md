@@ -13,5 +13,5 @@ Use the matching task IDs in [the implementation plan](plan.md) for dependencies
 - [x] 7. Repair one failed extraction with Pi and return a verified sample within budget.
 - [x] 8. Resume an interrupted batch with complete per-URL outcomes and no duplicates.
 - [x] Checkpoint — run the full external-agent workflow, including cancellation.
-- [ ] 9. Profile and measure each throughput improvement against the frozen baseline.
-- [ ] 10. Run held-out trials through both desktop launch paths, exercise fallback and publish the measured result.
+- [x] 9. Profile and measure each throughput improvement against the frozen baseline. The 24-page switch comparison isolated the static-table settling change. On 100 held-out pages the final release measured 2.210× cold and 2.273× warm across ten matched pairs. [Trials and profiling results](../docs/agent-throughput-results.md)
+- [x] 10. Run held-out trials through both desktop launch paths, exercise fallback and publish the measured result. Both operator-issued grant paths delivered all 8,000 expected rows across 20 jobs per launcher. Warm medians were 3,805.21 correct rows/min on the portable host and 3,371.12 on Electron. The real fallback tests exercise scripted content and the static-path switch. [Release report](../docs/agent-throughput-results.md)

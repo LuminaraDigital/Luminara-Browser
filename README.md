@@ -77,7 +77,7 @@ On the portable Windows host, set `LUMINARA_AGENT_TOKEN` in the launch environme
 
 In the v4 Electron shell, open a website, right-click in the page and select **Share this tab read-only and copy agent connection**. The shell copies a connection for the current document. Navigation, closing the tab and human takeover revoke access.
 
-Pass the copied JSON privately to the intended local client. It contains the scoped `base_url`, `target_id` and bearer `token`. A Python client can consume those values with `LuminaraAgentClient(connection["base_url"], token=connection["token"]).extract(target_id=connection["target_id"])`. An MCP client uses `<base_url>/api/agent/mcp` with the same bearer. Keep the operator passport and UI key with the operator.
+Pass the copied JSON privately to the intended local client. It contains the scoped `base_url`, `target_id` and bearer `token`. A Python client can consume those values with `LuminaraAgentClient(connection["base_url"], token=connection["token"]).extract(target_id=connection["target_id"])`. A REST client can discover the operations granted to it at `GET <base_url>/api/agent/openapi.json`. An MCP client uses `<base_url>/api/agent/mcp`. Send the scoped token in the Authorization bearer header for both requests. Keep the operator passport and UI key with the operator.
 
 The portable host preserves the existing CDP endpoint for trusted programs on the same OS account. Give outside agents the scoped connection only. An operator requesting a writable grant through the management API must enable the tab's all-request mutation guard first. Granting and revoking a connection preserve that guard and its pending approvals. Input requires the person to select the tab. Escape in the top-level page revokes its grants when the page receives that key. Use the operator's New Tab dialog or desktop takeover control when focus is inside an embedded frame.
 
@@ -108,6 +108,8 @@ Use another client with the same scoped connection to call `cancel_repair("catal
 
 ### Run and resume a site batch
 
+Set `LUMINARA_AGENT_TOKEN` before launching the operator daemon to enable durable operator jobs. Without a passport the loopback operator's OpenAPI document advertises synchronous scraping. An explicitly shared connection always requires its own bearer token.
+
 On portable, check **Also allow batch reads of public tables on this site** before creating the connection. In Electron, choose the separate site-batch sharing option from the page menu. This grant allows credential-free reads of public tables on the selected origin. Open a page and share its rendered document when it requires scripts, authentication or a human handoff. The operator daemon also supports durable browser-rendered jobs.
 
 ```python
@@ -132,6 +134,8 @@ The local job store allows 64 unfinished jobs, eight concurrent jobs and 100 dis
 The portable bulk engine checks whether Chromium received a complete, passive table before skipping its normal settling delay. Scripted pages take the normal rendering path. Set `LUMINARA_BULK_FAST_PATH=0` before launch to restore the original wait. Both paths honor the shared origin throttle.
 
 ### Reproduce the shared-tab check and catalog benchmark
+
+The release report gives the measured correct rows per minute, paired trial ranges and the cost of teaching a recipe for each desktop launcher. [Agent browser throughput](docs/agent-throughput-results.md)
 
 From `chromium-forge` on Windows, use the installed portable Chromium build and Python 3.12. The live test starts its own browser profile and daemon, reads a known SKU through the public Python client, then checks that a client-queued click is refused after takeover. Check the unittest output for an executed test when qualifying a release.
 
