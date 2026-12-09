@@ -291,6 +291,7 @@
     });
     splashLogoBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (splashHideTimer) { clearTimeout(splashHideTimer); splashHideTimer = 0; }
       splashLogoBtn.classList.remove('is-pulsing');
       requestAnimationFrame(() => splashLogoBtn.classList.add('is-pulsing'));
       setTimeout(() => splashLogoBtn.classList.remove('is-pulsing'), 620);
