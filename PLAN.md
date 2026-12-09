@@ -61,3 +61,5 @@ The local pstack skill pass checked verifiable phase boundaries, strict input an
 | Docs and rollback | Pass | README covers setup, lint, security, test and deploy commands, plus desktop and Cloudflare rollback. CHANGELOG records the release changes. |
 
 No production deploy or migration occurred. The portable Chromium app was tested as an existing runtime, and the upstream Chromium source tree was not rebuilt. The local agent profile and provider were isolated test fixtures.
+
+Post-commit verification of `9794e95` passed from a source-only Windows archive on Node 22.23.5, including the real Electron workflow. A separate Ubuntu 24.04 container used the same commit, Python 3.12.3, and checksum-verified Node 22.23.5. It executed the runnable Ubuntu commands directly from `.github/workflows/ci.yml`. The 461-file guard, wheel installation, all eleven Forge checks, strict Python suite (86 passed and seven environment-dependent skips), npm lint/typecheck/audit/build, Linux unit-only smoke, and Wrangler dry run all passed. This verifies the local Linux commands. The hosted Actions run is pending.
