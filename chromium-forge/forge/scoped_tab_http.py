@@ -6,7 +6,7 @@ import json
 from collections.abc import Callable
 
 from .agent_native import _envelope, native_http_error
-from .agent_native_contract import RECIPE_OPTIONS, REPAIR_OPTIONS, REPAIR_VARIANTS, REQUESTS, validate_request
+from .agent_native_contract import BATCH_OPTIONS, BATCH_VARIANTS, RECIPE_OPTIONS, REPAIR_OPTIONS, REPAIR_VARIANTS, REQUESTS, validate_request
 from .http_base import LoopbackHTTPServer, LoopbackJSONHandler
 from .luminara_security import DEFAULT_REDACTOR
 from .mcp_specs import APP_VERSION, MCP_PROTOCOL_VERSION
@@ -15,7 +15,7 @@ from .repair_calls import RepairCalls
 
 TOOL_OPERATIONS = {
     "browser_list_tabs": "connect", "browser_outline": "observe",
-    "browser_extract_structured": "extract", "browser_act": "act", "browser_repair_extraction": "assist",
+    "browser_extract_structured": "extract", "browser_act": "act", "browser_repair_extraction": "assist", "browser_batch": "scrape",
 }
 
 
@@ -30,12 +30,14 @@ def create_scoped_server(resolve: Callable, dispatch: Callable, *,
     fields = {"connect": ("agent_id",), "observe": ("agent_id", "target_id", "query", "interactive_only"),
               "extract": ("agent_id", "target_id", "format", "schema", *RECIPE_OPTIONS),
               "assist": ("agent_id", "target_id", "max_steps", *REPAIR_OPTIONS),
+              "scrape": ("agent_id", "urls", "concurrency", *BATCH_OPTIONS),
               "act": ("agent_id", "target_id", "action", "ref", "text", "press_enter")}
     schemas = {op: {"type": "object", "additionalProperties": False,
                     "properties": {k: REQUESTS[op]["properties"][k] for k in keys}} for op, keys in fields.items()}
     schemas["act"]["properties"]["action"] = {"enum": ["click", "type"]}
     schemas["act"]["required"] = ["action", "ref"]
     schemas["assist"].update(required=["mode"], oneOf=REPAIR_VARIANTS)
+    schemas["scrape"].update(required=["mode"], oneOf=BATCH_VARIANTS)
     schemas["extract"]["allOf"] = REQUESTS["extract"]["allOf"]
     if not interactive_observations:
         schemas["observe"]["properties"]["interactive_only"] = {"type": "boolean", "const": False}
@@ -78,6 +80,9 @@ def create_scoped_server(resolve: Callable, dispatch: Callable, *,
                 with repairs.track(token, args.get("cancel_id")) as cancelled:
                     payload = dispatch(token, op, {**args, "target_id": grant["target_id"],
                                                    "_cancelled": lambda: cancelled() or resolve(token) is None})
+            elif op == "scrape":
+                payload = dispatch(token, op, {**args, "target_id": grant["target_id"],
+                                               "_authorized": lambda: resolve(token) is not None})
             else:
                 payload = dispatch(token, op, {**args, "target_id": grant["target_id"]})
             result = DEFAULT_REDACTOR.redact_payload(payload)

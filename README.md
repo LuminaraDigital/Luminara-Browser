@@ -106,6 +106,31 @@ if taught["ok"]:
 
 Use another client with the same scoped connection to call `cancel_repair("catalog-repair")` while that request is running. Repairs made through shared connections run locally. On the operator daemon, an explicitly configured provider can propose a mapping from column names. Pi validates the mapping against the actual rows before returning it. The result reports provider, step count, model calls and reserved token budget. The parent and child receipt IDs link the source read to Pi's work.
 
+### Run and resume a site batch
+
+On portable, check **Also allow batch reads of public tables on this site** before creating the connection. In Electron, choose the separate site-batch sharing option from the page menu. This grant allows credential-free reads of public tables on the selected origin. Open a page and share its rendered document when it requires scripts, authentication or a human handoff. The operator daemon also supports durable browser-rendered jobs.
+
+```python
+import time
+
+handle = client.start_batch(urls, concurrency=4, recipe=taught["recipe"])["data"]
+cursor = 0
+while True:
+    progress = client.batch_progress(handle, cursor=cursor)["data"]
+    for source in progress["items"]:
+        consume(source["url"], source["status"], source["rows"])
+    cursor = progress["next_cursor"]
+    if cursor == progress["total"] or progress["status"] in {"CANCELLED", "PAUSED"}:
+        break
+    time.sleep(0.1)
+```
+
+Keep the job handle and the last consumed cursor private. `cancel_batch(handle)` stops scheduling work. `resume_batch(handle)` continues from committed source results. A client reconnects with the same grant, or the operator with its configured daemon passport. Closing the shared document ends its grant. New grants have separate identities. Use each source's cursor as an idempotency key when writing results to an external system.
+
+The local job store allows 64 unfinished jobs, eight concurrent jobs and 100 distinct source URLs per job. A source that exceeds capture limits returns a failure with no verified rows. When the 256 MiB store reaches capacity, stop the host before archiving the entire job directory, including SQLite sidecar files. Restarting with an empty directory creates a new store. Restoring the archive while the host is stopped restores operator jobs and cursors. The original scoped grant is still required for site-shared jobs.
+
+The portable bulk engine checks whether Chromium received a complete, passive table before skipping its normal settling delay. Scripted pages take the normal rendering path. Set `LUMINARA_BULK_FAST_PATH=0` before launch to restore the original wait. Both paths honor the shared origin throttle.
+
 ### Reproduce the shared-tab check and catalog benchmark
 
 From `chromium-forge` on Windows, use the installed portable Chromium build and Python 3.12. The live test starts its own browser profile and daemon, reads a known SKU through the public Python client, then checks that a client-queued click is refused after takeover. Check the unittest output for an executed test when qualifying a release.

@@ -210,6 +210,21 @@ def dispatch_agent_native(runtime: Any, operation: str, body: dict[str, Any], *,
         return _envelope(op, result, agent_id=args["agent_id"], **extra)
 
     if op == "scrape":
+        if "mode" in body:
+            if not runtime.passport_token:
+                raise PermissionError("Configure a daemon passport before starting durable jobs")
+            if body["mode"] in {"start", "resume"} and runtime.sequence_guard.active_daemon_block() is not None:
+                raise PermissionError("The operator must clear the active sequence block")
+            generation = runtime.batch_takeover
+            def process(source, stop):
+                if runtime.sequence_refusal("browser_bulk_extract", {"urls": [source], "agent_id": args["agent_id"]}):
+                    return {"url": source, "status": "PAUSED_SEQUENCE_BLOCK", "rows": []}
+                item = runtime.bulk._process_single_url(source, 0.5, False, stop)
+                return runtime.redactor.redact_payload(item)
+            job = {k: v for k, v in body.items() if k != "agent_id"}
+            data = runtime.batch_jobs.handle(job, owner="operator", process=process,
+                                             authorize=lambda: not generation.is_set(), recipe=body.get("recipe"))
+            return _batch_envelope(data)
         raw_urls = body.get("urls")
         urls = raw_urls if isinstance(raw_urls, list) else [body.get("url")]
         if not urls or not all(isinstance(url, str) and url.strip() for url in urls):
@@ -273,6 +288,17 @@ def dispatch_agent_native(runtime: Any, operation: str, body: dict[str, Any], *,
         return _envelope(op, result, agent_id=args["agent_id"], delegated_to="luminara-agent")
 
     raise ValueError(f"Unknown agent-native operation: {operation!r}")
+
+
+def _batch_envelope(data):
+    # A status poll succeeds even when the job is running or a source failed.
+    result = _envelope("scrape", {})
+    result["data"] = data
+    if data.get("status") == "RUNNING":
+        result["next_action"] = "Poll progress with the job credentials and the last consumed cursor."
+    elif data.get("status") in ("PAUSED", "CANCELLED"):
+        result["next_action"] = "Read committed results or resume this job with its credentials."
+    return result
 
 
 def native_http_error(exc, runtime=None):

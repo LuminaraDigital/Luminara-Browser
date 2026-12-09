@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { app, BaseWindow, Menu, nativeTheme, safeStorage, WebContentsView } from "electron";
 import { SharedTab } from "./shared-tab";
 import { verifySharedTab } from "./shared-tab-smoke";
+import { runBatchFixture } from "./shared-benchmark";
 import type {
   CoPresenceState,
   RecordedStep,
@@ -300,10 +301,10 @@ async function runElectronSmokeVerification(): Promise<void> {
   shellView.webContents.on("console-message", (event) => {
     if (event.level === 'error') consoleErrors.push(event.message);
   });
-
   await new Promise<void>((resolve) => {
     shellView?.webContents.once("did-finish-load", () => resolve());
   });
+  if (await runBatchFixture(shellView.webContents, tabManager)) return;
   await new Promise((r) => setTimeout(r, 700));
 
   const domCheck = (await shellView.webContents.executeJavaScript(

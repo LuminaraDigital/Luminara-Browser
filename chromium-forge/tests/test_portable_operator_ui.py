@@ -1,5 +1,7 @@
 """Exercise the generated operator controls through an isolated native supervisor."""
 
+from contextlib import contextmanager
+import json
 import os
 from pathlib import Path
 import secrets
@@ -53,76 +55,115 @@ def stage(root, forge, bundle, profile):
     venv.EnvBuilder(with_pip=False).create(root / ".venv")
 
 
-@unittest.skipUnless(os.name == "nt", "Win32 supervisor")
-class PortableOperatorUITests(unittest.TestCase):
-    def test_operator_window_grants_and_revokes_one_catalog(self):
-        forge = Path(__file__).resolve().parents[1]
-        bundle = forge / "dist" / "luminara-browser-win64"
-        if not (bundle / "LuminaraBrowser.exe").is_file() or not (bundle / "App" / "chrome.exe").is_file():
-            self.skipTest("Assembled portable browser required")
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
-            root = Path(scratch)
-            cdp_port = _pick_free_port()
+@contextmanager
+def operator_host():
+    forge = Path(__file__).resolve().parents[1]
+    bundle = forge / "dist" / "luminara-browser-win64"
+    if os.name != "nt" or not all(path.is_file() for path in (bundle / "LuminaraBrowser.exe", bundle / "App" / "chrome.exe")):
+        raise unittest.SkipTest("Assembled Win32 portable browser required")
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
+        root = Path(scratch)
+        cdp_port = _pick_free_port()
+        agent_port = _pick_free_port()
+        while cdp_port == agent_port:
             agent_port = _pick_free_port()
-            while cdp_port == agent_port:
-                agent_port = _pick_free_port()
-            profile = ForkProfile(agent_port=agent_port, cdp_port=cdp_port,
-                                  extra_cli_switches=["--headless=new", "--no-first-run", "--disable-gpu"])
-            stage(root, forge, bundle, profile)
-            cmd = [str(root / "LuminaraBrowser.exe"), "--portable", "--no-tray"]
-            home = root / "test-home"
-            home.mkdir()
-            env = {**os.environ, "USERPROFILE": str(home), "LUMINARA_AGENT_TOKEN": secrets.token_hex(32),
-                   "LOCALAPPDATA": str(home / "Local"), "PATH": str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"]}
-            proc = subprocess.Popen(cmd, env=env, cwd=root, creationflags=subprocess.CREATE_NO_WINDOW)
-            try:
-                self.exercise(cdp_port, agent_port)
-            finally:
-                subprocess.run([*cmd, "--quit"], env=env, cwd=root, timeout=10, check=True)
-                proc.wait(timeout=25)
-
-    def exercise(self, cdp_port, agent_port):
-        fixture = CatalogServer(("127.0.0.1", 0), CatalogHandler)
-        fixture.reset({"/share": b"<title>Share fixture</title><table><tr><th>SKU</th><th>Price</th></tr>"
-                                 b"<tr><td>live-portable</td><td>23.50</td></tr></table>"})
+        profile = ForkProfile(agent_port=agent_port, cdp_port=cdp_port,
+                              extra_cli_switches=["--headless=new", "--no-first-run", "--disable-gpu"])
+        stage(root, forge, bundle, profile)
+        cmd = [str(root / "LuminaraBrowser.exe"), "--portable", "--no-tray"]
+        home = root / "test-home"
+        home.mkdir()
+        env = {**os.environ, "USERPROFILE": str(home), "LUMINARA_AGENT_TOKEN": secrets.token_hex(32),
+               "APPDATA": str(home / "Roaming"), "LOCALAPPDATA": str(home / "Local"),
+               "PATH": str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"]}
+        proc = subprocess.Popen(cmd, env=env, cwd=root, creationflags=subprocess.CREATE_NO_WINDOW)
         cdp = CDPBridge(port=cdp_port)
-        self.addCleanup(cdp.close)
-        with serving(fixture) as origin:
+        try:
             def find_home():
                 for tab in cdp.list_tabs(include_extensions=True):
                     if cdp.evaluate_js(tab["target_id"], "Boolean(document.querySelector('#shareDialog'))"):
                         return tab["target_id"]
                 return None
-            home = eventually(find_home, "Supervisor did not open the bundled New Tab operator page")
-            cdp.open_tab(origin + "/share", background=True)
-            def open_share():
-                return cdp.evaluate_js(home, """(async()=>{
-                  await syncDaemon();
-                  const row = [...document.querySelectorAll('#liveTabsList .row-item')].find(r=>r.textContent.includes('Share fixture'));
-                  const button = row && [...row.querySelectorAll('button')].find(b=>b.textContent==='Share read-only');
-                  if (button) button.click();
-                  return !!button;
-                })()""")
-            eventually(open_share, "Operator could not select the live tab from the new-tab page")
-            cdp.evaluate_js(home, "document.querySelector('#shareIssue').click()")
-            eventually(lambda: cdp.evaluate_js(home, "!document.querySelector('#shareCopy').hidden"),
-                       "Operator did not receive a scoped connection")
-            # Capture the explicit copy action inside this disposable page to avoid touching the system clipboard.
-            connection = cdp.evaluate_js(home, """(async()=>{
-              let copied;
-              Object.defineProperty(navigator.clipboard,'writeText',{value:async(value)=>{copied=value;}});
-              await document.querySelector('#shareCopy').onclick();
-              return JSON.parse(copied);
-            })()""")
-            self.assertNotEqual(connection["base_url"], f"http://127.0.0.1:{agent_port}")
-            client = LuminaraAgentClient(connection["base_url"], token=connection["token"])
-            rows = client.extract(target_id=connection["target_id"])["data"]["extracted"]["rows"]
-            self.assertEqual(rows[0]["SKU"], "live-portable")
-            with self.assertRaises(LuminaraAPIError):
-                client.act("click", ref="e1", target_id=connection["target_id"])
-            cdp.evaluate_js(home, "document.querySelector('#shareStop').click()")
-            eventually(lambda: cdp.evaluate_js(home, "document.querySelector('#shareStatus').textContent.includes('revoked')"),
+
+            operator = eventually(find_home, "Supervisor did not open the bundled New Tab operator page")
+            yield cdp, operator, agent_port
+        finally:
+            cdp.close()
+            subprocess.run([*cmd, "--quit"], env=env, cwd=root, timeout=10, check=True)
+            proc.wait(timeout=25)
+
+
+@contextmanager
+def share_fixture(host, url, *, site_batch):
+    cdp, operator, port = host
+    tid = cdp.open_tab(url, background=True)["target_id"]
+    try:
+        def open_share():
+            return cdp.evaluate_js(operator, """(async (url)=>{
+              await syncDaemon();
+              const rows = [...document.querySelectorAll('#liveTabsList .row-item')].filter(row=>
+                row.querySelector('.tab-link .mono')?.textContent === url.slice(0,70));
+              const button = rows.length === 1 && [...rows[0].querySelectorAll('button')].find(b=>b.textContent==='Share read-only');
+              if (button) button.click();
+              return !!button;
+            })(""" + json.dumps(url) + ")")
+
+        eventually(open_share, "Operator could not select the live fixture URL")
+        if site_batch:
+            cdp.evaluate_js(operator, "document.querySelector('#shareBatch').click()")
+        if cdp.evaluate_js(operator, "document.querySelector('#shareBatch').checked") != site_batch:
+            raise AssertionError("Site batch checkbox has the wrong state")
+        cdp.evaluate_js(operator, "document.querySelector('#shareIssue').click()")
+        eventually(lambda: cdp.evaluate_js(operator, "!document.querySelector('#shareCopy').hidden"),
+                   "Operator did not receive a scoped connection")
+        # Install the interceptor before invoking the real Copy control. Each grant captures its own result.
+        connection = cdp.evaluate_js(operator, """(async()=>{
+          let copied;
+          Object.defineProperty(navigator.clipboard,'writeText',{configurable:true,value:async(value)=>{copied=value;}});
+          await document.querySelector('#shareCopy').onclick();
+          return JSON.parse(copied);
+        })()""")
+        if connection["base_url"] == f"http://127.0.0.1:{port}":
+            raise AssertionError("Operator returned its privileged management endpoint")
+        client = LuminaraAgentClient(connection["base_url"], token=connection["token"])
+        data = client.connect()["data"]
+        tabs = data["browser"]["tabs"]
+        if (len(tabs) != 1 or tabs[0]["target_id"] != connection["target_id"] or tabs[0]["url"] != url or
+                ("scrape" in data["capabilities"]["operations"]) != site_batch):
+            raise AssertionError("Discovered scope differs from the selected document or site batch choice")
+        try:
+            yield client
+        finally:
+            cdp.evaluate_js(operator, "document.querySelector('#shareStop').click()")
+            eventually(lambda: cdp.evaluate_js(operator, "document.querySelector('#shareStatus').textContent.includes('revoked')"),
                        "Operator revoke did not complete")
-            with self.assertRaises(LuminaraAPIError) as revoked:
+            cdp.evaluate_js(operator, "document.querySelector('#shareClose').click()")
+            try:
                 client.connect()
-            self.assertEqual(revoked.exception.status, 401)
+            except LuminaraAPIError as exc:
+                if exc.status != 401:
+                    raise
+            else:
+                raise AssertionError("Revoked client still connected")
+    finally:
+        cdp.close_tab(tid)
+
+
+@unittest.skipUnless(os.name == "nt", "Win32 supervisor")
+class PortableOperatorUITests(unittest.TestCase):
+    def test_operator_window_grants_and_revokes_one_catalog(self):
+        fixture = CatalogServer(("127.0.0.1", 0), CatalogHandler)
+        fixture.reset({"/share": b"<title>Share fixture</title><table><tr><th>SKU</th><th>Price</th></tr>"
+                                 b"<tr><td>live-portable</td><td>23.50</td></tr></table>"})
+        with serving(fixture) as origin, operator_host() as host:
+            with share_fixture(host, origin + "/share", site_batch=False) as client:
+                target = client.connect()["data"]["browser"]["tabs"][0]["target_id"]
+                rows = client.extract(target_id=target)["data"]["extracted"]["rows"]
+                self.assertEqual(rows[0]["SKU"], "live-portable")
+                with self.assertRaises(LuminaraAPIError):
+                    client.act("click", ref="e1", target_id=target)
+            with share_fixture(host, origin + "/share", site_batch=True) as client:
+                ticket = client.start_batch([origin + "/share"])["data"]
+                page = eventually(lambda: (r if (r := client.batch_progress(ticket)["data"])["status"] == "COMPLETED" else None),
+                                  "Operator-issued site grant could not finish a one-source batch")
+                self.assertEqual(page["items"][0]["rows"][0]["SKU"], "live-portable")

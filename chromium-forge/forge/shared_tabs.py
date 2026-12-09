@@ -6,10 +6,12 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from .agent_native import dispatch_agent_native
+from .agent_native import _batch_envelope, dispatch_agent_native
 from .agent_native_contract import RECIPE_OPTIONS, REPAIR_OPTIONS
 from .cdp_client import CDPError, is_internal_browser_url
 from .presence import TAKEOVER_STATE_JS
+from .batch_source import read_batch_source
+from .extraction_recipe import canonical_origin
 
 
 @dataclass
@@ -20,6 +22,7 @@ class _Grant:
     document: str
     allow_actions: bool
     deadline: float
+    batch_origin: str = ""
     lane: threading.Lock = field(default_factory=threading.Lock)
 
 
@@ -58,13 +61,16 @@ class SharedTabs:
         target = body.get("target_id")
         ttl = body.get("ttl_sec", 300)
         writable = body.get("allow_actions", False)
+        batch = body.get("allow_site_batch", False)
+        if type(batch) is not bool:
+            raise ValueError("allow_site_batch must be a boolean")
         if type(ttl) is not int or not 1 <= ttl <= 3600 or type(writable) is not bool:
             raise ValueError("Use an integer ttl_sec from 1 to 3600 and a boolean allow_actions")
         with self._lock:
             revision = self._revision
         if not isinstance(target, str) or not any(t["target_id"] == target for t in self.runtime.cdp.list_tabs()):
             raise ValueError("Select a live browser tab")
-        doc, _ = self._document(target)
+        doc, url = self._document(target)
         if writable and not self.runtime.mutation_firewall.guards_all_requests(target):
             raise PermissionError("Enable the tab's mutation guard before granting click or type")
         with self._lock:
@@ -76,10 +82,11 @@ class SharedTabs:
                 raise ValueError("Too many active grants")
             if self._server is None:
                 self._server = create_scoped_server(self.resolve, self.dispatch,
-                    operations=("connect", "observe", "extract", "act", "assist"), interactive_observations=True)
+                    operations=("connect", "observe", "extract", "act", "assist", "scrape"), interactive_observations=True)
                 threading.Thread(target=self._server.serve_forever, daemon=True).start()
             token = secrets.token_urlsafe(32)
-            grant = _Grant(secrets.token_hex(16), secrets.token_hex(16), target, doc, writable, now + ttl)
+            grant = _Grant(secrets.token_hex(16), secrets.token_hex(16), target, doc, writable, now + ttl,
+                           canonical_origin(url) if batch else "")
             self._grants[token] = grant
             return {"session_id": grant.session, "target_id": grant.alias, "ttl_sec": ttl,
                     "base_url": f"http://127.0.0.1:{self._server.server_port}", "token": token}
@@ -102,6 +109,8 @@ class SharedTabs:
         operations = ["connect", "observe", "extract", "assist"]
         if grant.allow_actions:
             operations.append("act")
+        if grant.batch_origin:
+            operations.append("scrape")
         return {"target_id": grant.alias, "document_id": grant.document, "title": "", "url": url,
                 "operations": operations}
 
@@ -114,6 +123,24 @@ class SharedTabs:
         with grant.lane:
             if self.resolve(token) is None or body.get("target_id", grant.alias) not in (None, grant.alias):
                 raise PermissionError("Tab grant expired or target is outside this session")
+            if operation == "scrape":
+                authorize = body.get("_authorized")
+                if not grant.batch_origin or not callable(authorize):
+                    raise PermissionError("The operator must share this site for batch reads")
+                if body.get("mode") in {"start", "resume"} and self.runtime.sequence_guard.active_daemon_block() is not None:
+                    raise PermissionError("The operator must clear the active sequence block")
+                if any(canonical_origin(url) != grant.batch_origin for url in body.get("urls", [])):
+                    raise PermissionError("Every batch source must belong to the shared site")
+                def process(source, stop):
+                    if self.runtime.sequence_refusal("browser_bulk_extract", {"urls": [source], "agent_id": grant.session}):
+                        return {"url": source, "status": "PAUSED_SEQUENCE_BLOCK", "rows": []}
+                    item = read_batch_source(source, origin=grant.batch_origin, throttle=self.runtime.bulk.throttle,
+                                             cancel_event=stop, authorize=authorize)
+                    return self.runtime.redactor.redact_payload(item)
+                job = {k: v for k, v in body.items() if k not in {"_authorized", "target_id", "agent_id"}}
+                data = self.runtime.batch_jobs.handle(job, owner=grant.session, process=process, authorize=authorize,
+                                                      recipe=body.get("recipe"))
+                return _batch_envelope(data)
             allowed = {"observe": {"query", "interactive_only"}, "extract": {"schema", "format", *RECIPE_OPTIONS},
                        "assist": {"max_steps", *REPAIR_OPTIONS},
                        "act": {"action", "ref", "text", "press_enter"}}

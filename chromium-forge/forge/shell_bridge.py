@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import Future
 from contextlib import ExitStack
+import hashlib
 import json
 from pathlib import Path
 import secrets
@@ -14,10 +15,14 @@ import time
 from urllib.parse import urlsplit, urlunsplit
 
 from .action_ledger import ActionLedger
-from .agent_native import _envelope
+from .agent_native import _batch_envelope, _envelope
+from .agent_engine import PerDomainThrottle
+from .batch_jobs import BatchJobs
 from .cdp_client import validate_navigation_url
+from .extraction_recipe import canonical_origin
 from .extractor import format_extracted_rows
 from .luminara_automation import PlaybookMemory
+from .luminara_security import DEFAULT_REDACTOR
 from .perception_refs import fence_untrusted
 from .read_extraction import prepare_repair, project_extraction
 from .scoped_tab_http import create_scoped_server
@@ -31,7 +36,7 @@ def public_url(value):
 
 
 class ShellBridge:
-    def __init__(self, send, clock=time.monotonic, *, recipe_dir=None):
+    def __init__(self, send, clock=time.monotonic, *, recipe_dir=None, open_batches=None):
         self.send = send
         self.clock = clock
         self.lock = threading.RLock()
@@ -39,6 +44,9 @@ class ShellBridge:
         self.grant = None
         self.token = ""
         self.expires = 0.0
+        self.open_batches = open_batches
+        self.jobs = None
+        self.throttle = PerDomainThrottle()
         self.store = PlaybookMemory(recipe_dir) if recipe_dir is not None else None
         self.ledger = ActionLedger(recipe_dir / "receipts" / f"{secrets.token_hex(16)}.jsonl") if recipe_dir is not None else None
 
@@ -70,7 +78,12 @@ class ShellBridge:
                 url = public_url(message["url"])
                 self.revoke()
                 self.grant = {"target_id": message["target_id"], "document_id": message["document_id"],
-                              "url": url, "title": str(message.get("title", ""))[:512]}
+                              "url": url, "title": str(message.get("title", ""))[:512],
+                              "operations": ["connect", "observe", "extract", "assist"]}
+                if self.open_batches is not None and message.get("allow_batch") is True:
+                    if self.jobs is None:
+                        self.jobs = self.open_batches()
+                    self.grant["operations"].append("scrape")
                 self.token = secrets.token_urlsafe(32)
                 self.expires = self.clock() + 3600
                 self.send({"id": key, "ok": True, "base_url": base, "token": self.token})
@@ -85,19 +98,39 @@ class ShellBridge:
                 raise ValueError("Unknown parent operation")
 
     def dispatch(self, token, op, args):
+        grant = self.resolve(token)
+        if not grant or grant["target_id"] != args.get("target_id") or op not in grant["operations"]:
+            raise PermissionError("No matching active document")
+        if op == "scrape":
+            return self.batch(token, grant, args)
         if op not in {"assist", "extract", "observe"} or (op == "assist" and args.get("mode") != "repair"):
             raise PermissionError("Only read-only tab operations are permitted")
+        data = self.read(token, grant, "extract" if op == "assist" else op)
+        if public_url(data.get("url", "")) != grant["url"]:
+            raise PermissionError("Shared document changed")
+        return self.project(token, grant, op, args, data)
+
+    def read(self, token, grant, operation, *, url=None, cancel_event=None):
         with self.lock:
-            grant = self.resolve(token)
-            if not grant or grant["target_id"] != args["target_id"]:
+            if not self.resolve(token):
                 raise PermissionError("No matching active document")
-            if len(self.pending) >= 8:
+            if len(self.pending) >= 12:
                 raise RuntimeError("Shared document is busy")
             key = "read-" + secrets.token_hex(12)
             waiter = self.pending[key] = Future()
+        frame = {"id": key, "operation": operation, "target_id": grant["target_id"], "document_id": grant["document_id"]}
         try:
-            self.send({"id": key, "operation": "extract" if op == "assist" else op, "target_id": grant["target_id"],
-                       "document_id": grant["document_id"]})
+            self.send({**frame, **({"url": url} if url is not None else {})})
+            if cancel_event is not None:
+                deadline = time.monotonic() + 12
+                while not waiter.done():
+                    if cancel_event.is_set() or time.monotonic() >= deadline:
+                        self.send({**frame, "operation": "cancel_source"})
+                        raise TimeoutError("Batch source was cancelled or timed out")
+                    try:
+                        waiter.result(timeout=0.1)
+                    except TimeoutError:
+                        pass
             reply = waiter.result(timeout=8)
         finally:
             with self.lock:
@@ -105,8 +138,54 @@ class ShellBridge:
         data = reply.get("data")
         if not reply.get("ok") or not isinstance(data, dict) or data.get("document_id") != grant["document_id"]:
             raise PermissionError("Shared document is unavailable or has changed")
-        if not self.resolve(token) or public_url(data.get("url", "")) != grant["url"]:
+        if not self.resolve(token):
             raise PermissionError("Shared document changed")
+        return data
+
+    def batch(self, token, grant, body):
+        origin = canonical_origin(grant["url"])
+        for url in body.get("urls", []):
+            if (canonical_origin(validate_navigation_url(url)) != origin or urlsplit(url).fragment or
+                    DEFAULT_REDACTOR.redact_text(url) != url):
+                raise PermissionError("Only public documents on the shared origin are permitted")
+        authorized = body.get("_authorized")
+        def current():
+            return self.resolve(token) is not None and (authorized is None or authorized())
+
+        def process(url, cancel):
+            self.throttle.wait(url, cancel)
+            if cancel.is_set() or not current():
+                raise PermissionError("Batch source cancelled")
+            if canonical_origin(validate_navigation_url(url)) != origin:
+                raise PermissionError("Source outside the shared origin")
+            data = self.read(token, grant, "read_source", url=url, cancel_event=cancel)
+            if not current() or cancel.is_set() or data.get("url") != url:
+                raise PermissionError("Source or grant changed")
+            status = data.get("http_status", 0)
+            if data.get("handoff"):
+                return {"url": url, "status": "PAUSED_HUMAN_HANDOFF", "rows": [],
+                        "error": "Open this page and explicitly share its rendered document"}
+            if data.get("failed") or not 200 <= status < 300:
+                delay = 0.1
+                if status in (429, 503):
+                    delay = self.throttle.on_rate_limit(url, retry_after=data.get("retry_after", ""))
+                return {"url": url, "status": "FAILED", "http_status": status, "rows": [],
+                        "retryable": status in (429, 503), "retry_after": delay, "error": f"Source unavailable (HTTP {status})"}
+            self.throttle.on_success(url)
+            rows = [{**row, "_source_url": url} for row in data["rows"]]
+            return {"url": url, "status": "COMPLETED", "rows": DEFAULT_REDACTOR.redact_payload(rows),
+                    "capture_incomplete": bool(data.get("capture_issues", ["unknown"]))}
+
+        recipe = body.get("recipe")
+        if body.get("recipe_id"):
+            recipe = self.store.load_extraction_recipe(body["recipe_id"])
+        if recipe is not None and recipe.get("origin") != origin:
+            raise PermissionError("Recipe is outside the shared origin")
+        owner = hashlib.sha256(token.encode("ascii")).hexdigest()
+        result = self.jobs.handle(body, owner=owner, process=process, authorize=current, recipe=recipe)
+        return _batch_envelope(result)
+
+    def project(self, token, grant, op, args, data):
         result = {"target_id": grant["target_id"], "url": grant["url"], "title": str(data.get("title", ""))[:512]}
         if op == "observe":
             if args.get("interactive_only"):
@@ -171,9 +250,14 @@ def main(recipe_dir=None):
     with ExitStack() as stack:
         if recipe_dir is None:
             recipe_dir = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="luminara-shell-bridge-")))
-        bridge = ShellBridge(send, recipe_dir=recipe_dir)
+        def open_batches():
+            batch_dir = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="luminara-batch-")))
+            jobs = BatchJobs(batch_dir)
+            stack.callback(jobs.close)
+            return jobs
+        bridge = ShellBridge(send, recipe_dir=recipe_dir, open_batches=open_batches)
         server = stack.enter_context(create_scoped_server(bridge.resolve, bridge.dispatch,
-                                     operations=("connect", "observe", "extract", "assist")))
+                                     operations=("connect", "observe", "extract", "assist", "scrape")))
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:

@@ -49,7 +49,7 @@ export function createManagedWebView(opts: TabViewFactoryOpts): WebContentsView 
   attachWindowShortcuts(wc, opts.shortcutHost, false);
   attachTabContextMenu(wc, {
     spaceId: record.spaceId,
-    onShare: () => opts.sharing.copyConnection(record.id, wc, opts.onToast),
+    onShare: allowBatch => opts.sharing.copyConnection(record.id, wc, opts.onToast, allowBatch),
     onOpenLinkNewTab: opts.onOpenNewTab
   });
 

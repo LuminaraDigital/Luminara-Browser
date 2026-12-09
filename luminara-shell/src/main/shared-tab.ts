@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { app, clipboard, type WebContents } from "electron";
 import type { CoPresenceState } from "../shared/types";
+import { BatchPages } from "./batch-pages";
 
 export interface ShareConnection { base_url: string; token: string; target_id: string }
 
@@ -73,30 +74,32 @@ const capture = `(() => {
 export class SharedTab {
   private release: (() => void) | null = null;
   target: string | null = null;
+  private batchOrigin: string | null = null;
 
   constructor(private changed: () => void) {}
 
   presence(fallback: CoPresenceState): CoPresenceState {
     return this.target ? { ...fallback, active: true, canTakeWheel: true, tabId: this.target,
-      botName: "External agent", activity: "Read-only tab sharing" } : fallback;
+      botName: "External agent", activity: this.batchOrigin ? "Batch reads on " + this.batchOrigin : "Read-only tab sharing" } : fallback;
   }
 
   revoke(): void { this.release?.(); }
 
-  copyConnection(id: string, wc: WebContents, notify: (message: string) => void): void {
-    void this.share(id, wc).then(connection => {
+  copyConnection(id: string, wc: WebContents, notify: (message: string) => void, allowBatch = false): void {
+    void this.share(id, wc, allowBatch).then(connection => {
       clipboard.writeText(JSON.stringify(connection));
       notify("Read-only agent connection copied. Take wheel to stop sharing.");
     }).catch(() => notify("Could not share this tab. Verify that Python 3 and Forge are available."));
   }
 
-  async share(tabId: string, wc: WebContents): Promise<ShareConnection> {
+  async share(tabId: string, wc: WebContents, allowBatch = false): Promise<ShareConnection> {
     this.revoke();
     const page = new URL(wc.getURL());
     if (!["http:", "https:"].includes(page.protocol) || page.username || page.password || wc.isLoadingMainFrame()) {
       throw new Error("Open a loaded web page to share it.");
     }
     const initialUrl = page.href;
+    const pages = allowBatch ? new BatchPages(page.origin) : null;
     const publicUrl = page.origin + page.pathname;
     const documentId = randomUUID();
     const child = spawnForge(["-m", "forge", "shell-bridge", "--recipe-dir", path.join(app.getPath("userData"), "playbooks")]);
@@ -122,13 +125,22 @@ export class SharedTab {
       wc.removeListener("did-start-navigation", onNavigation);
       wc.removeListener("destroyed", stop);
       wc.removeListener("render-process-gone", stop);
-      this.target = null; this.release = null;
-      child.stdin.destroy();
-      child.kill();
+      pages?.close();
+      this.target = null; this.release = null; this.batchOrigin = null;
+      if (pages) {
+        child.stdin.end(JSON.stringify({id:randomUUID(), operation:"revoke", target_id:tabId}) + "\n");
+        const kill = setTimeout(() => child.kill(), 3000);
+        child.once("exit", () => clearTimeout(kill));
+        kill.unref();
+      } else {
+        child.stdin.destroy();
+        child.kill();
+      }
       grantReject(new Error("Sharing stopped or the Python sidecar could not start."));
       this.changed();
     };
     this.target = tabId;
+    this.batchOrigin = allowBatch ? page.origin : null;
     this.release = stop;
     wc.on("did-start-navigation", onNavigation);
     wc.once("destroyed", stop);
@@ -152,7 +164,21 @@ export class SharedTab {
         return;
       }
       if (typeof msg.id !== "string" || msg.id.length > 100) return stop();
-      if (msg.target_id !== tabId || msg.document_id !== documentId || !["observe","extract"].includes(msg.operation) || reading) {
+      if (msg.target_id !== tabId || msg.document_id !== documentId) {
+        send({id:msg.id, ok:false, error:"Read unavailable"}); return;
+      }
+      if (pages && msg.operation === "cancel_source") { pages.cancel(msg.id); return; }
+      if (pages && msg.operation === "read_source" && typeof msg.url === "string") {
+        try {
+          const data = await pages.read(msg.id, msg.url, capture);
+          if (!current()) return stop();
+          send({id:msg.id, ok:true, data:{...data, document_id:documentId}});
+        } catch {
+          send({id:msg.id, ok:false, error:"Source unavailable"});
+        }
+        return;
+      }
+      if (!["observe","extract"].includes(msg.operation) || reading) {
         send({id:msg.id, ok:false, error:"Read unavailable"}); return;
       }
       reading = true;
@@ -173,7 +199,8 @@ export class SharedTab {
       buffer = lines.pop() ?? "";
       for (const line of lines) if (line.trim()) void receive(line).catch(stop);
     });
-    send({id:grantId, operation:"grant", target_id:tabId, document_id:documentId, title:wc.getTitle().slice(0,256), url:publicUrl});
+    send({id:grantId, operation:"grant", target_id:tabId, document_id:documentId, title:wc.getTitle().slice(0,256),
+      url:publicUrl, allow_batch:allowBatch});
     return connected;
   }
 }

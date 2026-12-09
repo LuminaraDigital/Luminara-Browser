@@ -4,7 +4,7 @@ export function attachTabContextMenu(
   wc: WebContents,
   opts: {
     spaceId: string;
-    onShare: () => void;
+    onShare: (allowBatch: boolean) => void;
     onOpenLinkNewTab: (spaceId: string, url: string, background: boolean) => void;
   }
 ): void {
@@ -47,7 +47,12 @@ export function attachTabContextMenu(
       {
         label: "Share this tab read-only and copy agent connection",
         enabled: /^https?:\/\//i.test(wc.getURL()) && !wc.isLoadingMainFrame(),
-        click: opts.onShare
+        click: () => opts.onShare(false)
+      },
+      {
+        label: "Share this site for signed-out batch reads and copy agent connection",
+        enabled: /^https?:\/\//i.test(wc.getURL()) && !wc.isLoadingMainFrame(),
+        click: () => opts.onShare(true)
       },
       {
         label: "Back",

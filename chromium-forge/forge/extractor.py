@@ -10,6 +10,7 @@ Hardened production upgrades:
 from __future__ import annotations
 
 import csv
+from html import unescape
 from html.parser import HTMLParser
 import io
 import json
@@ -249,6 +250,8 @@ DOM_SNAPSHOT_JS_TEMPLATE = r"""
     url: location.href,
     title: document.title,
     origin: location.origin,
+    ready_state: document.readyState,
+    response_status: (() => { try { return performance.getEntriesByType("navigation")[0]?.responseStatus || 0; } catch { return 0; } })(),
     viewport: { width: window.innerWidth, height: window.innerHeight, scrollY: Math.round(window.scrollY) },
     gate_detected: gateType,
     pending_dialogs: supOut.pending.slice(-10),
@@ -265,6 +268,26 @@ def build_dom_snapshot_js(show_badges: bool = True, agent_label: str = "Luminara
     return DOM_SNAPSHOT_JS_TEMPLATE.replace(
         "__SHOW_BADGES__", "true" if show_badges else "false"
     ).replace("__AGENT_LABEL__", json.dumps(str(agent_label)[:64]))
+
+
+_PASSIVE_TABLE_TAGS = re.compile(
+    r"<!doctype\s+html\s*>|</?(?:html|head|title|body|main|section|article|div|p|h[1-6]|"
+    r"table|caption|thead|tbody|tfoot|tr|th|td|span|strong|b|em|i)\s*>", re.IGNORECASE | re.ASCII)
+
+
+def is_passive_table_html(html: str) -> bool:
+    """Admit only small attribute-free table documents. Unknown markup takes the normal render path."""
+    if not isinstance(html, str) or len(html) > 250000:
+        return False
+    lower = html.lower()
+    if not all(tag in lower for tag in ("<table>", "<th>", "<td>")):
+        return False
+    text = _PASSIVE_TABLE_TAGS.sub("", html)
+    if "<" in text:
+        return False
+    visible = "".join(unescape(text).lower().split())
+    return not any(marker in visible for marker in (
+        "verifyyouarehuman", "securitycheck", "enablejavascriptandcookiestocontinue"))
 
 
 def build_dialog_control_js(action: str = "status", prompt_text: str = "", dialog_id: str | None = None) -> str:

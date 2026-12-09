@@ -13,7 +13,7 @@ Compare correct unique rows per minute with today's bulk implementation on the s
 - [x] Two sessions have distinct grants. Revocation stops queued actions. Closed or replaced targets invalidate grants.
 - [x] Six operations have typed contracts, explicit outcomes and negative tests.
 - [x] Scalar validation and recipe replay return fresh data. Bounded Pi repair passes a second page.
-- [ ] A 100-page batch resumes without missing or duplicating records.
+- [x] A 100-page batch resumes without missing or duplicating records.
 - [ ] Ten paired cold/warm trials report median and range, p95 duration, exact precision and recall, failed URLs, memory and model use. Precision and recall each reach 99% and meet baseline. No unintended mutations.
 - [ ] Every phase has reproducible install, lint, typecheck, unit/integration, production build and independent review evidence.
 - [ ] Final review, pstack, CI, security, accessibility, performance, docs, changelog and rollback gates have current evidence.
@@ -76,6 +76,13 @@ Risks and assumptions: the primary metric is warm repeated extraction under equa
 - The v4 clean shell gate passed all six commands, including a real Electron fixture using ordinary Python and MCP clients. The local repair path made zero model calls. Provider tests use controlled responses; their token figures describe conservative reservations.
 - First Phase 3 strict suite passed 145/145 in 166.821 s. The clean wheel passed all 11 installed checks (74 modules), Rust passed 14 tests and its locked release build, and Wrangler packaged six assets in its dry run. Independent review found side effects in the legacy capture, absent and truncated cells being presented as complete, a missing OpenAPI repair precondition and native operator takeover failing to cancel a pending repair. Corrections are being verified on both hosts. The live cancellation checks passed 2/2 in 7.905 s.
 - Independent re-review cleared the pure portable capture, typed constraints, malformed provider responses, isolated takeover, shell and portable truncation checks and multi-source evidence. A live 61-row fixture exceeded the parser cap. Typed extraction diagnosed that source and preserved the second site's validated row (1/1 in 6.931 s). Electron independently verified cell-width, row-shape and row-limit failures. Failed captures yield no verified recipe. The caller can fall back to the original raw extraction by omitting the schema and recipe.
+- Final phase commit `314ffd5`: strict Python 153/153 in 199.965 s. The six shell checks passed with real Electron. The clean wheel passed 11 installed checks. The exact snapshot manifest and evidence are in `.research/phase3-final-exact-01`.
+
+### Phase 4 batch checks
+
+- The real portable SDK started 100 distinct pages with one duplicate URL, rejected a second grant's attempt to read the job, cancelled partway, reconnected and resumed. All 400 expected records arrived exactly once from 100 source outcomes, without mutation (1/1 in 11.021 s). The first attempt hit a limit applied before deduplication. The corrected limit admits 100 distinct sources and bounds input to 1,000 entries. Crash recovery in a separate process retained the first 13 committed results out of 100. A permanently failing source remained visible and the other 99 records were unique.
+- On a 24-page calibration, removing the fixed wait on verified passive content returned every expected row with zero model calls, retries or unintended mutations. The first warm pair measured 2.26×; subsequent calibration had substantially different baseline timing. The ten-pair held-out comparison determines the release number. Per-source timings are in `chromium-forge/outputs/static-profile-{off,on}-v2`.
+- First full strict Phase 4 gate passed 165 tests in 194.498 s. Reviewer findings led to enforcing the sequence guard on queued source reads, interrupting slowly streaming responses, retaining completed jobs under a byte quota, committing final job state with the last source and recording incomplete captures as failures. Independent regressions passed 11/11 batch and 4/4 static-path cases. Actual launcher calibrations both produced 400/400 correct per mode, zero retries and zero mutations. Independent phase review cleared the corrected implementation.
 
 ---
 

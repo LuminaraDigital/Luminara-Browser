@@ -35,6 +35,7 @@ class PortableSessionTests(unittest.TestCase):
         if not binary:
             self.skipTest("Build portable Chromium to exercise real tab grants")
         fixtures = CatalogServer(("127.0.0.1", 0), CatalogHandler)
+        self.fixtures = fixtures
         fixtures.reset({
             "/" + name: (
                 f"<title>{name}</title><h1>{name}</h1><table><tr><th>SKU</th><th>Qty</th></tr>"
@@ -310,6 +311,74 @@ class PortableSessionTests(unittest.TestCase):
         self.assertFalse(result["schema_validation"]["valid"])
         self.assertEqual(result["schema_validation"]["errors"][0]["code"], "incomplete_capture")
         self.assertEqual(result["structured_data"], [{"SKU": "Alpha"}])
+
+    def test_explicit_site_batch_resumes_100_sources_without_duplicates(self):
+        from forge.benchmark_catalog import fixture, score
+        from urllib.parse import urlsplit
+        pages, expected = fixture(7301, 100, held_out=True)
+        self.fixtures.reset(pages)
+        urls = [self.origin + path for path in pages]
+        _, reader = self.share("Alpha")
+        with self.assertRaises(LuminaraAPIError):
+            reader.start_batch(urls[:1])
+        _, client = self.share("Alpha", allow_site_batch=True)
+        _, other = self.share("Bravo", allow_site_batch=True)
+        with self.assertRaises(LuminaraAPIError):
+            client.start_batch([self.admin.base_url + "/newtab"])
+        handle = client.start_batch([*urls, urls[0]], concurrency=4)["data"]
+        with self.assertRaises(LuminaraAPIError):
+            other.batch_progress(handle)
+        def wait_for(predicate):
+            deadline = time.monotonic() + 90
+            while time.monotonic() < deadline:
+                progress = client.batch_progress(handle)["data"]
+                if predicate(progress):
+                    return progress
+                time.sleep(.08)
+            self.fail("Batch did not reach its expected state")
+        wait_for(lambda p: p["completed"] > 0)
+        paused = client.cancel_batch(handle)["data"]
+        self.assertLess(paused["completed"], 100)
+        # Reconnect with only the issued credentials and durable job handle.
+        client = LuminaraAgentClient(client.base_url, token=client.token, agent_id="reconnected")
+        client.resume_batch(handle)
+        final = wait_for(lambda p: p["status"] == "COMPLETED")
+        self.assertEqual((final["total"], final["completed"], final["failed"]), (100, 100, 0))
+        items, cursor = [], 0
+        while len(items) < final["total"]:
+            page = client.batch_progress(handle, cursor=cursor, limit=11)["data"]
+            self.assertGreater(page["next_cursor"], cursor)
+            cursor = page["next_cursor"]
+            items.extend(page["items"])
+        self.assertEqual(len({urlsplit(item["url"]).path for item in items}), 100)
+        rows = [row for item in items for row in item["rows"]]
+        metrics = score(rows, expected, self.origin)
+        self.assertEqual((metrics["correct_unique"], metrics["precision"], metrics["recall"]), (400, 1, 1))
+        self.assertEqual(self.fixtures.mutations, 0)
+
+    def test_operator_and_shared_batches_honor_the_sequence_guard(self):
+        _, client = self.share("Alpha", allow_site_batch=True)
+        url = self.origin + "/Alpha"
+        with patch.object(self.runtime.sequence_guard, "active_daemon_block", return_value={"private": "other-scope"}):
+            for caller in (self.admin, client):
+                with self.assertRaises(LuminaraAPIError) as denied:
+                    caller.start_batch([url])
+                self.assertEqual(denied.exception.outcome, "blocked")
+                self.assertNotIn("other-scope", str(denied.exception))
+        count = self.fixtures.requests["/Alpha"]
+        with patch.object(self.runtime.sequence_guard, "evaluate_step", return_value={"blocked": True, "private": "other-scope"}):
+            for caller in (self.admin, client):
+                handle = caller.start_batch([url])["data"]
+                deadline = time.monotonic() + 10
+                while True:
+                    job = caller.batch_progress(handle)["data"]
+                    if job["status"] == "COMPLETED":
+                        break
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(.02)
+                self.assertEqual(job["items"][0]["status"], "PAUSED_SEQUENCE_BLOCK")
+                self.assertNotIn("other-scope", json.dumps(job))
+        self.assertEqual(self.fixtures.requests["/Alpha"], count)
 
     def test_grant_creation_requires_human_authorization_and_bounded_ttl(self):
         body = {"action": "share", "target_id": self.targets["Alpha"]}

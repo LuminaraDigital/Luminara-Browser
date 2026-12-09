@@ -54,6 +54,7 @@ from .scheduler import ScheduledTaskStore, ScheduleRunner
 from .sequence_guard import SequenceGuard
 from .shared_tabs import SharedTabs
 from .repair_calls import RepairCalls
+from .batch_jobs import BatchJobs
 from .vrt_isolation import VRTIsolationManager
 from .webmcp import WebMCPBridge
 
@@ -103,6 +104,8 @@ class LuminaraAgentRuntime:
         self.team_hub = TeamHub(self)
         self.shared_tabs = SharedTabs(self)
         self.repairs = RepairCalls()
+        self.batch_jobs = BatchJobs(self.outputs_dir / "batch_jobs")
+        self.batch_takeover = threading.Event()
         self.goals.router.llm_config_getter = self.team_hub.llm_config.get_runtime_config
         self.passport_token = os.environ.get("LUMINARA_AGENT_TOKEN", "").strip()
         if self.passport_token:
@@ -120,6 +123,7 @@ class LuminaraAgentRuntime:
 
     def close(self) -> None:
         self.shared_tabs.close()
+        self.batch_jobs.close()
         self.scheduler.stop()
         self.vrt_isolation.close()
         self.mutation_firewall.close()
@@ -223,7 +227,7 @@ class LuminaraAgentRuntime:
     def dispatch_tool(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         return self.redactor.redact_payload(self._dispatch_tool_raw(name, args))
 
-    def _dispatch_tool_raw(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+    def sequence_refusal(self, name: str, args: dict[str, Any]) -> dict[str, Any] | None:
         agent_id = str(args.get("agent_id") or "luminara-agent")
         if not self._is_readonly_or_recovery_tool(name, args):
             latched = self.sequence_guard.active_daemon_block()
@@ -254,6 +258,13 @@ class LuminaraAgentRuntime:
                         status="BLOCKED", summary=f"SequenceGuard blocked {name} (PAUSED_SEQUENCE_BLOCK)",
                     )
                     return {**seq_chk, "receipt": rec}
+        return None
+
+    def _dispatch_tool_raw(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        refusal = self.sequence_refusal(name, args)
+        if refusal is not None:
+            return refusal
+        agent_id = str(args.get("agent_id") or "luminara-agent")
         handled = (
             dispatch_core_tool(self, name, args, agent_id)
             or dispatch_100x_tool(self, name, args, agent_id)
@@ -494,7 +505,7 @@ def create_agent_http_server(
                     runtime.server_port = self.server.server_port
                     try:
                         result = dispatch_agent_native(runtime, operation, body)
-                    except (CDPError, ValueError) as exc:
+                    except (CDPError, ValueError, PermissionError) as exc:
                         payload, status = native_http_error(exc, runtime)
                         self.send_json(payload, status=status)
                         return

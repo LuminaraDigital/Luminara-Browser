@@ -86,6 +86,25 @@ class LuminaraAgentClient:
         payload["url" if isinstance(urls, str) else "urls"] = urls
         return self._post("scrape", payload)
 
+    def start_batch(self, urls: list[str], *, concurrency: int = 4, recipe: dict | None = None) -> dict[str, Any]:
+        body = {"mode": "start", "urls": urls, "concurrency": concurrency}
+        if recipe is not None:
+            body["recipe"] = recipe
+        return self._post("scrape", body)
+
+    def _batch_request(self, mode: str, handle: dict, **options) -> dict[str, Any]:
+        return self._post("scrape", {"mode": mode, "job_id": handle["job_id"],
+                                     "job_token": handle["job_token"], **options})
+
+    def batch_progress(self, handle: dict, *, cursor: int = 0, limit: int = 20) -> dict[str, Any]:
+        return self._batch_request("progress", handle, cursor=cursor, limit=limit)
+
+    def resume_batch(self, handle: dict) -> dict[str, Any]:
+        return self._batch_request("resume", handle)
+
+    def cancel_batch(self, handle: dict) -> dict[str, Any]:
+        return self._batch_request("cancel", handle)
+
     def assist(self, goal: str, *, start_url: str = "", max_steps: int = 8, target_id: str | None = None) -> dict[str, Any]:
         return self._post("assist", {"goal": goal, "start_url": start_url, "max_steps": max_steps, "target_id": target_id})
 

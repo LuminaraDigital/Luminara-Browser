@@ -24,6 +24,13 @@ REPAIR_VARIANTS = [
     {"required": ["mode", "schema", "evidence"], "properties": {"mode": {"const": "repair"}}},
     {"required": ["mode", "cancel_id"], "properties": {"mode": {"const": "cancel_repair"}}},
 ]
+BATCH_OPTIONS = {"mode": {"enum": ["start", "progress", "cancel", "resume"]},
+                 "job_id": _NONEMPTY, "job_token": _NONEMPTY, "cursor": {"type": "integer", "minimum": 0},
+                 "limit": {"type": "integer", "minimum": 1, "maximum": 100}, "recipe": {"type": "object"}}
+BATCH_VARIANTS = [
+    {"required": ["mode", "urls"], "properties": {"mode": {"const": "start"}}},
+    {"required": ["mode", "job_id", "job_token"], "properties": {"mode": {"enum": ["progress", "cancel", "resume"]}}},
+]
 _HAS_SCHEMA = {"required": ["schema"], "properties": {"schema": {"type": "object"}}}
 EXTRACT_RULES = [
     {"not": {"required": ["recipe", "recipe_id"]}},
@@ -60,7 +67,9 @@ REQUESTS = {
               {"required": ["instruction"], "properties": {"instruction": _NONEMPTY}}]),
     "extract": _request({**_TARGET, **_EXTRACT_OPTIONS, **RECIPE_OPTIONS, "schema": {"type": ["object", "null"]}},
                         allOf=EXTRACT_RULES),
-    "scrape": _request({**_EXTRACT_OPTIONS, "url": _NONEMPTY}, oneOf=[{"required": ["url"]}, {"required": ["urls"]}]),
+    "scrape": _request({**_EXTRACT_OPTIONS, **BATCH_OPTIONS, "url": _NONEMPTY},
+                       oneOf=[{"required": ["url"], "not": {"required": ["mode"]}},
+                              {"required": ["urls"], "not": {"required": ["mode"]}}, *BATCH_VARIANTS]),
     "assist": _request({**_TARGET, **_GOAL_OPTIONS, **REPAIR_OPTIONS, "goal": _NONEMPTY},
                        oneOf=[{"required": ["goal"], "not": {"required": ["mode"]}},
                               {"required": ["mode", "schema", "evidence", "target_id"],
@@ -69,7 +78,8 @@ REQUESTS = {
 }
 
 _GOAL_DATA = {"status": _TEXT, "run_id": _TEXT, "target_id": _TEXT, "receipt": {"type": "object"}}
-_BULK_DATA = {"job_id": _TEXT, "status": _TEXT, "items": _ROWS, "rows": _ROWS, "row_count": {"type": "integer"}}
+_BULK_DATA = {"job_id": _TEXT, "job_token": _TEXT, "status": _TEXT, "items": _ROWS, "rows": _ROWS,
+              **{k: {"type": "integer"} for k in ("row_count", "cursor", "next_cursor", "total", "completed", "failed")}}
 _TABS = {"type": "array", "items": _obj({"target_id": _TEXT, "title": _TEXT, "url": _TEXT}, required=["target_id"])}
 RESPONSE_DATA = {
     "connect": {"browser": _obj({"cdp_connected": _BOOLEAN, "tabs": _TABS}), "capabilities": {"type": "object"}},
@@ -124,8 +134,19 @@ def validate_request(operation, body, schema=None):
             raise ValueError("urls must contain one or more non-empty strings")
     if operation == "act" and not body.get("action") and not body.get("instruction", "").strip():
         raise ValueError("act needs an action or instruction")
-    if operation == "scrape" and ("url" in body) == ("urls" in body):
-        raise ValueError("scrape needs exactly one of url or urls")
+    if operation == "scrape":
+        mode = body.get("mode")
+        if mode is None:
+            if ("url" in body) == ("urls" in body) or body.keys() & BATCH_OPTIONS.keys():
+                raise ValueError("Synchronous scrape needs one of url or urls")
+        elif mode == "start":
+            if ("urls" not in body or body.keys() - {"mode","urls","concurrency","agent_id","recipe","target_id"} or
+                    not 1 <= body.get("concurrency", 4) <= 8):
+                raise ValueError("Start a batch with urls and at most eight workers")
+        elif not {"job_id", "job_token"} <= body.keys() or body.keys() - {
+            "mode", "job_id", "job_token", "cursor", "limit", "agent_id", "target_id"
+        }:
+            raise ValueError("Use the credentials returned when the batch started")
     if operation == "extract":
         if sum(k in body and body[k] is not None for k in ("recipe", "recipe_id", "schema")) > 1:
             raise ValueError("Choose recipe, recipe_id or schema")

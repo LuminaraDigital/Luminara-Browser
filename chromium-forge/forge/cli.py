@@ -135,6 +135,8 @@ def main(argv: list[str] | None = None) -> int:
     p_bench.add_argument("--out-json", type=Path, default=None)
     p_bench.add_argument("--out-md", type=Path, default=None)
 
+    from .benchmark_shared_host import configure_parser as configure_shared_catalog
+    configure_shared_catalog(sub.add_parser("benchmark-shared-host", help="Measure the public SDK on a real shared-site grant"))
     p_catalog = sub.add_parser("benchmark-catalog", parents=[sub_common], help="Measure cold and warm bulk extraction on an isolated catalog")
     configure_catalog_parser(p_catalog)
     p_compare = sub.add_parser("compare-catalog", parents=[sub_common], help="Compare two paired catalog benchmark reports")
@@ -226,6 +228,10 @@ def main(argv: list[str] | None = None) -> int:
     profile_path = (args.profile or (forge_root / "fork.json")).resolve()
     in_repo_layout = (forge_root.parent / "ungoogled-chromium").is_dir()
 
+    if args.command == "benchmark-shared-host":
+        from .benchmark_shared_host import run_stdio
+        run_stdio(args)
+        return 0
     if args.command == "benchmark-catalog":
         run_catalog(args, forge_root)
         return 0

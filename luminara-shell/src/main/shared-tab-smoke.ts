@@ -58,8 +58,45 @@ async function verifyCaptureBounds(wc: WebContents, connection: ShareConnection)
   }
 }
 
-export async function verifySharedTab(shell: WebContents, tabs: TabManager): Promise<void> {
-  const fixture = createServer((_request, response) => {
+async function runClient(input: Record<string, unknown>): Promise<void> {
+  const child = spawnForge(["-c", "import runpy; runpy.run_path('../luminara-shell/scripts/verify-shared-client.py', run_name='__main__')"]);
+  child.stdin.on("error", () => {});
+  let trace = "", output = "";
+  child.stderr.on("data", chunk => { trace = (trace + chunk.toString()).slice(-8192); });
+  child.stdout.on("data", chunk => { output += chunk.toString(); });
+  const result = new Promise<void>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", code => code === 0 && output.trim() === "verified" ? resolve() :
+      reject(new Error(`Independent share client failed (exit ${code}, fixture lines ${Array.from(
+        trace.matchAll(/verify-shared-client\.py", line (\d+)/g), match => match[1]).join(",")}).`)));
+  });
+  child.stdin.end(JSON.stringify(input) + "\n");
+  await result;
+}
+
+export async function verifySharedTab(shell: WebContents, tabs: TabManager, siteOnly = false): Promise<void> {
+  const hits = new Map<string, number>();
+  const unexpected: string[] = [];
+  const fixture = createServer((request, response) => {
+    const route = request.url ?? "";
+    if (route.startsWith("/batch/")) {
+      hits.set(route, (hits.get(route) ?? 0) + 1);
+      if (request.method !== "GET" || request.headers.cookie || request.headers.authorization) unexpected.push(route);
+      if (route === "/batch/missing" || (route === "/batch/retry" && hits.get(route) === 1)) {
+        response.writeHead(route === "/batch/missing" ? 404 : 429).end(); return;
+      }
+      const send = () => {
+        response.writeHead(200, {"Content-Type":"text/html", "Set-Cookie":"server-fixture=hidden"});
+        const script = route === "/batch/active" ? '<script>fetch("/batch/forbidden",{method:"POST"})</script>' : "";
+        response.end(`<table><tr><th>Record</th></tr><tr><td>${route.slice(7)}</td></tr></table>
+          <img src="/batch/forbidden">${script}`);
+      };
+      if (route === "/batch/slow" || route === "/batch/takeover") {
+        const timeout = setTimeout(send, 700);
+        response.on("close", () => clearTimeout(timeout));
+      } else send();
+      return;
+    }
     response.writeHead(200, {"Content-Type": "text/html; charset=utf-8"});
     response.end('<title>Same page</title><table><tr><th>Record</th><th>Product code</th></tr><tr><td></td><td>A-1</td></tr></table>' +
       '<div hidden>private-fixture</div><form><textarea>private-fixture</textarea></form>');
@@ -85,21 +122,23 @@ export async function verifySharedTab(shell: WebContents, tabs: TabManager): Pro
     await shell.executeJavaScript(`window.luminaraShell.activateTab(${JSON.stringify(tabId)})`);
     const wc = tabs.getTabWebContents(tabId);
     assert(wc);
+    if (siteOnly) {
+      const batch = await tabs.sharing.share(tabId, wc, true);
+      await wc.session.cookies.set({url, name:"selected-tab-cookie", value:"fixture"});
+      await runClient({connection:batch, batch:true, origin:new URL(url).origin});
+      assert.equal(wc.getURL(), url);
+      await shell.executeJavaScript("window.luminaraShell.takeWheel()");
+      assert.equal(tabs.sharing.target, null);
+      await new Promise(resolve => setTimeout(resolve, 800));
+      assert.equal(await canConnect(batch), false);
+      assert.equal(hits.get("/batch/catalog"), 1);
+      assert.equal(hits.get("/batch/forbidden") ?? 0, 0);
+      assert.equal(hits.get("/batch/queued") ?? 0, 0);
+      assert.deepEqual(unexpected, []);
+      return;
+    }
     const connection = await tabs.sharing.share(tabId, wc);
-    const child = spawnForge(["-c", "import runpy; runpy.run_path('../luminara-shell/scripts/verify-shared-client.py', run_name='__main__')"]);
-    child.stdin.on("error", () => {});
-    let trace = "";
-    child.stderr.on("data", chunk => {trace = (trace + chunk.toString()).slice(-8192);});
-    let output = "";
-    child.stdout.on("data", chunk => {output += chunk.toString();});
-    const result = new Promise<void>((resolve, reject) => {
-      child.once("error", reject);
-      child.once("close", code => code === 0 && output.trim() === "verified" ? resolve() :
-        reject(new Error(`Independent share client failed (exit ${code}, fixture lines ${Array.from(
-          trace.matchAll(/verify-shared-client\.py", line (\d+)/g), match => match[1]).join(",")}).`)));
-    });
-    child.stdin.end(JSON.stringify({connection, marker, decoy, decoyId}) + "\n");
-    await result;
+    await runClient({connection, marker, decoy, decoyId});
     await verifyCaptureBounds(wc, connection);
     await shell.executeJavaScript("window.luminaraShell.takeWheel()");
     assert.equal(tabs.sharing.target, null);

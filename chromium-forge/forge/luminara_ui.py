@@ -338,6 +338,7 @@ def build_luminara_newtab_html(
   <dialog id="shareDialog" aria-labelledby="shareHeading">
     <h2 id="shareHeading">Read-only tab sharing</h2>
     <p id="shareStatus" role="status"></p>
+    <label><input type="checkbox" id="shareBatch"> Also allow batch reads of public tables on this site</label>
     <button class="btn primary" type="button" id="shareIssue">Create connection</button>
     <button class="btn" type="button" id="shareCopy" hidden>Copy connection</button>
     <button class="btn" type="button" id="shareStop">Revoke tab access</button>
@@ -724,6 +725,7 @@ def build_luminara_newtab_html(
     let shareTarget = null, shareConnection = null, shareEpoch = 0;
     function showShare(tab) {{
       shareEpoch++; shareTarget = tab.target_id; shareConnection = null;
+      document.getElementById('shareBatch').checked = false;
       shareStatus.textContent = (tab.title || 'Untitled tab') + ' · ' + new URL(tab.url).origin + ' · Five minutes of read-only access.';
       shareIssue.disabled = false; shareCopy.hidden = true; shareStop.disabled = false;
       shareDialog.showModal();
@@ -732,7 +734,8 @@ def build_luminara_newtab_html(
       const target = shareTarget, epoch = shareEpoch;
       shareIssue.disabled = true; shareStop.disabled = true;
       try {{
-        const grant = await apiFetch('/api/agent/shared-tabs', {{action:'share', target_id:target, allow_actions:false, ttl_sec:300}});
+        const grant = await apiFetch('/api/agent/shared-tabs', {{action:'share', target_id:target, allow_actions:false,
+          allow_site_batch:document.getElementById('shareBatch').checked, ttl_sec:300}});
         if (!shareDialog.open || shareEpoch !== epoch) {{
           await apiFetch('/api/agent/shared-tabs', {{action:'revoke', session_id:grant.session_id}});
           return;
