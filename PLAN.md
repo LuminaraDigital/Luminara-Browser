@@ -12,7 +12,7 @@ Verify the real Windows app and its failure paths before preparing a release.
 - [x] Palette memories reopen in their original Space.
 - [x] Each repair phase passes install, lint, typecheck, build, regression and product checks, plus an independent simplicity review.
 - [x] Final independent review, pstack pass, release checklist, documentation, changelog and rollback instructions have local evidence below.
-- [ ] A hosted GitHub Actions run passes on the feature branch.
+- [x] A hosted GitHub Actions run passes on the feature branch.
 
 ## Phases
 
@@ -57,9 +57,11 @@ The local pstack skill pass checked verifiable phase boundaries, strict input an
 | Error handling and UI states | Pass for changed flows | Real Electron exercised initial load, an empty source selection, in-progress chat, successful response, blocked profile write, stopped replay and finished replay with a failed run-count write. |
 | Performance | Pass for changed flows | Vite produced 301.39 kB renderer JS and 21.56 kB CSS, or 89.48 kB and 4.85 kB gzip. The shell caps extraction at six selected live tabs and gathers those snapshots concurrently. The Cloudflare Worker dry-run bundle was 15.15 KiB. |
 | Accessibility and reflow | Pass for exercised controls | At the supported 960 px desktop min width with both panels open, every toolbar button, input and select stayed in bounds. Icon-only actions have accessible names. Enter submitted chat in the real renderer. This was a targeted check, not a full accessibility certification. |
-| Configuration and deploy | Local pass, hosted pending | Official actionlint 1.7.12 passed the workflows, Wrangler 4.172.1 dry run built six assets, and optional Forge settings are documented in `.env.example`. GitHub Actions returned no run for the local feature branch. |
+| Configuration and deploy | Pass | Official actionlint 1.7.12 passed the workflows, Wrangler 4.172.1 dry run built six assets, and optional Forge settings are documented in `.env.example`. Both hosted jobs passed on [draft PR #1](https://github.com/LuminaraDigital/Luminara-Browser/pull/1). |
 | Docs and rollback | Pass | README covers setup, lint, security, test and deploy commands, plus desktop and Cloudflare rollback. CHANGELOG records the release changes. |
 
 No production deploy or migration occurred. The portable Chromium app was tested as an existing runtime, and the upstream Chromium source tree was not rebuilt. The local agent profile and provider were isolated test fixtures.
 
-Post-commit verification of `9794e95` passed from a source-only Windows archive on Node 22.23.5, including the real Electron workflow. A separate Ubuntu 24.04 container used the same commit, Python 3.12.3, and checksum-verified Node 22.23.5. It executed the runnable Ubuntu commands directly from `.github/workflows/ci.yml`. The 461-file guard, wheel installation, all eleven Forge checks, strict Python suite (86 passed and seven environment-dependent skips), npm lint/typecheck/audit/build, Linux unit-only smoke, and Wrangler dry run all passed. This verifies the local Linux commands. The hosted Actions run is pending.
+Post-commit verification of `9794e95` passed from a source-only Windows archive on Node 22.23.5, including the real Electron workflow. A separate Ubuntu 24.04 container used the same commit, Python 3.12.3, and checksum-verified Node 22.23.5. It executed the runnable Ubuntu commands directly from `.github/workflows/ci.yml`. The 461-file guard, wheel installation, all eleven Forge checks, strict Python suite (86 passed and seven environment-dependent skips), npm lint/typecheck/audit/build, Linux unit-only smoke, and Wrangler dry run all passed.
+
+Hosted GitHub Actions [run 48214873963](https://github.com/LuminaraDigital/Luminara-Browser/actions/runs/48214873963) completed successfully on commit `bb1d768`. Both `verify (windows-latest)` and `verify (ubuntu-latest)` passed, including the Windows native build and real Electron smoke and the Ubuntu Cloudflare dry run. GitHub emitted a non-blocking runtime deprecation annotation for third-party Actions that declare Node.js 20.
