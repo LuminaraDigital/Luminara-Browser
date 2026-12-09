@@ -5,7 +5,6 @@ import {
   CloseIcon,
   HomeIcon,
   InboxIcon,
-  LuminaraMark,
   PanelLeftIcon,
   PlusIcon,
   SearchIcon,
@@ -14,6 +13,7 @@ import {
   SplitIcon,
   TableIcon
 } from "./Icons";
+import { LuminaraLogo } from "./LuminaraLogo";
 
 interface SpaceRailProps {
   collapsed: boolean;
@@ -37,6 +37,7 @@ interface SpaceRailProps {
   onSelectBot: (botId: string) => void;
   pendingApprovalCount: number;
   theme: ThemeMode;
+  coPresenceActive?: boolean;
   onCycleTheme: () => void;
   onOpenPalette: () => void;
   onOpenSettings: () => void;
@@ -72,7 +73,13 @@ export function SpaceRail(props: SpaceRailProps): React.JSX.Element {
           aria-label="Expand sidebar"
           onClick={props.onToggleCollapse}
         >
-          <LuminaraMark size={22} />
+          <LuminaraLogo
+            size={22}
+            variant="mark"
+            interactive
+            animated={props.coPresenceActive}
+            coPresenceActive={props.coPresenceActive}
+          />
         </button>
         <button
           type="button"
@@ -137,7 +144,16 @@ export function SpaceRail(props: SpaceRailProps): React.JSX.Element {
     <aside className="space-rail" aria-label="Spaces, tabs, and team">
       <div className="rail-brand">
         <div className="rail-brand-left">
-          <LuminaraMark size={22} />
+          <LuminaraLogo
+            size={24}
+            variant="mark"
+            interactive
+            animated={props.coPresenceActive}
+            coPresenceActive={props.coPresenceActive}
+            onClick={() => props.onSelectStage("home")}
+            title="Luminara Browser (click to pulse & go Home)"
+            ariaLabel="Luminara Browser Home"
+          />
           <span className="rail-brand-title">Luminara</span>
         </div>
         <button

@@ -29,6 +29,7 @@ interface TopBarProps {
   splitActive: boolean;
   onToggleSplit: () => void;
   drawerOpen: boolean;
+  pendingCount: number;
   onToggleDrawer: () => void;
   windowMaximized: boolean;
   onNavigate: (input: string) => void;
@@ -131,16 +132,21 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
           <span className="mono">{props.shield.activeTabBlocked}</span>
         </button>
 
-        <button
+        {props.teachingActive ? <button
           type="button"
-          className={`topbar-pill ${props.teachingActive ? "warn" : ""}`}
+          className="topbar-pill warn"
           onClick={props.onToggleTeach}
           disabled={!props.activeTab || props.stageMode !== "web"}
           title="Teach-It-Once Skill Recorder (never records passwords)"
         >
           <RecordIcon size={13} color={props.teachingActive ? "var(--status-danger)" : undefined} />
-          <span>{props.teachingActive ? "Recording" : "Teach"}</span>
-        </button>
+          <span>Stop recording</span>
+        </button> : <select className="topbar-pill" aria-label="Tab actions" value=""
+          disabled={!props.activeTab || props.stageMode !== "web"}
+          onChange={() => props.onToggleTeach()}>
+          <option value="" disabled>Tab actions</option>
+          <option value="record">Record steps</option>
+        </select>}
 
         <button
           type="button"
@@ -149,7 +155,7 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
           title="Live Lens — compare all open tabs in this Space"
         >
           <TableIcon size={14} />
-          <span>Lens</span>
+          <span>Compare tabs</span>
         </button>
 
         <button
@@ -160,7 +166,7 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
           title="Toggle native side-by-side Split View"
         >
           <SplitIcon size={14} />
-          <span>Split</span>
+          <span>Side by side</span>
         </button>
 
         <button
@@ -170,7 +176,7 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
           title="Toggle Team Drawer (Ctrl+Shift+B)"
         >
           <PanelRightIcon size={14} />
-          <span>Team</span>
+          <span>Team{props.pendingCount > 0 && ` (${props.pendingCount} pending)`}</span>
         </button>
       </div>
 

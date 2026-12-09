@@ -20,6 +20,9 @@ export interface SecretCipher {
 }
 
 interface StoredConfig {
+  rememberPages: boolean;
+  drawerOpen: boolean;
+  railCollapsed: boolean;
   theme: ThemeMode;
   searchEngine: SearchEngine;
   provider: LlmProvider;
@@ -74,7 +77,7 @@ const DEFAULT_ROUTINES: RoutineItem[] = [
     minuteOfHour: 30,
     url: "https://news.ycombinator.com",
     instruction: "Summarise the top 5 engineering stories and flag anything relevant to browsers or local AI.",
-    enabled: true,
+    enabled: false,
     lastRunAt: null,
     lastSummary: "Ready to run on schedule or on demand."
   },
@@ -94,6 +97,9 @@ const DEFAULT_ROUTINES: RoutineItem[] = [
 ];
 
 const DEFAULT_CONFIG: StoredConfig = {
+  rememberPages: false,
+  drawerOpen: false,
+  railCollapsed: false,
   theme: "system",
   searchEngine: "duckduckgo",
   provider: "ollama",
@@ -118,6 +124,9 @@ export class LocalStore {
   private config: StoredConfig;
   private state: StoredState;
   private memoryOnlyApiKey = "";
+  private sealedMemories = "";
+  private memoriesLocked = false;
+  private readonly unreadableFiles = new Set<string>();
 
   constructor(userDataDir: string, cipher: SecretCipher) {
     fs.mkdirSync(userDataDir, { recursive: true });
@@ -128,9 +137,31 @@ export class LocalStore {
     this.state = this.loadJson<StoredState>(this.statePath, {
       spaces: [...DEFAULT_SPACES],
       skills: [],
-      routines: [...DEFAULT_ROUTINES],
+      routines: DEFAULT_ROUTINES.map(routine => ({ ...routine })),
       memories: []
     });
+    const stored = this.state as StoredState & { sealedMemories?: string };
+    this.sealedMemories = stored.sealedMemories ?? "";
+    if (this.sealedMemories) {
+      this.state.memories = [];
+      try {
+        if (!this.cipher.isAvailable()) throw new Error("OS encryption unavailable");
+        const memories = JSON.parse(this.cipher.decrypt(Buffer.from(this.sealedMemories, "base64")));
+        if (!Array.isArray(memories)) throw new Error("Invalid memory data");
+        this.state.memories = memories;
+      } catch {
+        this.memoriesLocked = true;
+      }
+    } else if (this.unreadableFiles.has(this.statePath)) {
+      this.memoriesLocked = true;
+    } else if (this.state.memories.length && this.cipher.isAvailable()) {
+      try {
+        this.saveState(this.state);
+      } catch {
+        this.memoriesLocked = true;
+        this.unreadableFiles.add(this.statePath);
+      }
+    }
     if (!Array.isArray(this.state.spaces) || this.state.spaces.length === 0) {
       this.state.spaces = [...DEFAULT_SPACES];
     }
@@ -139,6 +170,10 @@ export class LocalStore {
   public getPublicSettings(): SettingsPublic {
     const hasEncrypted = this.config.encryptedApiKeyBase64.startsWith(ENC_V1_PREFIX);
     return {
+      rememberPages: this.config.rememberPages,
+      memoriesLocked: this.memoriesLocked,
+      drawerOpen: this.config.drawerOpen,
+      railCollapsed: this.config.railCollapsed,
       theme: this.config.theme,
       searchEngine: this.config.searchEngine,
       provider: this.config.provider,
@@ -167,6 +202,34 @@ export class LocalStore {
   }
 
   public updateSettings(patch: SettingsUpdate): SettingsPublic {
+    if (patch.clearMemories) {
+      if (Object.keys(patch).length !== 1) throw new Error("Clear Space memory separately from saving settings.");
+      const cleared = { ...this.state, memories: [], sealedMemories: "" };
+      this.writeJsonAtomic(this.statePath, cleared);
+      this.state = cleared;
+      this.sealedMemories = "";
+      this.memoriesLocked = false;
+      return this.getPublicSettings();
+    }
+    const previousConfig = this.config;
+    const previousKey = this.memoryOnlyApiKey;
+    this.config = { ...previousConfig };
+    try {
+      this.saveSettings(patch);
+    } catch (error) {
+      this.config = previousConfig;
+      this.memoryOnlyApiKey = previousKey;
+      throw error;
+    }
+    return this.getPublicSettings();
+  }
+
+  private saveSettings(patch: SettingsUpdate): void {
+    const destinationChanged = (patch.provider !== undefined && patch.provider !== this.config.provider)
+      || (patch.baseUrl !== undefined && patch.baseUrl.trim() !== this.config.baseUrl);
+    if (typeof patch.rememberPages === 'boolean') this.config.rememberPages = patch.rememberPages;
+    if (typeof patch.drawerOpen === 'boolean') this.config.drawerOpen = patch.drawerOpen;
+    if (typeof patch.railCollapsed === 'boolean') this.config.railCollapsed = patch.railCollapsed;
     if (patch.theme !== undefined) this.config.theme = patch.theme;
     if (patch.searchEngine !== undefined) this.config.searchEngine = patch.searchEngine;
     if (patch.provider !== undefined) this.config.provider = patch.provider;
@@ -179,7 +242,7 @@ export class LocalStore {
     if (patch.firewallAlwaysOn !== undefined) this.config.firewallAlwaysOn = patch.firewallAlwaysOn;
     if (patch.developerMode !== undefined) this.config.developerMode = patch.developerMode;
 
-    if (patch.clearApiKey) {
+    if (patch.clearApiKey || (destinationChanged && !patch.apiKey?.trim())) {
       this.memoryOnlyApiKey = "";
       this.config.encryptedApiKeyBase64 = "";
       this.config.apiKeyHint = "";
@@ -196,8 +259,7 @@ export class LocalStore {
         this.config.encryptedApiKeyBase64 = "";
       }
     }
-    this.saveJsonAtomic(this.configPath, this.config);
-    return this.getPublicSettings();
+    this.writeJsonAtomic(this.configPath, this.config);
   }
 
   public getSpaces(): Space[] {
@@ -218,8 +280,7 @@ export class LocalStore {
       partition: `persist:luminara-space-${id}`,
       description: "Isolated cookies, local memory, and tabs"
     };
-    this.state.spaces.push(space);
-    this.saveJsonAtomic(this.statePath, this.state);
+    this.saveState({ ...this.state, spaces: [...this.state.spaces, space] });
     return space;
   }
 
@@ -228,22 +289,20 @@ export class LocalStore {
   }
 
   public addSkill(skill: WebSkill): WebSkill {
-    this.state.skills.unshift(skill);
-    this.saveJsonAtomic(this.statePath, this.state);
+    this.saveState({ ...this.state, skills: [skill, ...this.state.skills] });
     return skill;
   }
 
   public incrementSkillRun(skillId: string): void {
     const found = this.state.skills.find((s) => s.id === skillId);
     if (found) {
-      found.runCount += 1;
-      this.saveJsonAtomic(this.statePath, this.state);
+      const skills = this.state.skills.map(skill => skill === found ? { ...skill, runCount: skill.runCount + 1 } : skill);
+      this.saveState({ ...this.state, skills });
     }
   }
 
   public deleteSkill(skillId: string): WebSkill[] {
-    this.state.skills = this.state.skills.filter((s) => s.id !== skillId);
-    this.saveJsonAtomic(this.statePath, this.state);
+    this.saveState({ ...this.state, skills: this.state.skills.filter(s => s.id !== skillId) });
     return this.state.skills;
   }
 
@@ -258,16 +317,15 @@ export class LocalStore {
       lastRunAt: null,
       lastSummary: "Scheduled — awaiting first run."
     };
-    this.state.routines.push(routine);
-    this.saveJsonAtomic(this.statePath, this.state);
+    this.saveState({ ...this.state, routines: [...this.state.routines, routine] });
     return routine;
   }
 
   public toggleRoutine(id: string): RoutineItem[] {
     const item = this.state.routines.find((r) => r.id === id);
     if (item) {
-      item.enabled = !item.enabled;
-      this.saveJsonAtomic(this.statePath, this.state);
+      const routines = this.state.routines.map(r => r === item ? { ...r, enabled: !r.enabled } : r);
+      this.saveState({ ...this.state, routines });
     }
     return this.state.routines;
   }
@@ -275,15 +333,13 @@ export class LocalStore {
   public updateRoutineRun(id: string, summary: string): RoutineItem | null {
     const item = this.state.routines.find((r) => r.id === id);
     if (!item) return null;
-    item.lastRunAt = Date.now();
-    item.lastSummary = summary.slice(0, 320);
-    this.saveJsonAtomic(this.statePath, this.state);
-    return item;
+    const updated = { ...item, lastRunAt: Date.now(), lastSummary: summary.slice(0, 320) };
+    this.saveState({ ...this.state, routines: this.state.routines.map(r => r === item ? updated : r) });
+    return updated;
   }
 
   public deleteRoutine(id: string): RoutineItem[] {
-    this.state.routines = this.state.routines.filter((r) => r.id !== id);
-    this.saveJsonAtomic(this.statePath, this.state);
+    this.saveState({ ...this.state, routines: this.state.routines.filter(r => r.id !== id) });
     return this.state.routines;
   }
 
@@ -292,10 +348,13 @@ export class LocalStore {
   }
 
   public recordMemory(spaceId: string, url: string, title: string, snippet: string): void {
+    if (this.memoriesLocked || !this.config.rememberPages || !this.cipher.isAvailable()) return;
     if (!url.startsWith("http://") && !url.startsWith("https://")) return;
     let domain = "";
     try {
-      domain = new URL(url).hostname.replace(/^www\./, "");
+      const page = new URL(url);
+      url = page.origin + page.pathname;
+      domain = page.hostname.replace(/^www\./, "");
     } catch {
       return;
     }
@@ -310,22 +369,33 @@ export class LocalStore {
       snippet: safeSnippet || `Visited ${domain}`,
       savedAt: Date.now()
     };
-    if (existingIdx >= 0) this.state.memories.splice(existingIdx, 1);
-    this.state.memories.unshift(entry);
-    if (this.state.memories.length > 80) this.state.memories = this.state.memories.slice(0, 80);
-    this.saveJsonAtomic(this.statePath, this.state);
+    const memories = [entry, ...this.state.memories.filter((_, index) => index !== existingIdx)].slice(0, 80);
+    this.saveState({ ...this.state, memories });
   }
 
   private loadJson<T>(filePath: string, fallback: T): T {
     try {
-      if (!fs.existsSync(filePath)) return fallback;
-      return { ...fallback, ...(JSON.parse(fs.readFileSync(filePath, "utf8")) as Partial<T>) };
-    } catch {
+      const parsed: unknown = JSON.parse(fs.readFileSync(filePath, "utf8"));
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid profile data");
+      return { ...fallback, ...(parsed as Partial<T>) };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") this.unreadableFiles.add(filePath);
       return fallback;
     }
   }
 
-  private saveJsonAtomic(filePath: string, data: unknown): void {
+  private saveState(data: StoredState): void {
+    const canSeal = !this.memoriesLocked && this.cipher.isAvailable();
+    const sealed = canSeal && data.memories.length
+      ? this.cipher.encrypt(JSON.stringify(data.memories)).toString("base64")
+      : this.sealedMemories;
+    this.writeJsonAtomic(this.statePath, { ...data, memories: sealed ? [] : data.memories, sealedMemories: sealed });
+    this.state = data;
+    this.sealedMemories = sealed;
+  }
+
+  private writeJsonAtomic(filePath: string, data: unknown): void {
+    if (this.unreadableFiles.has(filePath)) throw new Error("The local Luminara profile could not be read.");
     const tmpPath = `${filePath}.tmp`;
     try {
       fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), { encoding: "utf8", mode: 0o600 });
@@ -336,6 +406,7 @@ export class LocalStore {
       } catch {
         // ignore cleanup failure
       }
+      throw new Error("Could not write the local Luminara profile.");
     }
   }
 }

@@ -106,11 +106,11 @@ export function CommandPalette(props: CommandPaletteProps): React.JSX.Element | 
       }
     }
 
-    for (const mem of props.memories.slice(0, 12)) {
+    for (const mem of props.memories) {
       if (!ql || `${mem.title} ${mem.domain} ${mem.snippet}`.toLowerCase().includes(ql)) {
         list.push({
           id: `mem-${mem.id}`,
-          group: "Space Memory",
+          group: `${mem.spaceId} Space memory`,
           title: mem.title,
           subtitle: `${mem.domain} · ${mem.snippet.slice(0, 64)}`,
           run: () => props.onOpenUrl(mem.url)
@@ -118,6 +118,11 @@ export function CommandPalette(props: CommandPaletteProps): React.JSX.Element | 
       }
     }
 
+    if (ql) {
+      const exact = new Set(props.memories.filter(m => m.domain.toLowerCase() === ql).map(m => `mem-${m.id}`));
+      const rank = (item: CommandItem) => Number(item.title.toLowerCase() === ql || exact.has(item.id));
+      list.sort((a, b) => rank(b) - rank(a));
+    }
     return list.slice(0, 14);
   }, [query, props]);
 

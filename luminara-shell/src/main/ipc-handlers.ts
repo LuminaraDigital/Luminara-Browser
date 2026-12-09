@@ -91,8 +91,7 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
   });
 
   handleShell("spaces:switch", (_ev, { spaceId }: { spaceId: string }) => {
-    const spaceTabs = ctx.getTabManager().listTabs().filter((t) => t.spaceId === spaceId);
-    ctx.setState({ activeSpaceId: spaceId, activeTabId: spaceTabs[0]?.id ?? null, splitTabId: null });
+    ctx.setState({ activeSpaceId: spaceId, activeTabId: ctx.getTabManager().recentTab(spaceId), splitTabId: null });
     ctx.broadcastSnapshot();
     return ctx.buildSnapshot();
   });
@@ -154,8 +153,7 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
     const nextSplit = st.splitTabId === tabId ? null : st.splitTabId;
     let nextActive = st.activeTabId;
     if (st.activeTabId === tabId) {
-      const remaining = ctx.getTabManager().listTabs().filter((t) => t.spaceId === st.activeSpaceId);
-      nextActive = remaining[0]?.id ?? null;
+      nextActive = ctx.getTabManager().recentTab(st.activeSpaceId);
     }
     ctx.setState({ activeTabId: nextActive, splitTabId: nextSplit });
     ctx.broadcastSnapshot();
@@ -217,12 +215,8 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
   handleShell("bot:chat", async (_ev, req: ChatRequest) => {
     const bot = ctx.brain.getBot(req.botId);
     const spaceTabs = ctx.getTabManager().listTabs().filter((t) => t.spaceId === req.spaceId);
-    const targetTabs = req.activeTabId
-      ? [
-          ...spaceTabs.filter((t) => t.id === req.activeTabId),
-          ...spaceTabs.filter((t) => t.id !== req.activeTabId && !t.hibernated).slice(0, 4)
-        ]
-      : spaceTabs.filter((t) => !t.hibernated).slice(0, 5);
+    const selected = new Set(req.sourceTabIds ?? [req.activeTabId]);
+    const targetTabs = spaceTabs.filter(t => selected.has(t.id) && !t.hibernated);
 
     if (req.activeTabId) {
       ctx.setCoPresence({
@@ -278,7 +272,6 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
   );
 
   handleShell("bot:take-wheel", () => {
-    ctx.getTabManager().setActiveMutationTab(null, null);
     ctx.setCoPresence(IDLE_COPRESENCE);
     return IDLE_COPRESENCE;
   });
@@ -338,7 +331,7 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
     if (!skill) return { ok: false, message: "Skill not found." };
     const bot = ctx.brain.getBot("pi");
     ctx.setState({ activeTabId: tabId });
-    ctx.getTabManager().setActiveMutationTab(tabId, bot);
+    ctx.getTabManager().guardReplay(tabId, bot);
     ctx.setCoPresence({
       active: true,
       tabId,
@@ -355,7 +348,6 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
       }
       return res;
     } finally {
-      ctx.getTabManager().setActiveMutationTab(null, null);
       ctx.setCoPresence(IDLE_COPRESENCE);
     }
   });

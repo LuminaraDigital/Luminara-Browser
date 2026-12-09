@@ -13,6 +13,7 @@ import { StageViews } from "./components/StageViews";
 import { TeamDrawer } from "./components/TeamDrawer";
 import { CommandPalette } from "./components/CommandPalette";
 import { OnboardingModal } from "./components/OnboardingModal";
+import { SplashScreen } from "./components/SplashScreen";
 import { CoPresenceBar, FindStrip, ShieldStrip, TeachStrip } from "./components/ContextStrips";
 import { useWebStageLayout } from "./hooks/useWebStageLayout";
 import { useShellShortcuts } from "./hooks/useShellShortcuts";
@@ -28,10 +29,9 @@ function buildWorktreeUrls(activeTab: TabRecord | null, spaceName: string): stri
 
 export function App(): React.JSX.Element {
   const [stageMode, setStageMode] = useState<StageMode>("home");
-  const [railCollapsed, setRailCollapsed] = useState(false);
-  const [drawerOpen, setDrawerOpen] = useState(true);
   const [selectedBotId, setSelectedBotId] = useState("remy");
   const [botMode, setBotMode] = useState<BotMode>("execute");
+  const [splashVisible, setSplashVisible] = useState(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shieldStripOpen, setShieldStripOpen] = useState(false);
@@ -41,10 +41,18 @@ export function App(): React.JSX.Element {
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const omniboxRef = useRef<HTMLInputElement | null>(null);
-  const chat = useTeamChat();
+
   const openOnboarding = useCallback(() => setSettingsOpen(true), []);
   const { snapshot, toast, showToast, lensTable, lensLoading, lensError, refreshLiveLens } =
     useShellState(openOnboarding);
+  const chat = useTeamChat(snapshot?.activeSpaceId ?? '');
+  const drawerOpen = snapshot?.settings.drawerOpen ?? false;
+  const railCollapsed = snapshot?.settings.railCollapsed ?? false;
+  const updatePreference = (patch: SettingsUpdate) => {
+    void window.luminaraShell.updateSettings(patch).catch(() => showToast("Could not save this preference. Try again."));
+  };
+  const setDrawerOpen = (drawerOpen: boolean) => updatePreference({ drawerOpen });
+  const reportProfileError = () => showToast("Could not save changes to this profile. Try again.");
 
   useEffect(() => {
     if (stageMode === "web" && snapshot && !snapshot.activeTabId) {
@@ -71,7 +79,7 @@ export function App(): React.JSX.Element {
     activeTabId: snapshot?.activeTabId ?? null,
     splitTabId: snapshot?.splitTabId ?? null,
     stageMode,
-    modalBlocking: paletteOpen || settingsOpen,
+    modalBlocking: paletteOpen || settingsOpen || splashVisible,
     layoutEpoch: `${railCollapsed}-${drawerOpen}-${shieldStripOpen}-${findOpen}-${snapshot?.recordingTabId ?? ""}-${snapshot?.coPresence.active ?? false}-${Boolean(toast)}`
   });
 
@@ -88,7 +96,7 @@ export function App(): React.JSX.Element {
     omniboxRef,
     onTogglePalette: () => setPaletteOpen((v) => !v),
     onNewTab: () => setStageMode("home"),
-    onToggleDrawer: () => setDrawerOpen((v) => !v),
+    onToggleDrawer: () => setDrawerOpen(!drawerOpen),
     onToggleFind: () => setFindOpen((v) => !v),
     onCloseTab: (id) => void window.luminaraShell.closeTab(id),
     onEscape: () => {
@@ -114,13 +122,14 @@ export function App(): React.JSX.Element {
     setStageMode("web");
   };
 
-  const sendBotChat = (prompt: string) => {
+  const sendBotChat = (prompt: string, sourceTabIds?: string[]) => {
     if (!snapshot) return;
     setDrawerOpen(true);
     void chat.sendMessage({
       botId: selectedBotId,
       spaceId: snapshot.activeSpaceId,
       activeTabId: snapshot.activeTabId,
+      sourceTabIds,
       mode: botMode,
       prompt
     });
@@ -140,10 +149,10 @@ export function App(): React.JSX.Element {
     setStageMode("web");
   };
 
-  const handleCycleTheme = async () => {
+  const handleCycleTheme = () => {
     if (!snapshot) return;
     const order: ThemeMode[] = ["light", "dark", "system"];
-    await window.luminaraShell.updateSettings({
+    updatePreference({
       theme: order[(order.indexOf(snapshot.settings.theme) + 1) % order.length]
     });
   };
@@ -158,11 +167,7 @@ export function App(): React.JSX.Element {
   };
 
   if (!snapshot || !activeSpace || !selectedBot) {
-    return (
-      <div className="shell-root" style={{ alignItems: "center", justifyContent: "center" }}>
-        <span className="kicker">Loading Luminara Browser v4…</span>
-      </div>
-    );
+    return <SplashScreen ready={false} visible onDismiss={() => setSplashVisible(false)} />;
   }
 
   const teachingActive = Boolean(snapshot.recordingTabId && snapshot.recordingTabId === snapshot.activeTabId);
@@ -171,7 +176,7 @@ export function App(): React.JSX.Element {
     <div className="shell-root" style={{ "--bot-tint": selectedBot.color } as React.CSSProperties}>
       <SpaceRail
         collapsed={railCollapsed}
-        onToggleCollapse={() => setRailCollapsed((v) => !v)}
+          onToggleCollapse={() => updatePreference({ railCollapsed: !railCollapsed })}
         stageMode={stageMode}
         onSelectStage={openStage}
         spaces={snapshot.spaces}
@@ -180,7 +185,7 @@ export function App(): React.JSX.Element {
           void window.luminaraShell.switchSpace(id).then((next) => setStageMode(next.activeTabId ? "web" : "home"))
         }
         onCreateSpace={(name, accent) =>
-          void window.luminaraShell.createSpace(name, accent).then(() => setStageMode("home"))
+          void window.luminaraShell.createSpace(name, accent).then(() => setStageMode("home")).catch(reportProfileError)
         }
         tabs={snapshot.tabs}
         activeTabId={snapshot.activeTabId}
@@ -208,6 +213,7 @@ export function App(): React.JSX.Element {
         }}
         pendingApprovalCount={snapshot.pendingApprovals.length}
         theme={snapshot.settings.theme}
+        coPresenceActive={snapshot.coPresence.active}
         onCycleTheme={() => void handleCycleTheme()}
         onOpenPalette={() => setPaletteOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
@@ -227,7 +233,8 @@ export function App(): React.JSX.Element {
           splitActive={Boolean(snapshot.splitTabId)}
           onToggleSplit={() => void handleToggleSplit()}
           drawerOpen={drawerOpen}
-          onToggleDrawer={() => setDrawerOpen((v) => !v)}
+          pendingCount={snapshot.pendingApprovals.length}
+          onToggleDrawer={() => setDrawerOpen(!drawerOpen)}
           windowMaximized={snapshot.windowMaximized}
           onNavigate={(input) =>
             stageMode === "web" && snapshot.activeTabId
@@ -276,7 +283,7 @@ export function App(): React.JSX.Element {
                     setSkillNameDraft("");
                     showToast(`Saved web skill "${saved.name}" (${saved.steps.length} steps)`);
                   }
-                });
+                }).catch(reportProfileError);
             }}
           />
         )}
@@ -296,6 +303,8 @@ export function App(): React.JSX.Element {
               lensError={lensError}
               routines={snapshot.routines}
               skills={snapshot.skills}
+              coPresenceActive={snapshot.coPresence.active}
+              onReplaySplash={() => setSplashVisible(true)}
               onUniversalIntent={(input) =>
                 /^(ask|compare|research|summarize|summarise|explain|plan)\b/i.test(input)
                   ? sendBotChat(input)
@@ -310,14 +319,14 @@ export function App(): React.JSX.Element {
               onRefreshLens={() => void refreshLiveLens()}
               onResolveApproval={(id: string, d: ApprovalDecision) => void window.luminaraShell.resolveApproval(id, d)}
               onRevokeOrigin={(o) => void window.luminaraShell.revokeFirewallOrigin(o)}
-              onToggleFirewallAlways={(enabled) => void window.luminaraShell.updateSettings({ firewallAlwaysOn: enabled })}
+              onToggleFirewallAlways={(enabled) => updatePreference({ firewallAlwaysOn: enabled })}
               onTriggerDemoApproval={() => void window.luminaraShell.triggerDemoApproval()}
               onCreateRoutine={(item) =>
                 void window.luminaraShell.createRoutine(item).catch((err: unknown) => {
                   showToast(err instanceof Error ? err.message : "Could not save routine.");
                 })
               }
-              onToggleRoutine={(id) => void window.luminaraShell.toggleRoutine(id)}
+              onToggleRoutine={(id) => void window.luminaraShell.toggleRoutine(id).catch(reportProfileError)}
               onRunRoutine={async (id) => {
                 try {
                   await window.luminaraShell.runRoutineNow(id);
@@ -326,9 +335,9 @@ export function App(): React.JSX.Element {
                   showToast(err instanceof Error ? err.message : "Routine failed to run.");
                 }
               }}
-              onDeleteRoutine={(id) => void window.luminaraShell.deleteRoutine(id)}
+              onDeleteRoutine={(id) => void window.luminaraShell.deleteRoutine(id).catch(reportProfileError)}
               onReplaySkill={replaySkill}
-              onDeleteSkill={(id) => void window.luminaraShell.deleteWebSkill(id)}
+              onDeleteSkill={(id) => void window.luminaraShell.deleteWebSkill(id).catch(reportProfileError)}
             />
           )}
         </div>
@@ -347,53 +356,35 @@ export function App(): React.JSX.Element {
           onSelectBot={setSelectedBotId}
           mode={botMode}
           onChangeMode={setBotMode}
-          messages={chat.chatByBot[selectedBot.id] ?? []}
+          messages={chat.chatByBot[`${snapshot.activeSpaceId}/${selectedBot.id}`] ?? []}
           loading={chat.isBotLoading(selectedBot.id)}
           errorText={chat.getBotError(selectedBot.id)}
           activeTab={activeTab}
           pendingApprovals={snapshot.pendingApprovals}
           settings={snapshot.settings}
-          onSend={(p) => sendBotChat(p)}
+          key={`${snapshot.activeSpaceId}:${activeTab?.id ?? ''}`}
+          sourceTabs={snapshot.tabs.filter(t => t.spaceId === snapshot.activeSpaceId && !t.hibernated)}
+          onSend={sendBotChat}
           onAbort={() => chat.abort(selectedBot.id)}
           onQuickCompare={() => openStage("lens")}
           onQuickWorktree={() =>
             void window.luminaraShell
-              .openBotWorktree(
-                selectedBot.id,
-                snapshot.activeSpaceId,
-                buildWorktreeUrls(activeTab, activeSpace.name)
-              )
-              .then(() => {
-                setStageMode("web");
-                showToast(`${selectedBot.name} opened parallel 60fps worktree tabs.`);
-              })
+              .openBotWorktree(selectedBot.id, snapshot.activeSpaceId, buildWorktreeUrls(activeTab, activeSpace.name))
+              .then(() => { setStageMode("web"); showToast(`${selectedBot.name} opened parallel 60fps worktree tabs.`); })
           }
           onQuickTeach={() => {
-            if (snapshot.activeTabId) {
-              void window.luminaraShell.toggleTeachMode(snapshot.activeTabId);
-              setStageMode("web");
-            }
+            if (snapshot.activeTabId) { void window.luminaraShell.toggleTeachMode(snapshot.activeTabId); setStageMode("web"); }
           }}
           onQuickWatch={() => {
             if (!activeTab) return;
             void window.luminaraShell
               .createRoutine({
-                name: `Watch ${activeTab.title.slice(0, 24)}`,
-                spaceId: snapshot.activeSpaceId,
-                botId: selectedBot.id,
-                hourOfDay: (new Date().getHours() + 1) % 24,
-                minuteOfHour: 0,
-                url: activeTab.url,
-                instruction: "Check for updates or price changes on this page.",
-                enabled: true
+                name: `Watch ${activeTab.title.slice(0, 24)}`, spaceId: snapshot.activeSpaceId, botId: selectedBot.id,
+                hourOfDay: (new Date().getHours() + 1) % 24, minuteOfHour: 0, url: activeTab.url,
+                instruction: "Check for updates or price changes on this page.", enabled: true
               })
-              .then(() => {
-                openStage("routines");
-                showToast("Added page watch to your 24-hour Routines.");
-              })
-              .catch((err: unknown) => {
-                showToast(err instanceof Error ? err.message : "Could not schedule page watch.");
-              });
+              .then(() => { openStage("routines"); showToast("Added page watch to your 24-hour Routines."); })
+              .catch((err: unknown) => showToast(err instanceof Error ? err.message : "Could not schedule page watch."));
           }}
           onResolveApproval={(id, d) => void window.luminaraShell.resolveApproval(id, d)}
           onOpenSettings={() => setSettingsOpen(true)}
@@ -429,10 +420,18 @@ export function App(): React.JSX.Element {
         shield={snapshot.shield}
         onSave={async (patch: SettingsUpdate) => {
           await window.luminaraShell.updateSettings(patch);
-          showToast("Preferences & AI settings saved.");
+          showToast(patch.clearMemories ? "Saved page memories cleared." : "Preferences & AI settings saved.");
         }}
         onDetectOllama={(host) => window.luminaraShell.detectOllamaModels(host)}
         onClose={() => setSettingsOpen(false)}
+      />
+
+      <SplashScreen
+        ready
+        visible={splashVisible}
+        onDismiss={() => setSplashVisible(false)}
+        spaceName={activeSpace.name}
+        botCount={snapshot.bots.length}
       />
     </div>
   );

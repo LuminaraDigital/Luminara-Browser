@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { pathToFileURL } from "node:url";
@@ -27,6 +28,11 @@ function resolveBackgroundColor(theme: ThemeMode): string {
 
 function resolvePiBotBuiltinDir(): string {
   return path.resolve(__dirname, "../../../vendor/PiBot/packages/teams/builtin");
+}
+
+function resolveWindowIcon(): string | undefined {
+  const iconPath = path.resolve(__dirname, "../../src/renderer/assets/luminara-icon-256.png");
+  return fs.existsSync(iconPath) ? iconPath : undefined;
 }
 
 let mainWindow: BaseWindow | null = null;
@@ -85,6 +91,7 @@ function buildSnapshot(): ShellSnapshot {
 
 let broadcastPending = false;
 function broadcastSnapshot(): void {
+  tabManager?.rememberFocus(activeTabId);
   syncWindowTitle();
   if (broadcastPending || !shellView || shellView.webContents.isDestroyed()) return;
   broadcastPending = true;
@@ -152,6 +159,7 @@ function startRoutineScheduler(): void {
     const key = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}-${now.getHours()}-${now.getMinutes()}`;
     if (key === lastRoutineMinuteKey) return;
     lastRoutineMinuteKey = key;
+    if (!store.getPublicSettings().onboardingComplete) return;
     for (const r of store.getRoutines()) {
       if (r.enabled && r.hourOfDay === now.getHours() && r.minuteOfHour === now.getMinutes()) {
         void runRoutine(r.id).catch(() => undefined);
@@ -173,6 +181,7 @@ function createWindow(): void {
     minHeight: 620,
     frame: false,
     show: !IS_SMOKE,
+    icon: resolveWindowIcon(),
     backgroundColor: resolveBackgroundColor(settings.theme)
   });
 
@@ -242,7 +251,11 @@ function createWindow(): void {
     allowDataHtml: IS_SMOKE,
     onChanged: broadcastSnapshot,
     onPageLoaded: (spaceId, url, title, excerpt) => {
-      store.recordMemory(spaceId, url, title, excerpt);
+      try {
+        store.recordMemory(spaceId, url, title, excerpt);
+      } catch {
+        sendToast("Could not save this page to Space memory.");
+      }
       broadcastSnapshot();
     },
     onOpenNewTab: (spaceId, url, background) => {
@@ -282,8 +295,8 @@ function createWindow(): void {
 async function runElectronSmokeVerification(): Promise<void> {
   if (!shellView) return;
   const consoleErrors: string[] = [];
-  shellView.webContents.on("console-message", (_ev, level, message) => {
-    if (level >= 3) consoleErrors.push(message);
+  shellView.webContents.on("console-message", (event) => {
+    if (event.level === 'error') consoleErrors.push(event.message);
   });
 
   await new Promise<void>((resolve) => {
@@ -299,6 +312,23 @@ async function runElectronSmokeVerification(): Promise<void> {
       bodyTextLen: (document.body.innerText || '').trim().length
     }))()`
   )) as { rootChildren: number; title: string; hasApi: boolean; bodyTextLen: number };
+
+  const settingsFailureVisible = await shellView.webContents.executeJavaScript(`(async () => {
+    const waitFor = async (selector) => {
+      for (let i = 0; i < 60; i++) {
+        const el = document.querySelector(selector);
+        if (el) return el;
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+    };
+    const settings = [...document.querySelectorAll('button')].find(button => button.textContent.includes('AI & Settings'));
+    settings?.click();
+    const form = await waitFor('[aria-label="Setup and preferences"] form');
+    if (!form) return false;
+    form.requestSubmit();
+    const error = await waitFor('[aria-label="Setup and preferences"] [role="alert"]');
+    return Boolean(error?.textContent.includes('Could not save changes to this profile'));
+  })()`);
 
   const testTab = tabManager.openTab(
     "research",
@@ -317,6 +347,15 @@ async function runElectronSmokeVerification(): Promise<void> {
   const snap = await tabManager.readTabSnapshot(testTab.id);
   const hibernated = tabManager.hibernateTab(testTab.id);
   const woke = tabManager.ensureAwake(testTab.id);
+  const second = tabManager.openTab("research", "about:blank");
+  const other = tabManager.openTab("work", "about:blank");
+  tabManager.rememberFocus(testTab.id);
+  tabManager.rememberFocus(second.id);
+  tabManager.rememberFocus(other.id);
+  const restored = tabManager.recentTab("research") === second.id;
+  tabManager.closeTab(second.id);
+  const fallback = tabManager.recentTab("research") === testTab.id;
+  tabManager.closeTab(other.id);
   tabManager.closeTab(testTab.id);
 
   const ok =
@@ -325,7 +364,7 @@ async function runElectronSmokeVerification(): Promise<void> {
     domCheck.bodyTextLen > 40 &&
     consoleErrors.length === 0 &&
     hibernated &&
-    woke &&
+    woke && restored && fallback && settingsFailureVisible &&
     Boolean(snap?.prices.includes("$49/mo"));
 
   console.log(
@@ -333,6 +372,7 @@ async function runElectronSmokeVerification(): Promise<void> {
       event: ok ? "SMOKE_OK" : "SMOKE_FAIL",
       domCheck,
       consoleErrors,
+      settingsFailureVisible,
       tabExtractedPrices: snap?.prices ?? [],
       hibernated,
       woke,

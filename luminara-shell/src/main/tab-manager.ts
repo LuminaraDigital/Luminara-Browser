@@ -25,8 +25,7 @@ export class TabManager {
   private readonly webContentsToTabId = new Map<number, string>();
   private readonly guardedSessions = new Set<string>();
   private mountedViewIds = new Set<string>();
-  private activeMutationTabId: string | null = null;
-  private activeMutationBot: { id: string; name: string; color: string } | null = null;
+  private replayGuards = new Map<string, BotProfile>();
   private recordingTabId: string | null = null;
   private onChanged: () => void;
   private onPageLoaded: (spaceId: string, url: string, title: string, excerpt: string) => void;
@@ -63,6 +62,20 @@ export class TabManager {
     this.onToast = opts.onToast;
   }
 
+  private focusClock = 0;
+  private lastFocused: string | null = null;
+
+  public rememberFocus(id: string | null): void {
+    const entry = id && this.tabs.get(id);
+    if (entry && id !== this.lastFocused) entry.record.lastActiveAt = ++this.focusClock;
+    this.lastFocused = id;
+  }
+
+  public recentTab(spaceId: string): string | null {
+    return this.listTabs().filter(t => t.spaceId === spaceId)
+      .sort((a, b) => b.lastActiveAt - a.lastActiveAt)[0]?.id ?? null;
+  }
+
   public listTabs(): TabRecord[] {
     return Array.from(this.tabs.values()).map((entry) => ({
       ...entry.record,
@@ -87,9 +100,8 @@ export class TabManager {
     return this.webContentsToTabId.get(wcId) ?? null;
   }
 
-  public setActiveMutationTab(tabId: string | null, bot: BotProfile | null): void {
-    this.activeMutationTabId = tabId;
-    this.activeMutationBot = bot ? { id: bot.id, name: bot.name, color: bot.color } : null;
+  public guardReplay(tabId: string, bot: BotProfile): void {
+    this.replayGuards.set(tabId, bot);
   }
 
   public openTab(spaceId: string, url: string, bot: BotProfile | null = null): TabRecord {
@@ -115,7 +127,7 @@ export class TabManager {
       botColor: bot?.color ?? null,
       blockedCount: 0,
       webMcpTools: [],
-      lastActiveAt: Date.now()
+      lastActiveAt: 0
     };
 
     const view = this.createWebView(record);
@@ -128,7 +140,6 @@ export class TabManager {
   public ensureAwake(tabId: string, skipInitialLoad = false): boolean {
     const entry = this.tabs.get(tabId);
     if (!entry) return false;
-    entry.record.lastActiveAt = Date.now();
     if (!entry.view || entry.record.hibernated) {
       entry.record.hibernated = false;
       entry.record.loading = true;
@@ -355,6 +366,7 @@ export class TabManager {
   }
 
   private destroyView(entry: LiveTabEntry): void {
+    this.replayGuards.delete(entry.record.id);
     if (!entry.view) return;
     const wc = entry.view.webContents;
     this.webContentsToTabId.delete(wc.id);
@@ -406,10 +418,8 @@ export class TabManager {
         const id = this.webContentsToTabId.get(wcId);
         return id ? (this.tabs.get(id)?.record ?? null) : null;
       },
-      getActiveMutationState: () => ({
-        tabId: this.activeMutationTabId,
-        bot: this.activeMutationBot
-      }),
+      getActiveMutationState: id => ({ tabId: id && this.replayGuards.has(id) ? id : null,
+        bot: id ? this.replayGuards.get(id) ?? null : null }),
       onBlockedChange: this.onChanged,
       onToast: this.onToast
     });

@@ -9,20 +9,23 @@
     "build:renderer": "vite build",
     "build": "npm run build:main && npm run build:renderer",
     "typecheck": "tsc --noEmit",
+    "lint": "node --check scripts/smoke-test.mjs && node scripts/smoke-test.mjs --lint-only",
     "start": "electron .",
     "dev": "npm run build && electron .",
     "smoke": "node scripts/smoke-test.mjs"
   },
   "dependencies": {
+    "ipaddr.js": "2.5.0",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "undici": "7.30.5"
   },
   "devDependencies": {
     "@types/node": "^22.14.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^4.4.1",
-    "electron": "^35.1.5",
+    "electron": "45.6.1",
     "esbuild": "^0.25.2",
     "typescript": "^5.8.3",
     "vite": "^6.3.2"

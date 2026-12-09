@@ -36,6 +36,7 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
   const [ollamaHost, setOllamaHost] = useState(props.settings.ollamaHost);
   const [apiKey, setApiKey] = useState("");
   const [clearApiKey, setClearApiKey] = useState(false);
+  const [rememberPages, setRememberPages] = useState(props.settings.rememberPages);
   const [firewallAlwaysOn, setFirewallAlwaysOn] = useState(props.settings.firewallAlwaysOn);
   const [ollamaStatus, setOllamaStatus] = useState<{
     checked: boolean;
@@ -43,6 +44,7 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
     models: string[];
   }>({ checked: false, available: false, models: [] });
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
 
   const refreshOllama = async (hostToProbe?: string) => {
     const res = await props.onDetectOllama(hostToProbe ?? ollamaHost);
@@ -54,6 +56,7 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
 
   useEffect(() => {
     if (!props.open) return;
+    setSaveError("");
     setTheme(props.settings.theme);
     setSearchEngine(props.settings.searchEngine);
     setProvider(props.settings.provider);
@@ -61,6 +64,7 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
     setBaseUrl(props.settings.baseUrl);
     setOllamaHost(props.settings.ollamaHost);
     setFirewallAlwaysOn(props.settings.firewallAlwaysOn);
+    setRememberPages(props.settings.rememberPages);
     setApiKey("");
     setClearApiKey(false);
     void refreshOllama(props.settings.ollamaHost);
@@ -88,11 +92,22 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const save = async (patch: SettingsUpdate, closeAfter: boolean) => {
     setSaving(true);
+    setSaveError("");
     try {
-      await props.onSave({
+      await props.onSave(patch);
+      if (closeAfter) props.onClose();
+    } catch {
+      setSaveError("Could not save changes to this profile. Check that its storage is writable, then retry.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void save({
         theme,
         searchEngine,
         provider,
@@ -102,12 +117,9 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
         apiKey: !clearApiKey && apiKey.trim() ? apiKey.trim() : undefined,
         clearApiKey,
         firewallAlwaysOn,
+        rememberPages,
         onboardingComplete: true
-      });
-      props.onClose();
-    } finally {
-      setSaving(false);
-    }
+    }, true);
   };
 
   const showKeySaved = props.settings.hasApiKey && !clearApiKey;
@@ -122,7 +134,7 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <LuminaraMark size={26} />
+            <LuminaraMark size={30} />
             <div>
               <h2 className="section-heading">Luminara v4 Studio Setup</h2>
               <p style={{ fontSize: 12.5, color: "var(--ink-secondary)" }}>
@@ -281,15 +293,24 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
           <input type="checkbox" checked={firewallAlwaysOn} onChange={(e) => setFirewallAlwaysOn(e.target.checked)} />
         </label>
 
+        <label><input type="checkbox" checked={rememberPages} disabled={!rememberPages && (!props.settings.encryptionAvailable || props.settings.memoriesLocked)} onChange={e => setRememberPages(e.target.checked)} /> Remember visited pages and excerpts in encrypted Space memory</label>
+        {props.settings.memoriesLocked && <p role="status">Saved page memories are locked. Restart after restoring access to this Windows profile, or clear memories to start over.</p>}
+        <button type="button" className="btn-ghost" disabled={saving}
+          onClick={() => { if (window.confirm("Clear saved page memories from all Spaces?")) void save({ clearMemories: true }, false); }}>
+          Clear saved page memories
+        </button>
+        {saveError && <p role="alert" style={{ color: "var(--status-danger)" }}>{saveError}</p>}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
           <button
             type="button"
             className="btn-ghost"
-            onClick={async () => {
+            disabled={saving}
+            onClick={() => {
               if (!props.settings.onboardingComplete) {
-                await props.onSave({ onboardingComplete: true });
+                void save({ onboardingComplete: true }, true);
+              } else {
+                props.onClose();
               }
-              props.onClose();
             }}
           >
             Skip for now

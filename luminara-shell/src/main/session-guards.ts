@@ -12,7 +12,7 @@ export interface SessionGuardDeps {
   shield: PrivacyShieldManager;
   firewall: MutationFirewallManager;
   resolveTabByWebContents: (wcId: number) => TabRecord | null;
-  getActiveMutationState: () => {
+  getActiveMutationState: (tabId: string | null) => {
     tabId: string | null;
     bot: { id: string; name: string; color: string } | null;
   };
@@ -80,7 +80,7 @@ export function attachSessionGuards(partition: string, deps: SessionGuardDeps): 
       return;
     }
 
-    const activeMut = deps.getActiveMutationState();
+    const activeMut = deps.getActiveMutationState(tabId);
     const isBotInitiated = Boolean(tabId && activeMut.tabId === tabId);
     const reqCtx = {
       url: details.url,

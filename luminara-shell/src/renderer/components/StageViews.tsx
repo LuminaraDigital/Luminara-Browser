@@ -11,6 +11,7 @@ import type {
   WebSkill
 } from "../../shared/types";
 import { DownloadIcon, ReloadIcon, SearchIcon, SparklesIcon } from "./Icons";
+import { LuminaraLogo } from "./LuminaraLogo";
 import { InboxView, RoutinesView } from "./InboxRoutinesViews";
 
 interface StageViewsProps {
@@ -26,6 +27,8 @@ interface StageViewsProps {
   lensError: string;
   routines: RoutineItem[];
   skills: WebSkill[];
+  coPresenceActive?: boolean;
+  onReplaySplash?: () => void;
   onUniversalIntent: (input: string) => void;
   onOpenUrl: (url: string) => void;
   onActivateTab: (tabId: string) => void;
@@ -110,12 +113,24 @@ function CalmHomeView(props: StageViewsProps): React.JSX.Element {
   return (
     <div className="stage-scroll">
       <div className="home-container">
-        <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 12 }}>
-          <span className="kicker">{props.activeSpace.name} Space · Isolated Session</span>
-          <h1 className="display-title">{greeting}. Where shall we explore?</h1>
-          <p style={{ color: "var(--ink-secondary)", maxWidth: "60ch" }}>
-            Type a website, search query, or start with &ldquo;Ask Remy&rdquo; or &ldquo;Compare&rdquo; to work alongside your local team.
-          </p>
+        <div style={{ display: "flex", alignItems: "center", gap: 16, marginTop: 12 }}>
+          <LuminaraLogo
+            size={56}
+            variant="hero"
+            interactive
+            animated={props.coPresenceActive}
+            coPresenceActive={props.coPresenceActive}
+            onClick={props.onReplaySplash}
+            title="Move cursor to tilt, or click to preview loading animation"
+            ariaLabel="Luminara Browser emblem, preview loading screen"
+          />
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <span className="kicker">{props.activeSpace.name} Space · Isolated Session</span>
+            <h1 className="display-title">{greeting}. Where shall we explore?</h1>
+            <p style={{ color: "var(--ink-secondary)", maxWidth: "60ch" }}>
+              Type a website, search query, or start with &ldquo;Ask Remy&rdquo; or &ldquo;Compare&rdquo; to work alongside your local team.
+            </p>
+          </div>
         </div>
 
         <form className="intent-shell" onSubmit={handleSubmit}>

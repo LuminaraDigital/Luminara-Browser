@@ -17,9 +17,10 @@ if not exist "%SHELL_DIR%\package.json" (
 
 pushd "%SHELL_DIR%"
 
-if not exist "node_modules\electron\dist\electron.exe" (
+node -e "process.exit(require('./package.json').devDependencies.electron === require('./node_modules/electron/package.json').version ? 0 : 1)" 2>nul
+if errorlevel 1 (
   echo [Luminara Browser v4] Installing desktop shell dependencies...
-  call npm install
+  call npm ci
   if errorlevel 1 (
     popd
     pause
@@ -28,6 +29,8 @@ if not exist "node_modules\electron\dist\electron.exe" (
 )
 
 set "NEEDS_BUILD=%FORCE_REBUILD%"
+node scripts\check-build.mjs
+if errorlevel 1 set "NEEDS_BUILD=1"
 if not exist "dist\main\index.js" set "NEEDS_BUILD=1"
 if not exist "dist\main\shell-preload.js" set "NEEDS_BUILD=1"
 if not exist "dist\main\web-preload.js" set "NEEDS_BUILD=1"
@@ -43,6 +46,7 @@ if "%NEEDS_BUILD%"=="1" (
   )
 )
 
+node -e "require('electron')" || exit /b 1
 start "" "%SHELL_DIR%\node_modules\electron\dist\electron.exe" "%SHELL_DIR%" %1 %2 %3 %4 %5 %6 %7 %8 %9
 popd
 exit /b 0

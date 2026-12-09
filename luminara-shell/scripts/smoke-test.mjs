@@ -39,6 +39,7 @@ for (const file of srcFiles) {
   );
 }
 console.log(`[smoke] Checked ${srcFiles.length} source files: 0 .innerHTML, all < 450 lines.`);
+if (process.argv.includes("--lint-only")) process.exit(0);
 
 // 2. Verify compiled artifacts exist
 console.log("[smoke] 2/5 Verifying dist/ build outputs...");
@@ -57,7 +58,7 @@ console.log("[smoke] 3/5 Running unit tests on privacy-shield, mutation-firewall
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "luminara-v4-smoke-"));
 const electronStubPath = path.join(tmpDir, "electron-stub.cjs");
 fs.writeFileSync(electronStubPath, "module.exports = { session: { fromPartition: () => ({}) } };", "utf8");
-const modulesToTest = ["privacy-shield", "mutation-firewall", "store", "bot-brain", "session-guards"];
+const modulesToTest = ["privacy-shield", "mutation-firewall", "store", "bot-brain", "session-guards", "llm-client"];
 await Promise.all(
   modulesToTest.map((name) =>
     build({
@@ -77,6 +78,11 @@ const firewallMod = require(path.join(tmpDir, "mutation-firewall.cjs"));
 const storeMod = require(path.join(tmpDir, "store.cjs"));
 const brainMod = require(path.join(tmpDir, "bot-brain.cjs"));
 const guardsMod = require(path.join(tmpDir, "session-guards.cjs"));
+const { permittedResolution } = require(path.join(tmpDir, "llm-client.cjs"));
+assert.equal(permittedResolution("localhost", "::1"), true);
+assert.equal(permittedResolution("example.org", "192.168.1.10"), false);
+assert.equal(permittedResolution("example.org", "::ffff:127.0.0.1"), false);
+assert.equal(permittedResolution("example.org", "1.1.1.1"), true);
 
 // Unit Test A: Privacy Shield v3 (first-party preservation, GET/mainFrame-only stripping, redirect-loop break)
 assert.ok(shieldMod.TRACKER_DOMAINS.length >= 80, "Expected 80+ tracker domains");
@@ -236,11 +242,58 @@ const storeEnc = new storeMod.LocalStore(storeDirEnc, {
   decrypt: (b) => b.toString("utf8").replace(/^ENC:/, "")
 });
 const pubEnc = storeEnc.updateSettings({ provider: "openrouter", apiKey: "sk-or-test-987654" });
+assert.equal(pubEnc.drawerOpen, false);
+storeEnc.recordMemory("work", "https://example.org/first", "First visit", "Private excerpt");
+assert.equal(storeEnc.getMemories().length, 0);
+storeEnc.updateSettings({ railCollapsed: true, drawerOpen: true, rememberPages: true });
+storeEnc.recordMemory("work", "https://example.org/path?private=query#fragment", "Visit", "Private excerpt");
+const testCipher = {
+  isAvailable: () => true,
+  encrypt: s => Buffer.from(`ENC:${s}`),
+  decrypt: b => b.toString().slice(4)
+};
+const stateFile = path.join(storeDirEnc, "luminara-v4-state.json");
+const configFile = path.join(storeDirEnc, "luminara-v4-config.json");
+const sealedBefore = JSON.parse(fs.readFileSync(stateFile, "utf8")).sealedMemories;
+const locked = new storeMod.LocalStore(storeDirEnc, {
+  ...testCipher, decrypt: () => { throw new Error("Simulated OS vault failure"); }
+});
+assert.equal(locked.getPublicSettings().memoriesLocked, true);
+locked.recordMemory("work", "https://example.org/new", "New visit", "");
+locked.createSpace("Locked profile", "#117A5E");
+assert.equal(JSON.parse(fs.readFileSync(stateFile, "utf8")).sealedMemories, sealedBefore);
+const restored = new storeMod.LocalStore(storeDirEnc, testCipher);
+assert.equal(restored.getPublicSettings().drawerOpen, true);
+assert.equal(restored.getPublicSettings().railCollapsed, true);
+assert.equal(restored.getMemories()[0].url, "https://example.org/path");
+assert.ok(!fs.readFileSync(path.join(storeDirEnc, "luminara-v4-state.json"), "utf8").includes("Private excerpt"));
+fs.mkdirSync(`${stateFile}.tmp`);
+assert.throws(() => restored.updateSettings({ clearMemories: true }), /Could not write/);
+assert.throws(() => restored.createSpace("Failed save", "#117A5E"), /Could not write/);
+assert.equal(restored.getMemories().length, 1);
+assert.equal(restored.getSpaces().some(space => space.name === "Failed save"), false);
+fs.renameSync(`${stateFile}.tmp`, `${stateFile}.held`);
+fs.mkdirSync(`${configFile}.tmp`);
+assert.throws(() => restored.updateSettings({ rememberPages: false }), /Could not write/);
+assert.equal(restored.getPublicSettings().rememberPages, true);
+fs.renameSync(`${configFile}.tmp`, `${configFile}.held`);
+restored.updateSettings({ clearMemories: true });
+assert.equal(new storeMod.LocalStore(storeDirEnc, testCipher).getMemories().length, 0);
+const unreadableDir = path.join(tmpDir, "userdata-unreadable");
+fs.mkdirSync(unreadableDir);
+const unreadableState = path.join(unreadableDir, "luminara-v4-state.json");
+fs.writeFileSync(unreadableState, "{incomplete");
+const unreadable = new storeMod.LocalStore(unreadableDir, testCipher);
+assert.throws(() => unreadable.createSpace("Must not replace", "#117A5E"), /could not be read/);
+assert.throws(() => unreadable.updateSettings({ clearMemories: true }), /could not be read/);
+assert.equal(fs.readFileSync(unreadableState, "utf8"), "{incomplete");
 assert.equal(pubEnc.hasApiKey, true);
 assert.equal(pubEnc.encryptionAvailable, true);
 assert.equal(storeEnc.getDecryptedApiKey(), "sk-or-test-987654");
 const diskEnc = JSON.parse(fs.readFileSync(path.join(storeDirEnc, "luminara-v4-config.json"), "utf8"));
 assert.ok(diskEnc.encryptedApiKeyBase64.startsWith("enc:v1:"), "Disk secret must use enc:v1 prefix");
+storeEnc.updateSettings({ provider: "custom", baseUrl: "https://example.org" });
+assert.equal(storeEnc.getDecryptedApiKey(), "");
 
 const storeDirNoEnc = path.join(tmpDir, "userdata-noenc");
 const storeNoEnc = new storeMod.LocalStore(storeDirNoEnc, {
@@ -304,9 +357,11 @@ console.log("[smoke] 4/5 Launching real Electron runtime smoke check (BaseWindow
 const electronExe = require("electron");
 const electronEnv = { ...process.env, LUMINARA_SMOKE_TEST: "1" };
 delete electronEnv.ELECTRON_RUN_AS_NODE;
+const smokeProfile = path.join(tmpDir, "smoke-profile");
+fs.mkdirSync(path.join(smokeProfile, "luminara-v4-config.json.tmp"), { recursive: true });
 
 const electronResult = await new Promise((resolve, reject) => {
-  const child = spawn(electronExe, [rootDir], {
+  const child = spawn(electronExe, [rootDir, `--user-data-dir=${smokeProfile}`], {
     cwd: rootDir,
     env: electronEnv,
     stdio: ["ignore", "pipe", "pipe"]

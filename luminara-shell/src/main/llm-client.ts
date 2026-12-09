@@ -1,4 +1,24 @@
 import type { LlmProvider } from "../shared/types";
+import { lookup } from "node:dns";
+import { Agent, fetch, type Response } from "undici";
+import ipaddr from "ipaddr.js";
+
+export function permittedResolution(host: string, address: string): boolean {
+  const range = ipaddr.process(address).range();
+  return host.toLowerCase() === "localhost" ? range === "loopback" : range === "unicast";
+}
+
+// Validate the addresses returned to the socket itself so a second lookup cannot change the destination.
+const endpointAgent = new Agent({ connect: { lookup(host, options, callback) {
+  lookup(host, { ...options, all: true }, (error, addresses) => {
+    if (error) return callback(error, "", 0);
+    if (!addresses.length || addresses.some(a => !permittedResolution(host, a.address))) {
+      return callback(new Error("AI endpoint resolved to a restricted network."), "", 0);
+    }
+    if (options.all) callback(null, addresses);
+    else callback(null, addresses[0].address, addresses[0].family);
+  });
+} } });
 
 export interface LlmCallOptions {
   provider: LlmProvider;
@@ -40,6 +60,11 @@ export function validateEndpointUrl(raw: string): URL {
   const parsed = new URL(raw.trim());
   const host = parsed.hostname.toLowerCase();
   const bare = host.replace(/^\[|\]$/g, "");
+  if (parsed.username || parsed.password) throw new Error("Endpoint URLs cannot contain credentials.");
+  if (ipaddr.isValid(bare)) {
+    const range = ipaddr.process(bare).range();
+    if (range !== "unicast" && !isPrivateLanHost(bare)) throw new Error("Blocked restricted endpoint address.");
+  }
   if (
     METADATA_HOSTS.has(bare) ||
     bare.startsWith("169.254.") ||
@@ -87,7 +112,7 @@ export async function detectOllamaModels(
 ): Promise<{ available: boolean; models: string[] }> {
   try {
     const base = validateEndpointUrl(host).toString().replace(/\/+$/, "");
-    const res = await fetch(`${base}/api/tags`, { redirect: "error", signal: AbortSignal.timeout(1800) });
+    const res = await fetch(`${base}/api/tags`, { dispatcher: endpointAgent, redirect: "error", signal: AbortSignal.timeout(1800) });
     if (!res.ok) return { available: false, models: [] };
     const data = (await res.json()) as { models?: Array<{ name?: string }> };
     return {
@@ -113,6 +138,7 @@ export async function callLlmProvider(
       if (!detected.available || !model) return null;
     }
     const res = await fetch(`${base}/api/chat`, {
+      dispatcher: endpointAgent,
       method: "POST",
       redirect: "error",
       headers: { "Content-Type": "application/json" },
@@ -216,6 +242,7 @@ export async function callLlmProvider(
   if (opts.apiKey) headers.Authorization = `Bearer ${opts.apiKey}`;
 
   const res = await fetch(endpoint, {
+    dispatcher: endpointAgent,
     method: "POST",
     redirect: "error",
     headers,

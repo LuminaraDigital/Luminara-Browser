@@ -22,7 +22,8 @@ interface TeamDrawerProps {
   activeTab: TabRecord | null;
   pendingApprovals: ApprovalCard[];
   settings: SettingsPublic;
-  onSend: (prompt: string) => void;
+  sourceTabs: TabRecord[];
+  onSend: (prompt: string, sourceTabIds?: string[]) => void;
   onAbort: () => void;
   onQuickCompare: () => void;
   onQuickWorktree: () => void;
@@ -35,6 +36,8 @@ interface TeamDrawerProps {
 
 export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
   const [draft, setDraft] = useState("");
+  const [sources, setSources] = useState<string[]>(props.activeTab ? [props.activeTab.id] : []);
+  const selectedSources = props.sourceTabs.filter(tab => sources.includes(tab.id));
   const [openReceipts, setOpenReceipts] = useState<Record<string, boolean>>({});
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -46,7 +49,7 @@ export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
     const text = draft.trim();
     if (!text || props.loading) return;
     setDraft("");
-    props.onSend(text);
+    props.onSend(text, selectedSources.map(tab => tab.id));
   };
 
   const modelBadge = props.settings.model
@@ -122,7 +125,7 @@ export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
           <button
             type="button"
             className="pill"
-            onClick={() => props.onSend("Summarise the current page with key takeaways and caveats.")}
+            onClick={() => props.onSend("Summarise the selected pages with key takeaways and caveats.", selectedSources.map(tab => tab.id))}
             disabled={props.loading}
           >
             Summarize
@@ -198,7 +201,7 @@ export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
                     type="button"
                     className="btn-ghost"
                     style={{ justifyContent: "flex-start", textAlign: "left" }}
-                    onClick={() => props.onSend(qp)}
+                    onClick={() => props.onSend(qp, selectedSources.map(tab => tab.id))}
                   >
                     {qp}
                   </button>
@@ -269,6 +272,7 @@ export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
                       }}
                     >
                       Engine: {msg.receipt.provider} ({msg.receipt.model}) · Mode: {msg.receipt.mode} · WebMCP tools: {msg.receipt.webMcpToolsFound}
+                      <div>Sources: {msg.receipt.sourceTitles?.join(', ') || 'None'}</div>
                     </div>
                   )}
                 </div>
@@ -297,6 +301,9 @@ export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
       </div>
 
       <div className="drawer-composer">
+        <details><summary>Sources ({selectedSources.length}) · {props.settings.provider}</summary>
+          {props.sourceTabs.map(tab => <label key={tab.id} style={{display:'block'}}><input type="checkbox" checked={sources.includes(tab.id)} onChange={e => setSources(e.target.checked ? [...sources, tab.id] : sources.filter(id => id !== tab.id))} /> {tab.title}</label>)}
+        </details>
         <div className="composer-box">
           <textarea
             className="composer-input"

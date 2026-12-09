@@ -77,12 +77,12 @@ LOGO_3D_CSS = """
     }
     .lum-splash-stage:active { cursor: grabbing; }
     .lum-splash-halo {
-      position: absolute; inset: 10%; border-radius: 50%; pointer-events: none;
-      background: radial-gradient(circle, oklch(0.79 0.12 84 / 0.24) 0%, oklch(0.75 0.11 84 / 0.07) 48%, transparent 72%);
+      position: absolute; inset: 10%; border-radius: 28%; pointer-events: none;
+      background: radial-gradient(circle, oklch(0.75 0.15 162 / 0.24) 0%, oklch(0.65 0.12 162 / 0.08) 48%, transparent 72%);
       filter: blur(18px); animation: lumHaloBreath 4.2s ease-in-out infinite;
     }
     .lum-logo-canvas {
-      position: relative; z-index: 2; width: 100%; height: 100%; display: block; border-radius: 50%;
+      position: relative; z-index: 2; width: 100%; height: 100%; display: block; border-radius: 22px;
     }
     .lum-splash-meta {
       width: min(440px, 90vw); display: flex; flex-direction: column; align-items: center; gap: 11px;
@@ -133,16 +133,16 @@ LOGO_3D_CSS = """
     .hero-brand-wrap { display: flex; align-items: center; gap: 16px; min-width: 0; }
     .hero-brand-copy { min-width: 0; overflow-wrap: anywhere; }
     .hero-logo-3d {
-      position: relative; width: 72px; height: 72px; flex-shrink: 0; border-radius: 50%;
-      background: radial-gradient(circle, oklch(0.2 0.04 84 / 0.45), #06070a 74%);
-      border: 1px solid oklch(0.82 0.09 84 / 0.35);
-      box-shadow: 0 8px 24px oklch(0 0 0 / 0.38), inset 0 1px 0 oklch(0.9 0.08 86 / 0.25);
+      position: relative; width: 72px; height: 72px; flex-shrink: 0; border-radius: 20px;
+      background: radial-gradient(circle, oklch(0.22 0.05 162 / 0.45), #06070a 74%);
+      border: 1px solid oklch(0.75 0.14 162 / 0.35);
+      box-shadow: 0 8px 24px oklch(0 0 0 / 0.38), inset 0 1px 0 oklch(0.92 0.06 162 / 0.25);
       cursor: grab; touch-action: none; overflow: hidden;
       transition: border-color 160ms ease, box-shadow 160ms ease;
     }
     .hero-logo-3d:hover {
-      border-color: oklch(0.86 0.11 86 / 0.72);
-      box-shadow: 0 10px 28px oklch(0.78 0.11 84 / 0.24), inset 0 1px 0 oklch(0.92 0.09 86 / 0.35);
+      border-color: oklch(0.8 0.15 162 / 0.72);
+      box-shadow: 0 10px 28px oklch(0.72 0.14 162 / 0.24), inset 0 1px 0 oklch(0.92 0.08 162 / 0.35);
     }
     .hero-logo-3d:active { cursor: grabbing; }
     @keyframes lumStageEnter {
@@ -241,6 +241,10 @@ def build_logo_3d_js() -> str:
       try {{
         const id = g.getImageData(0, 0, c.width, c.height);
         const d = id.data;
+        if (d[3] < 200) {{
+          _logoImageCache.keyedCanvas = img;
+          return img;
+        }}
         for (let i = 0; i < d.length; i += 4) {{
           const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
           const t = Math.max(0, Math.min(1, (lum - 18) / 38));
@@ -327,7 +331,8 @@ def build_logo_3d_js() -> str:
             '',
             'float sampleH(vec2 uv) {{',
             '  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 0.0;',
-            '  return luma(texture2D(u_tex, uv).rgb);',
+            '  vec4 tx = texture2D(u_tex, uv);',
+            '  return tx.a * (0.38 + 0.62 * luma(tx.rgb));',
             '}}',
             '',
             'void main() {{',
@@ -355,6 +360,7 @@ def build_logo_3d_js() -> str:
             '  float hitDepth = 0.0;',
             '  vec3 hitTex = vec3(0.0);',
             '  float hitLum = 0.0;',
+            '  float hitAlpha = 0.0;',
             '  if (tFar > tNear) {{',
             '    const int STEPS = 20;',
             '    for (int i = 0; i < STEPS; i++) {{',
@@ -363,17 +369,15 @@ def build_logo_3d_js() -> str:
             '      vec3 hp = lro + lrd * t;',
             '      vec2 uv = vec2(hp.x, -hp.y) / 1.82 + 0.5;',
             '      if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) continue;',
-            '      vec3 c = texture2D(u_tex, uv).rgb;',
-            '      float lum = luma(c);',
-            '      float bevelMask = (i == 0) ? smoothstep(0.085, 0.24, lum) : smoothstep(0.11, 0.28, lum);',
-            '      if (bevelMask > 0.35) {{',
-            '        hit = true; hitUv = uv; hitDepth = f; hitTex = c; hitLum = lum;',
+            '      vec4 tx = texture2D(u_tex, uv);',
+            '      if (tx.a > 0.35) {{',
+            '        hit = true; hitUv = uv; hitDepth = f; hitTex = tx.rgb; hitLum = luma(tx.rgb); hitAlpha = tx.a;',
             '        break;',
             '      }}',
             '    }}',
             '  }}',
             '',
-            '  // Subtle orbiting 3D gold dust motes in background (premultiplied output)',
+            '  // Subtle orbiting 3D emerald dust motes in background (premultiplied output)',
             '  vec3 bgGlow = vec3(0.0);',
             '  float bgAlpha = 0.0;',
             '  for (int k = 0; k < 10; k++) {{',
@@ -383,7 +387,7 @@ def build_logo_3d_js() -> str:
             '    vec2 mp = vec2(cos(ang), sin(ang) * 0.85) * rad + u_cursor * 0.04;',
             '    float d = length(p - mp);',
             '    float spark = exp(-d * d * 2400.0) * (0.45 + 0.55 * sin(u_time * 2.4 + fk * 2.1));',
-            '    bgGlow += vec3(1.0, 0.84, 0.46) * spark * 0.72;',
+            '    bgGlow += vec3(0.24, 0.82, 0.64) * spark * 0.72;',
             '    bgAlpha += spark * 0.62;',
             '  }}',
             '',
@@ -395,7 +399,7 @@ def build_logo_3d_js() -> str:
             '      vec2 pUv = vec2(pp.x, -pp.y) / 1.82 + 0.5;',
             '      float pd = length(pUv - u_pulseOrigin);',
             '      float ring = exp(-pow((pd - pr) * 22.0, 2.0)) * (1.0 - smoothstep(0.0, 1.35, u_pulse));',
-            '      bgGlow += vec3(1.0, 0.86, 0.48) * ring * 0.58;',
+            '      bgGlow += vec3(0.32, 0.92, 0.72) * ring * 0.58;',
             '      bgAlpha += ring * 0.48;',
             '    }}',
             '    float aBg = clamp(bgAlpha, 0.0, 1.0);',
@@ -423,35 +427,34 @@ def build_logo_3d_js() -> str:
             '  float rim = pow(1.0 - max(dot(N, V), 0.0), 2.6);',
             '  float diff2 = max(dot(N, L2), 0.0);',
             '',
-            '  // Metallic 24k champagne gold base + extruded wall depth shading',
-            '  vec3 goldBase = mix(hitTex * vec3(1.08, 1.01, 0.88), vec3(0.95, 0.79, 0.42), 0.16);',
-            '  float wallShade = hitDepth > 0.02 ? mix(0.68, 0.34, hitDepth) : 1.0;',
-            '  vec3 col = goldBase * (0.44 + 0.72 * diff1 + 0.22 * broad) * wallShade;',
-            '  col += vec3(1.0, 0.93, 0.70) * spec1 * (hitDepth > 0.02 ? 0.42 : 0.95);',
-            '  col += vec3(0.42, 0.88, 0.76) * (rim * 0.22 + diff2 * 0.11);',
+            '  // Atelier Obsidian & Emerald optical PBR shading + extruded wall depth',
+            '  float wallShade = hitDepth > 0.02 ? mix(0.55, 0.28, hitDepth) : 1.0;',
+            '  vec3 col = hitTex * (0.72 + 0.58 * diff1 + 0.18 * broad) * wallShade;',
+            '  col += vec3(0.96, 0.98, 0.96) * spec1 * (hitDepth > 0.02 ? 0.32 : 0.72);',
+            '  col += vec3(0.24, 0.82, 0.64) * (rim * 0.28 + diff2 * 0.12);',
             '',
-            '  // Animated liquid-gold specular sheen sweep',
+            '  // Animated emerald specular sheen sweep',
             '  float sweepCycle = mod(u_time * 0.26, 1.65);',
             '  float sweepPos = sweepCycle * 2.1 - 0.8;',
             '  float sweepCoord = hitUv.x * 0.82 + hitUv.y * 0.58;',
-            '  float sheen = exp(-pow((sweepCoord - sweepPos) * 11.0, 2.0)) * smoothstep(0.18, 0.75, hitLum);',
-            '  col += vec3(1.0, 0.95, 0.78) * sheen * 0.52;',
+            '  float sheen = exp(-pow((sweepCoord - sweepPos) * 11.0, 2.0)) * smoothstep(0.15, 0.72, hitLum);',
+            '  col += vec3(0.84, 0.98, 0.92) * sheen * 0.45;',
             '',
-            '  // Interactive Eye pupil catchlight tracking cursor',
-            '  vec2 eyeCenter = vec2(0.50, 0.528) + vec2(u_cursor.x * 0.016, -u_cursor.y * 0.012);',
+            '  // Interactive spark catchlight tracking cursor',
+            '  vec2 eyeCenter = vec2(0.64, 0.36) + vec2(u_cursor.x * 0.016, -u_cursor.y * 0.012);',
             '  float eyeDist = length(hitUv - eyeCenter);',
-            '  float eyeGlow = exp(-eyeDist * eyeDist * 2600.0) * (0.55 + 0.45 * sin(u_time * 2.6));',
-            '  col += vec3(1.0, 0.94, 0.74) * eyeGlow * 0.55;',
+            '  float eyeGlow = exp(-eyeDist * eyeDist * 2400.0) * (0.55 + 0.45 * sin(u_time * 2.6));',
+            '  col += vec3(0.52, 0.95, 0.82) * eyeGlow * 0.48;',
             '',
             '  // Interactive click shockwave energy pulse',
             '  if (u_pulse < 1.35) {{',
             '    float pr = u_pulse * 0.88;',
             '    float pd = length(hitUv - u_pulseOrigin);',
             '    float wave = exp(-pow((pd - pr) * 20.0, 2.0)) * (1.0 - smoothstep(0.0, 1.35, u_pulse));',
-            '    col += vec3(1.0, 0.91, 0.62) * wave * 0.95;',
+            '    col += vec3(0.32, 0.92, 0.72) * wave * 0.95;',
             '  }}',
             '',
-            '  float alpha = clamp(smoothstep(0.075, 0.22, hitLum), 0.0, 1.0);',
+            '  float alpha = clamp(smoothstep(0.18, 0.55, hitAlpha), 0.0, 1.0);',
             '  vec3 premul = col * alpha + bgGlow * (1.0 - alpha) * 0.45;',
             '  gl_FragColor = vec4(premul, max(alpha, clamp(bgAlpha * 0.5, 0.0, 1.0)));',
             '}}'

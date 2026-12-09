@@ -250,6 +250,7 @@ export class BotBrain {
     const receipt: WorkReceipt = {
       durationMs: Math.max(1, Date.now() - started),
       tabsRead: params.snapshots.length,
+      sourceTitles: params.snapshots.map(s => s.title || s.domain),
       provider: usedProvider,
       model: usedModel,
       trackersBlocked: params.totalTrackersBlocked,

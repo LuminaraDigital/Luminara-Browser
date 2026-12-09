@@ -60,6 +60,7 @@ export interface BotProfile {
 }
 
 export interface WorkReceipt {
+  sourceTitles?: string[];
   durationMs: number;
   tabsRead: number;
   provider: string;
@@ -163,6 +164,10 @@ export interface MemoryEntry {
 }
 
 export interface SettingsPublic {
+  rememberPages: boolean;
+  memoriesLocked: boolean;
+  drawerOpen: boolean;
+  railCollapsed: boolean;
   theme: ThemeMode;
   searchEngine: SearchEngine;
   provider: LlmProvider;
@@ -178,6 +183,10 @@ export interface SettingsPublic {
 }
 
 export interface SettingsUpdate {
+  rememberPages?: boolean;
+  clearMemories?: boolean;
+  drawerOpen?: boolean;
+  railCollapsed?: boolean;
   theme?: ThemeMode;
   searchEngine?: SearchEngine;
   provider?: LlmProvider;
@@ -240,6 +249,7 @@ export interface ShellSnapshot {
 }
 
 export interface ChatRequest {
+  sourceTabIds?: string[];
   requestId: string;
   botId: string;
   spaceId: string;

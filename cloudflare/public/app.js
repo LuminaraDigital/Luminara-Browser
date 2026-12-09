@@ -65,7 +65,7 @@
       });
   }
 
-  // Interactive 3D Volumetric Metallic Gold Luminara Digital Emblem
+  // Interactive 3D Volumetric Obsidian & Emerald Luminara Browser Emblem
   const canvas = document.getElementById('portalLogoCanvas');
   if (!canvas) return;
   const reduced = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -73,7 +73,7 @@
     rotX: -0.22, rotY: 0.34, velX: 0, velY: 0, targetX: 0, targetY: 0,
     lightX: 0.25, lightY: 0.35, targetLightX: 0.25, targetLightY: 0.35,
     cursorX: 0, cursorY: 0, dragging: false, lastPx: 0, lastPy: 0, downX: 0, downY: 0,
-    pulse: 0.05, pulseX: 0.5, pulseY: 0.53, glOk: false, rafId: 0, startMs: performance.now(),
+    pulse: 0.05, pulseX: 0.5, pulseY: 0.5, glOk: false, rafId: 0, startMs: performance.now(),
   };
   let gl = null, prog = null, tex = null, locs = {}, ctx2d = null, loadedImg = null, keyedImg = null;
 
@@ -88,6 +88,10 @@
     try {
       const id = g.getImageData(0, 0, c.width, c.height);
       const d = id.data;
+      if (d[3] < 200) {
+        keyedImg = img;
+        return img;
+      }
       for (let i = 0; i < d.length; i += 4) {
         const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
         const t = Math.max(0, Math.min(1, (lum - 18) / 38));
@@ -115,7 +119,7 @@
         'mat3 rx(float a){float c=cos(a),s=sin(a);return mat3(1.,0.,0.,0.,c,-s,0.,s,c);}',
         'mat3 ry(float a){float c=cos(a),s=sin(a);return mat3(c,0.,s,0.,1.,0.,-s,0.,c);}',
         'float lm(vec3 c){return dot(c,vec3(.299,.587,.114));}',
-        'float sh(vec2 u){return (u.x<0.||u.x>1.||u.y<0.||u.y>1.)?0.:lm(texture2D(u_tex,u).rgb);}',
+        'float sh(vec2 u){if(u.x<0.||u.x>1.||u.y<0.||u.y>1.)return 0.;vec4 tx=texture2D(u_tex,u);return tx.a*(.38+.62*lm(tx.rgb));}',
         'void main(){',
         '  vec2 p=v_ndc; mat3 invR=rx(-u_rot.x)*ry(-u_rot.y);',
         '  vec3 lro=invR*vec3(0.,0.,2.38), lrd=normalize(invR*normalize(vec3(p,-1.78)));',
@@ -124,32 +128,30 @@
         '  vec3 t0=(bMin-lro)*invD, t1=(bMax-lro)*invD;',
         '  float tN=max(max(min(t0,t1).x,min(t0,t1).y),max(min(t0,t1).z,0.));',
         '  float tF=min(min(max(t0,t1).x,max(t0,t1).y),max(t0,t1).z);',
-        '  float ds=lrd.z<0.?1.:-1.; bool hit=false; vec2 hUv=vec2(0.); float hD=0.,hL=0.; vec3 hT=vec3(0.);',
+        '  float ds=lrd.z<0.?1.:-1.; bool hit=false; vec2 hUv=vec2(0.); float hD=0.,hL=0.,hA=0.; vec3 hT=vec3(0.);',
         '  if(tF>tN){ for(int i=0;i<20;i++){ float f=float(i)/19.; vec3 hp=lro+lrd*mix(tN,tF,f);',
         '    vec2 uv=vec2(hp.x,-hp.y)/1.82+.5; if(uv.x<0.||uv.x>1.||uv.y<0.||uv.y>1.) continue;',
-        '    vec3 c=texture2D(u_tex,uv).rgb; float lum=lm(c);',
-        '    if(((i==0)?smoothstep(.085,.24,lum):smoothstep(.11,.28,lum))>.35){hit=true;hUv=uv;hD=f;hT=c;hL=lum;break;}',
+        '    vec4 tx=texture2D(u_tex,uv); if(tx.a>.35){hit=true;hUv=uv;hD=f;hT=tx.rgb;hL=lm(tx.rgb);hA=tx.a;break;}',
         '  }}',
         '  vec3 bg=vec3(0.); float ba=0.;',
         '  for(int k=0;k<8;k++){ float fk=float(k), ang=u_time*(.28+.05*mod(fk,3.))+fk*.7854;',
         '    vec2 mp=vec2(cos(ang),sin(ang)*.85)*(.68+.22*sin(fk*1.9+u_time*.4))+u_cursor*.04;',
         '    float sp=exp(-dot(p-mp,p-mp)*2400.)*(.45+.55*sin(u_time*2.4+fk*2.1));',
-        '    bg+=vec3(1.,.84,.46)*sp*.72; ba+=sp*.62; }',
+        '    bg+=vec3(.24,.82,.64)*sp*.72; ba+=sp*.62; }',
         '  if(!hit){ float aB=clamp(ba,0.,1.); gl_FragColor=vec4(bg*aB,aB); return; }',
         '  float e=1./340.; float gX=(sh(hUv-vec2(e,0.))-sh(hUv+vec2(e,0.)))*ds, gY=(sh(hUv+vec2(0.,e))-sh(hUv-vec2(0.,e)))*ds;',
         '  vec3 N=normalize(hD>.02?vec3(gX*4.5,gY*4.5,ds*.25):vec3(gX*2.8,gY*2.8,ds*.92));',
         '  vec3 V=normalize(-lrd), L1=normalize(invR*normalize(vec3(u_light*1.45,1.35))), H1=normalize(L1+V);',
-        '  vec3 gold=mix(hT*vec3(1.08,1.01,.88),vec3(.95,.79,.42),.16);',
-        '  vec3 col=gold*(.44+.72*max(dot(N,L1),0.)+.22*pow(max(dot(N,H1),0.),8.))*(hD>.02?mix(.68,.34,hD):1.);',
-        '  col+=vec3(1.,.93,.70)*pow(max(dot(N,H1),0.),38.)*(hD>.02?.42:.95);',
-        '  col+=vec3(.42,.88,.76)*pow(1.-max(dot(N,V),0.),2.6)*.22;',
+        '  vec3 col=hT*(.72+.58*max(dot(N,L1),0.)+.18*pow(max(dot(N,H1),0.),8.))*(hD>.02?mix(.55,.28,hD):1.);',
+        '  col+=vec3(.96,.98,.96)*pow(max(dot(N,H1),0.),36.)*(hD>.02?.32:.72);',
+        '  col+=vec3(.24,.82,.64)*pow(1.-max(dot(N,V),0.),2.6)*.28;',
         '  float sw=mod(u_time*.26,1.65)*2.1-.8;',
-        '  col+=vec3(1.,.95,.78)*exp(-pow((hUv.x*.82+hUv.y*.58-sw)*11.,2.))*smoothstep(.18,.75,hL)*.52;',
-        '  vec2 ec=vec2(.5,.528)+vec2(u_cursor.x*.016,-u_cursor.y*.012);',
-        '  col+=vec3(1.,.94,.74)*exp(-dot(hUv-ec,hUv-ec)*2600.)*(.55+.45*sin(u_time*2.6))*.55;',
+        '  col+=vec3(.84,.98,.92)*exp(-pow((hUv.x*.82+hUv.y*.58-sw)*11.,2.))*smoothstep(.15,.72,hL)*.45;',
+        '  vec2 ec=vec2(.64,.36)+vec2(u_cursor.x*.016,-u_cursor.y*.012);',
+        '  col+=vec3(.52,.95,.82)*exp(-dot(hUv-ec,hUv-ec)*2400.)*(.55+.45*sin(u_time*2.6))*.48;',
         '  if(u_pulse<1.35){ float w=exp(-pow((length(hUv-u_pulseOrigin)-u_pulse*.88)*20.,2.))*(1.-smoothstep(0.,1.35,u_pulse));',
-        '    col+=vec3(1.,.91,.62)*w*.95; }',
-        '  float a=clamp(smoothstep(.075,.22,hL),0.,1.);',
+        '    col+=vec3(.32,.92,.72)*w*.95; }',
+        '  float a=clamp(smoothstep(.18,.55,hA),0.,1.);',
         '  gl_FragColor=vec4(col*a+bg*(1.-a)*.45,max(a,clamp(ba*.5,0.,1.)));',
         '}',
       ].join('\n');
@@ -249,10 +251,61 @@
 
   const btnP = document.getElementById('btnPortalPulse');
   const btnS = document.getElementById('btnPortalSpin');
+  const btnReplay = document.getElementById('btnPortalReplaySplash');
   const stage = document.getElementById('portalLogoStage');
   if (btnP) btnP.addEventListener('click', () => pulse());
   if (btnS) btnS.addEventListener('click', spin360);
   if (stage) stage.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); pulse(); } });
+
+  const splashEl = document.getElementById('portalSplash');
+  const splashLogoBtn = document.getElementById('portalSplashLogo');
+  const splashEnterBtn = document.getElementById('btnPortalSplashEnter');
+  let splashHideTimer = 0;
+
+  function dismissPortalSplash() {
+    if (!splashEl) return;
+    if (splashHideTimer) { clearTimeout(splashHideTimer); splashHideTimer = 0; }
+    splashEl.classList.add('hidden');
+    try { sessionStorage.setItem('luminara_portal_splash_seen', '1'); } catch (_e) {}
+  }
+
+  function showPortalSplash() {
+    if (!splashEl) return;
+    splashEl.classList.remove('hidden');
+    if (splashHideTimer) clearTimeout(splashHideTimer);
+    splashHideTimer = window.setTimeout(dismissPortalSplash, reduced ? 180 : 1050);
+  }
+
+  if (splashLogoBtn) {
+    splashLogoBtn.addEventListener('pointermove', (e) => {
+      const r = splashLogoBtn.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const nx = ((e.clientX - r.left) / r.width) * 2 - 1;
+      const ny = ((e.clientY - r.top) / r.height) * 2 - 1;
+      splashLogoBtn.style.setProperty('--tx', `${(-ny * 14).toFixed(2)}deg`);
+      splashLogoBtn.style.setProperty('--ty', `${(nx * 14).toFixed(2)}deg`);
+    });
+    splashLogoBtn.addEventListener('pointerleave', () => {
+      splashLogoBtn.style.setProperty('--tx', '0deg');
+      splashLogoBtn.style.setProperty('--ty', '0deg');
+    });
+    splashLogoBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      splashLogoBtn.classList.remove('is-pulsing');
+      requestAnimationFrame(() => splashLogoBtn.classList.add('is-pulsing'));
+      setTimeout(() => splashLogoBtn.classList.remove('is-pulsing'), 620);
+    });
+  }
+  if (splashEnterBtn) splashEnterBtn.addEventListener('click', dismissPortalSplash);
+  if (splashEl) splashEl.addEventListener('click', dismissPortalSplash);
+  if (btnReplay) btnReplay.addEventListener('click', showPortalSplash);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && splashEl && !splashEl.classList.contains('hidden')) dismissPortalSplash();
+  });
+  let seenSplash = false;
+  try { seenSplash = sessionStorage.getItem('luminara_portal_splash_seen') === '1'; } catch (_e) {}
+  if (!seenSplash) showPortalSplash();
+
   document.addEventListener('visibilitychange', () => { if (!document.hidden) schedule(); else if (st.rafId) { cancelAnimationFrame(st.rafId); st.rafId = 0; } });
 
   function frame(nowMs) {

@@ -9,7 +9,7 @@ function makeId(prefix: string): string {
   return `${prefix}_${Date.now()}_${rand}`;
 }
 
-export function useTeamChat() {
+export function useTeamChat(spaceId: string) {
   const [chatByBot, setChatByBot] = useState<Record<string, ChatMessage[]>>({});
   const [loadingByBot, setLoadingByBot] = useState<Record<string, boolean>>({});
   const [errorByBot, setErrorByBot] = useState<Record<string, string>>({});
@@ -21,10 +21,11 @@ export function useTeamChat() {
     botId: string;
     spaceId: string;
     activeTabId: string | null;
+    sourceTabIds?: string[];
     mode: BotMode;
     prompt: string;
   }) => {
-    const botId = opts.botId;
+    const botId = `${opts.spaceId}/${opts.botId}`;
     if (loadingByBot[botId]) return;
 
     const reqId = makeId("req");
@@ -39,7 +40,7 @@ export function useTeamChat() {
 
     const userMsg: ChatMessage = {
       id: makeId("usr"),
-      botId,
+      botId: opts.botId,
       role: "user",
       authorName: "You",
       content: opts.prompt,
@@ -50,9 +51,10 @@ export function useTeamChat() {
     try {
       const reply = await window.luminaraShell.sendBotMessage({
         requestId: reqId,
-        botId,
+        botId: opts.botId,
         spaceId: opts.spaceId,
         activeTabId: opts.activeTabId,
+        sourceTabIds: opts.sourceTabIds,
         mode: opts.mode,
         prompt: opts.prompt,
         history: historySnapshot
@@ -72,14 +74,14 @@ export function useTeamChat() {
   };
 
   const abort = (botId: string) => {
-    const reqId = activeReqByBot.current[botId];
+    const reqId = activeReqByBot.current[`${spaceId}/${botId}`];
     if (reqId) {
       void window.luminaraShell.abortBotMessage(reqId);
     }
   };
 
-  const isBotLoading = (botId: string): boolean => Boolean(loadingByBot[botId]);
-  const getBotError = (botId: string): string => errorByBot[botId] ?? "";
+  const isBotLoading = (botId: string): boolean => Boolean(loadingByBot[`${spaceId}/${botId}`]);
+  const getBotError = (botId: string): string => errorByBot[`${spaceId}/${botId}`] ?? "";
 
   return { chatByBot, isBotLoading, getBotError, sendMessage, abort };
 }

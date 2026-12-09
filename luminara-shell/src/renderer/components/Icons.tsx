@@ -1,4 +1,5 @@
 import React from "react";
+import { LuminaraLogo } from "./LuminaraLogo";
 
 interface IconProps {
   size?: number;
@@ -6,19 +7,7 @@ interface IconProps {
 }
 
 export function LuminaraMark({ size = 22 }: IconProps): React.JSX.Element {
-  return (
-    <svg width={size} height={size} viewBox="0 0 28 28" fill="none" aria-hidden="true">
-      <rect x="2" y="2" width="24" height="24" rx="8" fill="var(--accent-brand)" />
-      <path
-        d="M9.5 8.5V18.5H18.5"
-        stroke="var(--accent-brand-ink)"
-        strokeWidth="2.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <circle cx="18.2" cy="9.8" r="2.1" fill="var(--accent-brand-ink)" />
-    </svg>
-  );
+  return <LuminaraLogo size={size} variant="mark" interactive />;
 }
 
 function Svg({
