@@ -46,7 +46,7 @@ def read_batch_source(url, *, origin, throttle, cancel_event, authorize):
                      headers={"Accept": "text/html,application/xhtml+xml", "Accept-Encoding": "identity"})
         response = conn.getresponse()
         delay = .1
-        if response.status == 429:
+        if response.status in {429, 503}:
             delay = throttle.on_rate_limit(url, retry_after=response.headers.get("Retry-After"))
         if response.status != 200:
             return {"url": url, "status": "FAILED", "http_status": response.status,

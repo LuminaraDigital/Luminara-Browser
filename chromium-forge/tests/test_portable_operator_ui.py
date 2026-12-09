@@ -151,6 +151,52 @@ def share_fixture(host, url, *, site_batch):
 
 @unittest.skipUnless(os.name == "nt", "Win32 supervisor")
 class PortableOperatorUITests(unittest.TestCase):
+    def test_keyboard_share_retains_focus_after_refresh_in_narrow_window(self):
+        fixture = CatalogServer(("127.0.0.1", 0), CatalogHandler)
+        fixture.reset({"/keys": b"<title>Keyboard fixture</title>"})
+        with serving(fixture) as origin, operator_host() as (cdp, operator, _):
+            target = cdp.open_tab(origin + "/keys", background=True)["target_id"]
+            trigger = json.dumps("share-" + target)
+
+            def press(name, key_code):
+                cdp.run_session(operator, [
+                    ("Input.dispatchKeyEvent", {"type": event, "key": name, "code": name,
+                                                "windowsVirtualKeyCode": key_code})
+                    for event in ("keyDown", "keyUp")
+                ])
+
+            try:
+                cdp.run_session(operator, [("Emulation.setDeviceMetricsOverride",
+                                            {"width": 360, "height": 740, "deviceScaleFactor": 1, "mobile": False})])
+                def focus_row():
+                    return cdp.evaluate_js(operator, "(async () => {await syncDaemon(); const b=document.getElementById(" +
+                                           json.dumps("focus-" + target) + "); if(b) b.focus(); return !!b;})()")
+
+                eventually(focus_row, "Live tab did not appear")
+                press("Tab", 9)
+                self.assertEqual(cdp.evaluate_js(operator, "document.activeElement.id"), "share-" + target)
+                cdp.evaluate_js(operator, "syncDaemon()")
+                self.assertTrue(cdp.evaluate_js(operator, "document.activeElement.id === " + trigger))
+                press("Enter", 13)
+                self.assertTrue(cdp.evaluate_js(operator, "document.querySelector('#shareDialog').open"))
+                self.assertTrue(cdp.evaluate_js(operator, """[...document.querySelectorAll('#shareDialog, #shareDialog button:not([hidden]), #shareBatch')].every(el => {
+                  const r=el.getBoundingClientRect(); return r.width>0 && r.left>=0 && r.right<=innerWidth;
+                })"""))
+                cdp.evaluate_js(operator, "syncDaemon()")
+                press("Escape", 27)
+                eventually(lambda: cdp.evaluate_js(operator, "document.activeElement.id === " + trigger),
+                           "Closing the refreshed dialog lost keyboard focus")
+                press("Enter", 13)
+                cdp.close_tab(target)
+                target = None
+                cdp.evaluate_js(operator, "syncDaemon()")
+                press("Escape", 27)
+                eventually(lambda: cdp.evaluate_js(operator, "document.activeElement.id === 'liveTabsList'"),
+                           "Closing the dialog after its tab disappeared lost keyboard focus")
+            finally:
+                if target:
+                    cdp.close_tab(target)
+
     def test_operator_window_grants_and_revokes_one_catalog(self):
         fixture = CatalogServer(("127.0.0.1", 0), CatalogHandler)
         fixture.reset({"/share": b"<title>Share fixture</title><table><tr><th>SKU</th><th>Price</th></tr>"

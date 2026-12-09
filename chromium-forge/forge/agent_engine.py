@@ -86,7 +86,7 @@ class PerDomainThrottle:
                     return now - started
                 cooldown = bucket.cooldown_until - now
                 if cooldown > self.max_delay:
-                    raise CDPError("Source is cooling down after an HTTP 429")
+                    raise CDPError("Source is cooling down after an HTTP retry response")
                 delay = max(bucket.last_request_at + bucket.delay_sec - now, cooldown)
                 if delay <= 0:
                     bucket.last_request_at = now
@@ -202,7 +202,7 @@ class BulkEngine:
             if fast:
                 if self._passive_response(tid, received, nav):
                     diagnostics["read_path"] = "static_table"
-                elif received.get("response", {}).get("status") != 429 and settle_sec > 0 and cancel_ev.wait(settle_sec):
+                elif received.get("response", {}).get("status") not in {429, 503} and settle_sec > 0 and cancel_ev.wait(settle_sec):
                     return {"url": url, "status": "CANCELLED", "rows": [], **diagnostics}
             timings["navigation_ms"] = round((time.perf_counter() - started) * 1000, 2)
             started = time.perf_counter()
@@ -226,13 +226,13 @@ class BulkEngine:
                 status = 0
             status = status or snap.get("response_status", 0)
             timings["read_ms"] = round((time.perf_counter() - started) * 1000, 2)
-            if status == 429:
+            if status in {429, 503}:
                 retry = next((v for k, v in response.get("headers", {}).items() if k.lower() == "retry-after"), "")
                 delay = self.throttle.on_rate_limit(url, retry)
                 final_url = response.get("url")
                 if final_url and urllib.parse.urlsplit(final_url).hostname != urllib.parse.urlsplit(url).hostname:
                     self.throttle.on_rate_limit(final_url, retry)
-                return {"url": url, "status": "FAILED", "http_status": 429, "error": "HTTP 429",
+                return {"url": url, "status": "FAILED", "http_status": status, "error": f"HTTP {status}",
                         "retry_after": delay, "retryable": bool(response) and delay <= self.throttle.max_delay,
                         "rows": [], **diagnostics, "read_path": "rate_limited"}
             gate = snap.get("gate_detected")
@@ -263,7 +263,7 @@ class BulkEngine:
                 **diagnostics,
             }
         except Exception as exc:  # noqa: BLE001
-            if "429" in str(exc) or "rate" in str(exc).lower():
+            if "429" in str(exc) or "503" in str(exc) or "rate" in str(exc).lower():
                 self.throttle.on_rate_limit(url)
             return {"url": url, "status": "FAILED", "error": str(exc), "rows": [], **diagnostics}
         finally:

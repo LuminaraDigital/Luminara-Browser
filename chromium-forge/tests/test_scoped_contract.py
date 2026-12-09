@@ -9,9 +9,55 @@ from forge.agent_native import _envelope
 from forge.benchmark_catalog import serving
 from forge.cdp_client import CDPError, PersonControlError
 from forge.scoped_tab_http import create_scoped_server
+from forge.agent_native import build_agent_native_openapi
+from forge.agent_native_contract import REQUESTS, validate_request
+from urllib.error import HTTPError
 
 
 class ScopedContractTests(unittest.TestCase):
+    def test_bearer_openapi_and_mcp_disclose_only_the_authorized_batch_schema(self):
+        resolve = lambda token: {"operations": ["scrape"]} if token == "batch" else None
+        base = self.enterContext(serving(create_scoped_server(resolve, lambda *args: None,
+                                                               operations=("connect", "scrape", "act"))))
+        url = base + "/api/agent/openapi.json"
+        with self.assertRaises(HTTPError) as denied:
+            urlopen(url, timeout=3)
+        self.assertIn(denied.exception.code, (401, 403))
+        denied.exception.close()
+        headers = {"Authorization": "Bearer batch", "Content-Type": "application/json"}
+        with urlopen(Request(url, headers=headers), timeout=3) as response:
+            spec = json.load(response)
+        self.assertEqual(set(spec["paths"]), {"/api/agent/v1/scrape"})
+        self.assertEqual(spec["security"], [{"bearerAuth": []}])
+        self.assertEqual(spec["components"]["securitySchemes"]["bearerAuth"]["scheme"], "bearer")
+        payload = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode()
+        with urlopen(Request(base + "/api/agent/mcp", data=payload, headers=headers), timeout=3) as response:
+            tools = json.load(response)["result"]["tools"]
+        self.assertEqual([tool["name"] for tool in tools], ["browser_batch"])
+        schema = spec["paths"]["/api/agent/v1/scrape"]["post"]["requestBody"]["content"]["application/json"]["schema"]
+        self.assertEqual(tools[0]["inputSchema"], schema)
+        start, manage = schema["oneOf"]
+        self.assertEqual(set(start["required"]), {"mode", "urls"})
+        self.assertFalse(start["additionalProperties"])
+        self.assertEqual(start["properties"]["urls"]["maxItems"], 1000)
+        self.assertEqual(start["properties"]["concurrency"]["maximum"], 8)
+        self.assertNotIn("job_token", start["properties"])
+        self.assertEqual(set(manage["required"]), {"mode", "job_id", "job_token"})
+        self.assertNotIn("urls", manage["properties"])
+        self.assertNotIn("concurrency", manage["properties"])
+        for body in [{"mode":"start","urls":["https://example.test"] * 1001},
+                     {"mode":"start","urls":["https://example.test"],"concurrency":9},
+                     {"mode":"start","urls":["https://example.test"],"limit":2},
+                     {"mode":"cancel","job_id":"i","job_token":"t","urls":["https://example.test"]},
+                     {"mode":"progress","job_id":"i"}, {"url":"https://example.test"}]:
+            with self.assertRaises(ValueError):
+                validate_request("scrape", body, schema)
+        operator = build_agent_native_openapi("127.0.0.1", 8796)
+        self.assertEqual(operator["security"], spec["security"])
+        validate_request("scrape", {"urls":["https://example.test"], "concurrency":10})
+        validate_request("scrape", {"url":"https://example.test", "format":"json"})
+        self.assertEqual(REQUESTS["scrape"]["oneOf"][1:], schema["oneOf"])
+
     def setUp(self):
         self.error = None
         def dispatch(token, op, args):

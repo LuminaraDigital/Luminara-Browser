@@ -35,9 +35,11 @@ class Pages(BaseHTTPRequestHandler):
                      "document.currentScript.remove()</script>")
         elif self.path == "/gate":
             html += "<p>Verify you are human</p>"
-        self.send_response({"/limit": 429, "/missing": 404}.get(self.path, 200))
+        self.send_response({"/limit": 429, "/unavailable": 503, "/missing": 404}.get(self.path, 200))
         if self.path == "/limit":
             self.send_header("Retry-After", "2")
+        if self.path == "/unavailable":
+            self.send_header("Retry-After", "90")
         self.send_header("Content-Type", "text/html")
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
@@ -103,6 +105,12 @@ class StaticPathTests(unittest.TestCase):
             self.assertEqual((limited["status"], limited["http_status"], limited["rows"]), ("FAILED", 429, []))
             self.assertGreaterEqual(limited["retry_after"], 2)
             self.assertGreater(bulk.throttle._bucket_for("127.0.0.1").cooldown_until, time.monotonic() + 1)
+            unavailable = read("/unavailable")
+            self.assertEqual((unavailable["http_status"], unavailable["retry_after"], unavailable["retryable"]),
+                             (503, 90, False))
+            self.assertEqual(unavailable["rows"], [])
+            with self.assertRaisesRegex(CDPError, "cooling down"):
+                bulk.throttle.wait(origin)
 
     def test_long_retry_after_blocks_next_request_even_after_concurrent_success(self):
         throttle = PerDomainThrottle()

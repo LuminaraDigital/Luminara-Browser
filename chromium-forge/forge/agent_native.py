@@ -85,12 +85,15 @@ def build_agent_native_capabilities(host: str, port: int, cdp_port: int = 9229) 
     }
 
 
-def build_agent_native_openapi(host: str, port: int) -> dict[str, Any]:
-    paths = {f"/api/agent/v1/{op}": operation_spec(op) for op in REQUESTS}
+def build_agent_native_openapi(host: str, port: int, *, schemas=None) -> dict[str, Any]:
+    fields = REQUESTS if schemas is None else schemas
+    paths = {f"/api/agent/v1/{op}": operation_spec(op, schema) for op, schema in fields.items()}
     return {
         "openapi": "3.1.0",
         "info": {"title": "Luminara Agent-Native Browser API", "version": AGENT_NATIVE_API_VERSION},
         "servers": [{"url": f"http://{host}:{port}"}],
+        "components": {"securitySchemes": {"bearerAuth": {"type": "http", "scheme": "bearer"}}},
+        "security": [{"bearerAuth": []}],
         "paths": paths,
     }
 

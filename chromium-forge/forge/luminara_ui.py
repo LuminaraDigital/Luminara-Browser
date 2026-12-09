@@ -262,7 +262,7 @@ def build_luminara_newtab_html(
           <button class="btn subtle" type="button" id="btnRefreshDaemon">Refresh</button>
         </div>
       </div>
-      <div class="list-scroll" id="liveTabsList"><div class="skel"></div><div class="skel"></div></div>
+      <div class="list-scroll" id="liveTabsList" tabindex="-1" aria-label="Live tabs" role="group"><div class="skel"></div><div class="skel"></div></div>
     </section>
 
     <section class="cols-2" id="routinesSection" aria-label="Tasks and routines">
@@ -761,7 +761,12 @@ def build_luminara_newtab_html(
       finally {{ if (shareEpoch === epoch) {{ shareIssue.disabled = false; shareStop.disabled = false; }} }}
     }};
     document.getElementById('shareClose').onclick = () => shareDialog.close();
-    shareDialog.addEventListener('close', () => {{ shareEpoch++; shareConnection = null; shareTarget = null; }});
+    shareDialog.addEventListener('close', () => {{
+      if (shareDialog.open) return;
+      const trigger = document.getElementById('share-' + shareTarget);
+      (trigger || document.getElementById('liveTabsList')).focus();
+      shareEpoch++; shareConnection = null; shareTarget = null;
+    }});
 
     async function syncDaemon() {{
       const dot = document.getElementById('daemonDot'), lbl = document.getElementById('daemonLabel'), refreshBtn = document.getElementById('btnRefreshDaemon');
@@ -791,14 +796,20 @@ def build_luminara_newtab_html(
 
         const tabs = (tb.tabs || []).filter(t => {{ const u = String(t.url || ''); return !/^(chrome(-extension)?:\\/\\/|devtools:\\/\\/|about:)/i.test(u) && !/\\/(newtab|workspace)(\\.html)?([?#]|$)/i.test(u); }});
         document.getElementById('tabCount').textContent = String(tabs.length);
-        const tBox = document.getElementById('liveTabsList'); tBox.replaceChildren();
+        const tBox = document.getElementById('liveTabsList');
+        const focusedId = tBox.contains(document.activeElement) && document.activeElement.id;
+        tBox.replaceChildren();
         if (!tabs.length) {{ const e = el('div', 'row-item'); e.appendChild(el('span', '', 'No web tabs open yet — search or pick a pinned site above.')); tBox.appendChild(e); }}
         else tabs.forEach(t => {{
           const row = el('div', 'row-item'), focusBtn = el('button', 'tab-link'); focusBtn.type = 'button';
           focusBtn.append(el('span', 'tab-title', (t.title || 'Untitled Tab').slice(0, 62)), el('span', 'mono', (t.url || '').slice(0, 70)));
           focusBtn.onclick = async () => {{ try {{ await apiFetch('/api/agent/tabs/focus', {{ target_id: t.target_id }}); }} catch (_e) {{ if (t.url && /^https?:\\/\\//i.test(t.url)) window.open(t.url, '_blank'); }} }};
           const acts = el('div'); acts.style.cssText = 'display:flex;gap:5px;align-items:center;flex-wrap:wrap;';
-          if (t.lease) acts.append(el('span', 'mono', 'Working: ' + t.lease.agent_id), mkBtn('btn subtle', 'Take over', async () => {{ await apiFetch('/api/agent/act', {{ action: 'human_takeover', target_id: t.target_id }}).catch(() => {{}}); notify('You took control.'); syncDaemon(); }}));
+          if (t.lease) {{
+            const takeover = mkBtn('btn subtle', 'Take over', async () => {{ await apiFetch('/api/agent/act', {{ action: 'human_takeover', target_id: t.target_id }}).catch(() => {{}}); notify('You took control.'); syncDaemon(); }});
+            takeover.id = 'takeover-' + t.target_id;
+            acts.append(el('span', 'mono', 'Working: ' + t.lease.agent_id), takeover);
+          }}
           const hibBtn = mkBtn('btn subtle', t.frozen ? 'Wake' : 'Sleep', async () => {{
             hibBtn.disabled = true;
             try {{ await apiFetch('/api/agent/hibernate', {{ action: t.frozen ? 'wake' : 'freeze', target_id: t.target_id }}); notify(t.frozen ? 'Tab awakened.' : 'Tab put to sleep.'); syncDaemon(); }}
@@ -807,9 +818,14 @@ def build_luminara_newtab_html(
           }});
           const clsBtn = mkBtn('btn subtle', '×', async () => {{ clsBtn.disabled = true; try {{ await apiFetch('/api/agent/close', {{ target_id: t.target_id }}); syncDaemon(); }} catch (err) {{ notify(humanError(err)); clsBtn.disabled = false; }} }});
           clsBtn.setAttribute('aria-label', 'Close tab ' + (t.title || ''));
-          if (UI_KEY && /^https?:/i.test(t.url)) acts.append(mkBtn('btn subtle', 'Share read-only', () => showShare(t)));
+          focusBtn.id = 'focus-' + t.target_id; hibBtn.id = 'hibernate-' + t.target_id; clsBtn.id = 'close-' + t.target_id;
+          if (UI_KEY && /^https?:/i.test(t.url)) {{
+            const share = mkBtn('btn subtle', 'Share read-only', () => showShare(t));
+            share.id = 'share-' + t.target_id; acts.append(share);
+          }}
           acts.append(hibBtn, clsBtn); row.append(focusBtn, acts); tBox.appendChild(row);
         }});
+        if (focusedId) (document.getElementById(focusedId) || tBox).focus({{preventScroll:true}});
 
         const recs = st.recent_receipts || []; document.getElementById('receiptCount').textContent = recs.length + ' recent';
         const rBox = document.getElementById('receiptsList'); rBox.replaceChildren();
@@ -822,8 +838,10 @@ def build_luminara_newtab_html(
       }} catch (err) {{
         dot.classList.add('offline');
         lbl.textContent = (err && (err.status === 401 || err.status === 403)) ? 'Auth required' : 'Offline';
-        const tBox = document.getElementById('liveTabsList'); tBox.replaceChildren();
-        const errRow = el('div', 'row-item'); errRow.append(el('span', '', humanError(err)), mkBtn('btn subtle', 'Retry', syncDaemon)); tBox.appendChild(errRow);
+        const tBox = document.getElementById('liveTabsList'), hadFocus = tBox.contains(document.activeElement);
+        const retry = mkBtn('btn subtle', 'Retry', syncDaemon); retry.id = 'retry-live-tabs';
+        const errRow = el('div', 'row-item'); errRow.append(el('span', '', humanError(err)), retry); tBox.replaceChildren(errRow);
+        if (hadFocus) retry.focus();
       }} finally {{ refreshBtn.disabled = false; }}
     }}
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 
-from .agent_native import _envelope, native_http_error
+from .agent_native import _envelope, build_agent_native_openapi, native_http_error
 from .agent_native_contract import BATCH_OPTIONS, BATCH_VARIANTS, RECIPE_OPTIONS, REPAIR_OPTIONS, REPAIR_VARIANTS, REQUESTS, validate_request
 from .http_base import LoopbackHTTPServer, LoopbackJSONHandler
 from .luminara_security import DEFAULT_REDACTOR
@@ -38,6 +38,8 @@ def create_scoped_server(resolve: Callable, dispatch: Callable, *,
     schemas["act"]["required"] = ["action", "ref"]
     schemas["assist"].update(required=["mode"], oneOf=REPAIR_VARIANTS)
     schemas["scrape"].update(required=["mode"], oneOf=BATCH_VARIANTS)
+    for key in ("urls", "concurrency"):
+        schemas["scrape"]["properties"][key] = BATCH_VARIANTS[0]["properties"][key]
     schemas["extract"]["allOf"] = REQUESTS["extract"]["allOf"]
     if not interactive_observations:
         schemas["observe"]["properties"]["interactive_only"] = {"type": "boolean", "const": False}
@@ -56,6 +58,20 @@ def create_scoped_server(resolve: Callable, dispatch: Callable, *,
 
         def _matched_cors_origin(self):
             return None  # The intended clients are local processes; no web origin receives credentials.
+
+        def do_GET(self):
+            if not self.check_loopback_security():
+                return
+            grant = resolve(self.token())
+            if grant is None:
+                self.send_json({"error": "A valid shared-tab grant is required"}, 401)
+            elif self.path == "/api/agent/openapi.json":
+                operations = allowed.intersection(grant.get("operations", allowed))
+                spec = build_agent_native_openapi("127.0.0.1", self.server.server_port,
+                                                  schemas={op: schemas[op] for op in sorted(operations)})
+                self.send_json(spec)
+            else:
+                self.send_json({"error": "Unknown endpoint"}, 404)
 
         def run_operation(self, op, args):
             token = self.token()

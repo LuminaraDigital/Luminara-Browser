@@ -25,12 +25,8 @@ REPAIR_VARIANTS = [
     {"required": ["mode", "cancel_id"], "properties": {"mode": {"const": "cancel_repair"}}},
 ]
 BATCH_OPTIONS = {"mode": {"enum": ["start", "progress", "cancel", "resume"]},
-                 "job_id": _NONEMPTY, "job_token": _NONEMPTY, "cursor": {"type": "integer", "minimum": 0},
+                 "job_id": _NONEMPTY, "job_token": _NONEMPTY, "cursor": {"type": "integer", "minimum": 0, "maximum": 100},
                  "limit": {"type": "integer", "minimum": 1, "maximum": 100}, "recipe": {"type": "object"}}
-BATCH_VARIANTS = [
-    {"required": ["mode", "urls"], "properties": {"mode": {"const": "start"}}},
-    {"required": ["mode", "job_id", "job_token"], "properties": {"mode": {"enum": ["progress", "cancel", "resume"]}}},
-]
 _HAS_SCHEMA = {"required": ["schema"], "properties": {"schema": {"type": "object"}}}
 EXTRACT_RULES = [
     {"not": {"required": ["recipe", "recipe_id"]}},
@@ -55,6 +51,19 @@ def _request(properties, **constraints):
     return _obj({"agent_id": _NONEMPTY, **properties}, additionalProperties=False, **constraints)
 
 
+_BATCH_URLS = {**_URLS, "maxItems": 1000, "items": {**_NONEMPTY, "maxLength": 4096},
+               "description": "Up to 100 distinct normalized HTTP(S) sources; each URL is limited to 4096 UTF-8 bytes."}
+BATCH_VARIANTS = [
+    _request({"mode": {"const": "start"}, "urls": _BATCH_URLS,
+              "concurrency": {"type": "integer", "minimum": 1, "maximum": 8}, "recipe": BATCH_OPTIONS["recipe"]},
+             required=["mode", "urls"]),
+    _request({"mode": {"enum": ["progress", "cancel", "resume"]},
+              **{k: BATCH_OPTIONS[k] for k in ("job_id", "job_token", "cursor", "limit")}},
+             required=["mode", "job_id", "job_token"]),
+]
+_SYNC_SCRAPE = _request({**_EXTRACT_OPTIONS, "url": _NONEMPTY}, oneOf=[{"required": ["url"]}, {"required": ["urls"]}])
+
+
 REQUESTS = {
     "connect": _request({}),
     "observe": _request({**_TARGET, "query": _TEXT, "instruction": _TEXT, "interactive_only": _BOOLEAN}),
@@ -68,8 +77,7 @@ REQUESTS = {
     "extract": _request({**_TARGET, **_EXTRACT_OPTIONS, **RECIPE_OPTIONS, "schema": {"type": ["object", "null"]}},
                         allOf=EXTRACT_RULES),
     "scrape": _request({**_EXTRACT_OPTIONS, **BATCH_OPTIONS, "url": _NONEMPTY},
-                       oneOf=[{"required": ["url"], "not": {"required": ["mode"]}},
-                              {"required": ["urls"], "not": {"required": ["mode"]}}, *BATCH_VARIANTS]),
+                       oneOf=[_SYNC_SCRAPE, *BATCH_VARIANTS]),
     "assist": _request({**_TARGET, **_GOAL_OPTIONS, **REPAIR_OPTIONS, "goal": _NONEMPTY},
                        oneOf=[{"required": ["goal"], "not": {"required": ["mode"]}},
                               {"required": ["mode", "schema", "evidence", "target_id"],
@@ -104,6 +112,14 @@ NEXT_ACTION = {
 def validate_request(operation, body, schema=None):
     """Validate the simple field types in REQUESTS before dispatching side effects."""
     schema = REQUESTS[operation] if schema is None else schema
+    if operation == "scrape":
+        mode = body.get("mode")
+        if mode is None:
+            if "mode" in schema.get("required", []) or ("url" in body) == ("urls" in body):
+                raise ValueError("Choose batch mode or supply exactly one synchronous source field")
+            schema = _SYNC_SCRAPE
+        else:
+            schema = BATCH_VARIANTS[0] if mode == "start" else BATCH_VARIANTS[1]
     fields = schema["properties"]
     unknown = body.keys() - fields.keys()
     if unknown:
@@ -132,21 +148,11 @@ def validate_request(operation, body, schema=None):
             raise ValueError(f"{key} is outside its supported range")
         if key == "urls" and (not value or any(not isinstance(v, str) or not v.strip() for v in value)):
             raise ValueError("urls must contain one or more non-empty strings")
+        if key == "urls" and "maxItems" in rule and (len(value) > rule["maxItems"] or
+                any(len(v.encode("utf-8")) > 4096 for v in value)):
+            raise ValueError("Batch source list or URL exceeds its input limit")
     if operation == "act" and not body.get("action") and not body.get("instruction", "").strip():
         raise ValueError("act needs an action or instruction")
-    if operation == "scrape":
-        mode = body.get("mode")
-        if mode is None:
-            if ("url" in body) == ("urls" in body) or body.keys() & BATCH_OPTIONS.keys():
-                raise ValueError("Synchronous scrape needs one of url or urls")
-        elif mode == "start":
-            if ("urls" not in body or body.keys() - {"mode","urls","concurrency","agent_id","recipe","target_id"} or
-                    not 1 <= body.get("concurrency", 4) <= 8):
-                raise ValueError("Start a batch with urls and at most eight workers")
-        elif not {"job_id", "job_token"} <= body.keys() or body.keys() - {
-            "mode", "job_id", "job_token", "cursor", "limit", "agent_id", "target_id"
-        }:
-            raise ValueError("Use the credentials returned when the batch started")
     if operation == "extract":
         if sum(k in body and body[k] is not None for k in ("recipe", "recipe_id", "schema")) > 1:
             raise ValueError("Choose recipe, recipe_id or schema")
@@ -167,7 +173,7 @@ def validate_request(operation, body, schema=None):
             raise ValueError("Cancel using the repair's cancel_id")
 
 
-def operation_spec(operation):
+def operation_spec(operation, request_schema):
     envelope = _obj({
         "ok": _BOOLEAN, "operation": {"const": operation}, "outcome": {"enum": list(NEXT_ACTION)},
         "next_action": _TEXT, "data": _obj(RESPONSE_DATA[operation]), "agent_id": _TEXT,
@@ -180,7 +186,7 @@ def operation_spec(operation):
 
     return {"post": {
         "operationId": operation,
-        "requestBody": {"required": True, "content": json_body(REQUESTS[operation])},
+        "requestBody": {"required": True, "content": json_body(request_schema)},
         "responses": {
             "200": {"description": "Operation result, including incomplete jobs", "content": json_body(envelope)},
             **{str(code): {"description": reason, "content": json_body(error)} for code, reason in (

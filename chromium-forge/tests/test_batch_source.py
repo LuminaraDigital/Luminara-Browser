@@ -7,10 +7,36 @@ from unittest.mock import patch
 
 from forge.agent_engine import PerDomainThrottle
 from forge.batch_source import read_batch_source
+from forge.cdp_client import CDPError
 from forge.benchmark_catalog import serving
 
 
 class BatchSourceTests(unittest.TestCase):
+    def test_both_overload_responses_preserve_long_retry_after(self):
+        class BusyPage(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                self.server.paths.append(self.path)
+                self.send_response(int(self.path[1:]))
+                self.send_header("Retry-After", "90")
+                self.end_headers()
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), BusyPage)
+        server.paths = []
+        with serving(server) as origin:
+            for status in (429, 503):
+                throttle = PerDomainThrottle()
+                args = dict(origin=origin, throttle=throttle, cancel_event=threading.Event(), authorize=lambda: True)
+                url = origin + f"/{status}"
+                result = read_batch_source(url, **args)
+                self.assertEqual((result["http_status"], result["retry_after"], result["retryable"]),
+                                 (status, 90, False))
+                with self.assertRaisesRegex(CDPError, "cooling down"):
+                    read_batch_source(url, **args)
+        self.assertEqual(server.paths, ["/429", "/503"])
+
     def test_streaming_response_obeys_cancel_and_wall_clock_limit(self):
         started = threading.Event()
         class SlowPage(BaseHTTPRequestHandler):
