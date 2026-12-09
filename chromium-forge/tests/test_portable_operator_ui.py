@@ -158,10 +158,11 @@ class PortableOperatorUITests(unittest.TestCase):
             target = cdp.open_tab(origin + "/keys", background=True)["target_id"]
             trigger = json.dumps("share-" + target)
 
-            def press(name, key_code):
+            def press(name, key_code, text=""):
                 cdp.run_session(operator, [
                     ("Input.dispatchKeyEvent", {"type": event, "key": name, "code": name,
-                                                "windowsVirtualKeyCode": key_code})
+                                                "windowsVirtualKeyCode": key_code,
+                                                "text": text if event == "keyDown" else ""})
                     for event in ("keyDown", "keyUp")
                 ])
 
@@ -177,7 +178,7 @@ class PortableOperatorUITests(unittest.TestCase):
                 self.assertEqual(cdp.evaluate_js(operator, "document.activeElement.id"), "share-" + target)
                 cdp.evaluate_js(operator, "syncDaemon()")
                 self.assertTrue(cdp.evaluate_js(operator, "document.activeElement.id === " + trigger))
-                press("Enter", 13)
+                press("Enter", 13, "\r")
                 self.assertTrue(cdp.evaluate_js(operator, "document.querySelector('#shareDialog').open"))
                 self.assertTrue(cdp.evaluate_js(operator, """[...document.querySelectorAll('#shareDialog, #shareDialog button:not([hidden]), #shareBatch')].every(el => {
                   const r=el.getBoundingClientRect(); return r.width>0 && r.left>=0 && r.right<=innerWidth;
@@ -186,7 +187,7 @@ class PortableOperatorUITests(unittest.TestCase):
                 press("Escape", 27)
                 eventually(lambda: cdp.evaluate_js(operator, "document.activeElement.id === " + trigger),
                            "Closing the refreshed dialog lost keyboard focus")
-                press("Enter", 13)
+                press("Enter", 13, "\r")
                 cdp.close_tab(target)
                 target = None
                 cdp.evaluate_js(operator, "syncDaemon()")
