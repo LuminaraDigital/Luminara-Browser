@@ -29,6 +29,8 @@ from .agent_native import (
     native_http_error,
 )
 from .agent_team_hub import TeamHub, handle_team_get, handle_team_post
+from .mesh_bridge import get_mesh_status
+from .suite_bridge import suite_health, suite_mcp_call, suite_probe_crawl
 from .agent_tools_100x import _int_opt, dispatch_100x_tool
 from .agent_tools_core import dispatch_core_tool
 from .agent_tools_flow import dispatch_flow_tool, run_scheduled_task
@@ -418,6 +420,16 @@ def create_agent_http_server(
                     self.send_json({"generative_ui": runtime.get_latest_genui()})
                     return
 
+                if path == "/api/agent/mesh/status":
+                    self.send_json(get_mesh_status(runtime.forge_root))
+                    return
+
+                if path == "/api/agent/suite/status":
+                    probe = (qs.get("probe_url") or [None])[0]
+                    res = suite_probe_crawl(probe) if probe else suite_health()
+                    self.send_json(res, status=200 if res.get("ok") else 502)
+                    return
+
                 if path == "/api/agent/receipts":
                     limit = max(1, min(200, int((qs.get("limit") or ["40"])[0])))
                     self.send_json(runtime.redactor.redact_payload({"receipts": runtime.ledger.recent(limit)}))
@@ -558,6 +570,15 @@ def create_agent_http_server(
                     eff_ttl = max(10, min(3600, _int_opt(body, "ttl_sec", 300)))
                     tok = runtime.signer.issue_token(scope=scope, ttl_sec=eff_ttl)
                     self.send_json({"ok": True, "scope": scope, "ttl_sec": eff_ttl, "token": tok})
+                    return
+
+                if req_path == "/api/agent/suite/call":
+                    tool = str(body.get("tool") or "").strip()
+                    if not tool:
+                        raise ValueError("tool is required")
+                    api_key = str(body.get("api_key") or os.environ.get("LUMINARA_SUITE_API_KEY") or "").strip()
+                    res = suite_mcp_call(tool, body.get("arguments") or {}, api_key=api_key)
+                    self.send_json(res, status=200 if res.get("ok") else res.get("status", 502))
                     return
 
                 runtime.server_port = self.server.server_port

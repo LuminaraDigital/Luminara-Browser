@@ -24,12 +24,14 @@ from .chromium_src import (
 from .customizer import compile_fork_overlay
 from .desktop_build import build_desktop_host
 from .desktop_installer import get_desktop_status, install_desktop_app, uninstall_desktop_app
+from .mesh_bridge import DEFAULT_MESH_HUB_URL, get_mesh_status, pair_mesh_node, run_mesh_node
 from .models import ForkProfile
 from .monitors_eval import MonitorEvalEngine
 from .patcher import audit_patch_directory
 from .portable import assemble_portable_distribution
 from .rea_harvester import harvest_perplexity_rea_evidence
 from .studio import run_studio_server
+from .suite_bridge import DEFAULT_SUITE_URL, suite_health, suite_mcp_call, suite_mcp_list_tools, suite_probe_crawl
 from .updater import canonical_manifest_bytes, load_manifest_source, sign_release_manifest, verify_release_manifest
 from .verifier import run_rea_verification_suite
 
@@ -216,6 +218,29 @@ def main(argv: list[str] | None = None) -> int:
 
     p_dstat = sub.add_parser("desktop-status", parents=[sub_common], help="Inspect portable & installed LuminaraBrowser.exe PE, shortcuts, and registry state")
     p_dstat.add_argument("--install-dir", type=Path, default=None)
+
+    p_mpair = sub.add_parser("mesh-pair", parents=[sub_common], help="Claim a 6-digit Luminara Suite pairing code for Cloudflare Browser Mesh")
+    p_mpair.add_argument("--code", required=True)
+    p_mpair.add_argument("--hub", default=DEFAULT_MESH_HUB_URL)
+    p_mpair.add_argument("--name", default="Luminara Desktop")
+
+    p_mconn = sub.add_parser("mesh-connect", parents=[sub_common], help="Maintain outbound WSS connection to Cloudflare Browser Mesh")
+    p_mconn.add_argument("--agent-url", default="http://127.0.0.1:8796")
+    p_mconn.add_argument("--agent-token", default=os.environ.get("LUMINARA_AGENT_TOKEN", ""))
+
+    p_mstat = sub.add_parser("mesh-status", parents=[sub_common], help="Check Cloudflare Browser Mesh pairing and online status")
+    p_mstat.add_argument("--hub", default=None)
+
+    p_sstat = sub.add_parser("suite-status", parents=[sub_common], help="Check Luminara Suite edge health and optional live probe-crawl")
+    p_sstat.add_argument("--suite-url", default=DEFAULT_SUITE_URL)
+    p_sstat.add_argument("--probe-url", default=None)
+
+    p_scall = sub.add_parser("suite-call", parents=[sub_common], help="Invoke a Luminara Suite MCP tool (POST /mcp)")
+    p_scall.add_argument("--suite-url", default=DEFAULT_SUITE_URL)
+    p_scall.add_argument("--api-key", default=os.environ.get("LUMINARA_SUITE_API_KEY", ""))
+    p_scall.add_argument("--tool", default=None)
+    p_scall.add_argument("--args-json", default="{}")
+    p_scall.add_argument("--list-tools", action="store_true")
 
     args = parser.parse_args(argv)
     if args.command == "shell-bridge":
@@ -449,6 +474,39 @@ def main(argv: list[str] | None = None) -> int:
         rep = get_desktop_status(forge_root, install_dir=args.install_dir)
         print(json.dumps(rep, indent=2))
         return 0 if rep["ok"] else 1
+
+    if args.command == "mesh-pair":
+        rep = pair_mesh_node(forge_root, code=args.code, hub_url=args.hub, node_name=args.name)
+        print(json.dumps(rep, indent=2))
+        return 0 if rep.get("ok") else 1
+
+    if args.command == "mesh-connect":
+        from .agent_server import ensure_local_ui_key
+        run_mesh_node(
+            forge_root,
+            agent_url=args.agent_url,
+            agent_token=args.agent_token,
+            ui_key=ensure_local_ui_key(forge_root),
+        )
+        return 0
+
+    if args.command == "mesh-status":
+        rep = get_mesh_status(forge_root, hub_url=args.hub)
+        print(json.dumps(rep, indent=2))
+        return 0 if rep.get("ok") else 1
+
+    if args.command == "suite-status":
+        rep = suite_probe_crawl(args.probe_url, suite_url=args.suite_url) if args.probe_url else suite_health(args.suite_url)
+        print(json.dumps(rep, indent=2))
+        return 0 if rep.get("ok") else 1
+
+    if args.command == "suite-call":
+        if args.list_tools or not args.tool:
+            rep = suite_mcp_list_tools(api_key=args.api_key, suite_url=args.suite_url)
+        else:
+            rep = suite_mcp_call(args.tool, json.loads(args.args_json), api_key=args.api_key, suite_url=args.suite_url)
+        print(json.dumps(rep, indent=2))
+        return 0 if rep.get("ok") else 1
 
     return 1
 
