@@ -4,6 +4,10 @@
  * and static Warm Atelier Precision portal assets with strict security headers.
  */
 
+import { BrowserNodeRelay, handleMeshRoute } from "./browserNodeRelay.js";
+
+export { BrowserNodeRelay };
+
 const MCP_PROTOCOL_VERSION = "2025-06-18";
 
 const MCP_TOOLS = [
@@ -145,10 +149,14 @@ export default {
     if (request.method === "OPTIONS") {
       return withSecurityHeaders(new Response(null, { status: 204 }), {
         "Access-Control-Allow-Origin": "*",
-        "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type, Accept",
+        "Access-Control-Allow-Methods": "GET, POST, HEAD, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type, Accept, Authorization, X-Luminara-Mesh-Secret, X-Luminara-Account-Id",
         "Access-Control-Max-Age": "86400",
       });
+    }
+
+    if (path.startsWith("/mesh/")) {
+      return handleMeshRoute(request, env);
     }
 
     if (request.method !== "GET" && request.method !== "HEAD") {
@@ -183,6 +191,10 @@ export default {
           desktop_host: "LuminaraBrowser.exe",
           app_user_model_id: "Luminara.Browser.Desktop",
           install_modes: ["v4-desktop-shell", "portable", "per-user-hkcu"],
+          browser_mesh: true,
+          custom_domain: env.BROWSER_CUSTOM_DOMAIN || "https://browser.luminarasuite.com",
+          suite_url: env.SUITE_URL || "https://luminarasuite.com",
+          suite_mcp_endpoint: env.SUITE_MCP_ENDPOINT || "https://luminarasuite.com/mcp",
           colo: request.cf?.colo || "local",
           ts: new Date().toISOString(),
         },
@@ -232,6 +244,9 @@ export default {
           desktop_host: "LuminaraBrowser.exe",
           app_user_model_id: "Luminara.Browser.Desktop",
           install_modes: ["v4-desktop-shell", "portable", "per-user-hkcu"],
+          browser_mesh: true,
+          suite_url: env.SUITE_URL || "https://luminarasuite.com",
+          suite_mcp_endpoint: env.SUITE_MCP_ENDPOINT || "https://luminarasuite.com/mcp",
           local_daemon: "http://127.0.0.1:8796",
           mcp_endpoint: localMcp,
           mcp_protocol_version: MCP_PROTOCOL_VERSION,
