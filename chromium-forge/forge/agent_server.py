@@ -19,6 +19,7 @@ import time
 from typing import Any
 import urllib.parse
 
+from .agents_json import AgentsJsonClient
 from .agent_desktop import build_desktop_heartbeat, initiate_graceful_shutdown, trigger_desktop_takeover
 from .agent_engine import ActionLedger, AgentGoalRunner, BulkEngine
 from .agent_native import (
@@ -50,6 +51,7 @@ from .mutation_firewall import NetworkMutationFirewall
 from .perception import HybridPerceptionEngine
 from .perception_refs import OutlinePerception
 from .presence import PresenceShield
+from .protocol_security import ContextDesensitizer, ToolManifestPinStore
 from .scheduler import ScheduledTaskStore, ScheduleRunner
 from .sequence_guard import SequenceGuard
 from .shared_tabs import SharedTabs
@@ -79,12 +81,15 @@ class LuminaraAgentRuntime:
             key_bytes = hashlib.sha256(self.local_ui_key.encode(ENCODING)).digest()
         self.signer = EphemeralSessionSigner(key_bytes)
         self.redactor = DEFAULT_REDACTOR
+        self.tool_pins = ToolManifestPinStore(self.outputs_dir / "tool_pins.sqlite3")
+        self.desensitizer = ContextDesensitizer(self.redactor)
+        self.agents_json = AgentsJsonClient(pin_store=self.tool_pins)
         self.cdp = CDPBridge(host=cdp_host, port=cdp_port)
         self.ledger = ActionLedger(self.outputs_dir / "action_ledger.jsonl", redactor=self.redactor, signer=self.signer)
         self.vault = LuminaraVault(self.outputs_dir / "vault.json", redactor=self.redactor)
         self.playbooks = PlaybookMemory(self.outputs_dir / "playbooks")
         self.perception = HybridPerceptionEngine(self.cdp)
-        self.webmcp = WebMCPBridge(self.cdp)
+        self.webmcp = WebMCPBridge(self.cdp, pin_store=self.tool_pins, desensitizer=self.desensitizer)
         self.mutation_firewall = NetworkMutationFirewall(self.cdp, redactor=self.redactor)
         self.knowledge = KnowledgeWorkspaceStore(self.outputs_dir / "knowledge_graph.sqlite3", redactor=self.redactor)
         self.lifecycle = TabLifecycleManager(self.cdp)
