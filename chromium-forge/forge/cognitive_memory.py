@@ -9,11 +9,12 @@ Pure Python >= 3.11 stdlib persistence and retrieval engine implementing:
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Sequence
-import contextlib, hashlib, math, os, re, sqlite3, struct, threading, time
+from collections.abc import Callable, Sequence
+import hashlib, math, re, sqlite3, struct, time
 from pathlib import Path
 from typing import Any
 
+from .http_base import SQLiteWALStore
 from .protocol_security import ContextDesensitizer
 from .tool_discovery import _cosine_similarity, _fallback_embed, _ollama_embed, tokenize_identifiers
 
@@ -34,6 +35,14 @@ _PROPER_ENTITY_RE = re.compile(r"\b[A-Z][A-Za-z0-9_.-]*(?:\s+[A-Z][A-Za-z0-9_.-]
 
 def _now_ms() -> int:
     return int(time.time() * 1000)
+
+
+def _opt_int_ms(val: Any, field: str) -> int | None:
+    if val is None:
+        return None
+    if isinstance(val, bool):
+        raise ValueError(f"{field} must be an integer timestamp, not bool")
+    return int(val)
 
 
 def _norm_space(text: str) -> str:
@@ -162,8 +171,49 @@ def _row_to_fact(row: sqlite3.Row) -> dict[str, Any]:
     }
 
 
-class CognitiveMemoryStore:
+class CognitiveMemoryStore(SQLiteWALStore):
     """Thread-safe 4-stage bi-temporal episodic and semantic memory store."""
+
+    _SCHEMA_SQL = """
+        CREATE TABLE IF NOT EXISTS memory_facts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            workspace_id TEXT NOT NULL DEFAULT 'default',
+            subject TEXT NOT NULL,
+            predicate TEXT NOT NULL,
+            object_value TEXT NOT NULL,
+            normalized_key TEXT NOT NULL,
+            fact_text TEXT NOT NULL,
+            source_url TEXT NOT NULL DEFAULT '',
+            t_valid_ms INTEGER NOT NULL,
+            t_invalid_ms INTEGER,
+            stability_days REAL NOT NULL DEFAULT 7.0,
+            strength REAL NOT NULL DEFAULT 1.0,
+            corroborations INTEGER NOT NULL DEFAULT 1,
+            access_count INTEGER NOT NULL DEFAULT 0,
+            last_accessed_ms INTEGER NOT NULL,
+            vec_int8 BLOB NOT NULL
+        ) STRICT;
+        CREATE INDEX IF NOT EXISTS idx_mf_active ON memory_facts(workspace_id, normalized_key) WHERE t_invalid_ms IS NULL;
+        CREATE INDEX IF NOT EXISTS idx_mf_temporal ON memory_facts(workspace_id, t_valid_ms, t_invalid_ms);
+        CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
+            subject, predicate, object_value, fact_text,
+            content='memory_facts', content_rowid='id', tokenize='porter unicode61'
+        );
+        CREATE TRIGGER IF NOT EXISTS mf_ai AFTER INSERT ON memory_facts BEGIN
+            INSERT INTO memory_fts(rowid, subject, predicate, object_value, fact_text)
+            VALUES (new.id, new.subject, new.predicate, new.object_value, new.fact_text);
+        END;
+        CREATE TRIGGER IF NOT EXISTS mf_ad AFTER DELETE ON memory_facts BEGIN
+            INSERT INTO memory_fts(memory_fts, rowid, subject, predicate, object_value, fact_text)
+            VALUES ('delete', old.id, old.subject, old.predicate, old.object_value, old.fact_text);
+        END;
+        CREATE TRIGGER IF NOT EXISTS mf_au AFTER UPDATE ON memory_facts BEGIN
+            INSERT INTO memory_fts(memory_fts, rowid, subject, predicate, object_value, fact_text)
+            VALUES ('delete', old.id, old.subject, old.predicate, old.object_value, old.fact_text);
+            INSERT INTO memory_fts(rowid, subject, predicate, object_value, fact_text)
+            VALUES (new.id, new.subject, new.predicate, new.object_value, new.fact_text);
+        END;
+    """
 
     def __init__(
         self,
@@ -174,105 +224,11 @@ class CognitiveMemoryStore:
         ollama_model: str = "nomic-embed-text",
         desensitizer: ContextDesensitizer | None = None,
     ) -> None:
-        self._lock = threading.RLock()
-        self._closed = False
         self._embed_fn = embed_fn
         self._ollama_url = (ollama_url or "").strip() or None
         self._ollama_model = ollama_model
         self.desensitizer = desensitizer if desensitizer is not None else ContextDesensitizer()
-        self._is_memory = str(db_path) == ":memory:"
-        if self._is_memory:
-            self.db_path: str | Path = ":memory:"
-            self._mem_conn: sqlite3.Connection | None = sqlite3.connect(":memory:", timeout=10.0, check_same_thread=False)
-            self._mem_conn.row_factory = sqlite3.Row
-        else:
-            resolved = Path(db_path).resolve()
-            resolved.parent.mkdir(parents=True, exist_ok=True)
-            self.db_path, self._mem_conn = resolved, None
-        self._init_schema()
-        if not self._is_memory:
-            try:
-                os.chmod(self.db_path, 0o600)
-            except OSError:
-                pass
-
-    @contextlib.contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
-        if self._closed:
-            raise RuntimeError("CognitiveMemoryStore is closed")
-        if self._is_memory:
-            if self._mem_conn is None:
-                raise RuntimeError("CognitiveMemoryStore is closed")
-            conn = self._mem_conn
-        else:
-            conn = sqlite3.connect(str(self.db_path), timeout=10.0, check_same_thread=False)
-            conn.row_factory = sqlite3.Row
-            conn.execute("PRAGMA busy_timeout=10000")
-            conn.execute("PRAGMA synchronous=NORMAL")
-        try:
-            yield conn
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            if not self._is_memory:
-                conn.close()
-
-    def _init_schema(self) -> None:
-        with self._lock, self._connect() as conn:
-            if not self._is_memory:
-                conn.execute("PRAGMA journal_mode=WAL")
-            conn.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS memory_facts (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    workspace_id TEXT NOT NULL DEFAULT 'default',
-                    subject TEXT NOT NULL,
-                    predicate TEXT NOT NULL,
-                    object_value TEXT NOT NULL,
-                    normalized_key TEXT NOT NULL,
-                    fact_text TEXT NOT NULL,
-                    source_url TEXT NOT NULL DEFAULT '',
-                    t_valid_ms INTEGER NOT NULL,
-                    t_invalid_ms INTEGER,
-                    stability_days REAL NOT NULL DEFAULT 7.0,
-                    strength REAL NOT NULL DEFAULT 1.0,
-                    corroborations INTEGER NOT NULL DEFAULT 1,
-                    access_count INTEGER NOT NULL DEFAULT 0,
-                    last_accessed_ms INTEGER NOT NULL,
-                    vec_int8 BLOB NOT NULL
-                ) STRICT;
-                CREATE INDEX IF NOT EXISTS idx_mf_active ON memory_facts(workspace_id, normalized_key) WHERE t_invalid_ms IS NULL;
-                CREATE INDEX IF NOT EXISTS idx_mf_temporal ON memory_facts(workspace_id, t_valid_ms, t_invalid_ms);
-                CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
-                    subject, predicate, object_value, fact_text,
-                    content='memory_facts', content_rowid='id', tokenize='porter unicode61'
-                );
-                CREATE TRIGGER IF NOT EXISTS mf_ai AFTER INSERT ON memory_facts BEGIN
-                    INSERT INTO memory_fts(rowid, subject, predicate, object_value, fact_text)
-                    VALUES (new.id, new.subject, new.predicate, new.object_value, new.fact_text);
-                END;
-                CREATE TRIGGER IF NOT EXISTS mf_ad AFTER DELETE ON memory_facts BEGIN
-                    INSERT INTO memory_fts(memory_fts, rowid, subject, predicate, object_value, fact_text)
-                    VALUES ('delete', old.id, old.subject, old.predicate, old.object_value, old.fact_text);
-                END;
-                CREATE TRIGGER IF NOT EXISTS mf_au AFTER UPDATE ON memory_facts BEGIN
-                    INSERT INTO memory_fts(memory_fts, rowid, subject, predicate, object_value, fact_text)
-                    VALUES ('delete', old.id, old.subject, old.predicate, old.object_value, old.fact_text);
-                    INSERT INTO memory_fts(rowid, subject, predicate, object_value, fact_text)
-                    VALUES (new.id, new.subject, new.predicate, new.object_value, new.fact_text);
-                END;
-                """
-            )
-
-    def close(self) -> None:
-        """Close SQLite connection(s) and mark store closed."""
-        with self._lock:
-            self._closed = True
-            if self._mem_conn is not None:
-                self._mem_conn.close()
-                self._mem_conn = None
+        super().__init__(db_path, self._SCHEMA_SQL)
 
     def _embed(self, text: str, *, embed_fn: Callable[[str], Sequence[float]] | None = None) -> list[float]:
         fn = embed_fn or self._embed_fn
@@ -334,6 +290,8 @@ class CognitiveMemoryStore:
 
                 op, superseded_id = "ADD", None
                 if active is not None:
+                    if effective_ms < int(active["t_valid_ms"]):
+                        raise ValueError("observed_at_ms cannot precede currently active fact t_valid_ms")
                     op, superseded_id = "UPDATE", int(active["id"])
                     conn.execute(
                         "UPDATE memory_facts SET t_invalid_ms = ? WHERE workspace_id = ? AND normalized_key = ? AND t_invalid_ms IS NULL",
@@ -463,8 +421,13 @@ class CognitiveMemoryStore:
 
     def clean_memory(self, *, min_retention: float = 0.15, workspace_id: str | None = None, now_ms: int | None = None) -> dict[str, Any]:
         """Prune inactive (superseded) rows and active rows below `min_retention`."""
-        threshold = max(0.0, min(1.0, float(min_retention)))
-        ref_now = int(now_ms) if now_ms is not None else _now_ms()
+        if isinstance(min_retention, bool):
+            raise ValueError("min_retention must be a float, not bool")
+        mr = float(min_retention)
+        if not math.isfinite(mr):
+            raise ValueError("min_retention must be finite")
+        threshold = max(0.0, min(1.0, mr))
+        ref_now = opt_ts if (opt_ts := _opt_int_ms(now_ms, "now_ms")) is not None else _now_ms()
         ws = _norm_workspace(workspace_id) if workspace_id is not None else None
         with self._lock, self._connect() as conn:
             ws_where = "workspace_id = ? AND " if ws is not None else ""
@@ -567,27 +530,30 @@ class CognitiveMemoryStore:
                 raise ValueError("store_snippet requires non-empty 'content'")
             return self.store_snippet(
                 content, workspace_id=ws, subject=str(args.get("subject") or ""), predicate=str(args.get("predicate") or ""),
-                source_url=str(args.get("source_url") or ""), observed_at_ms=args.get("observed_at_ms"),
+                source_url=str(args.get("source_url") or ""), observed_at_ms=_opt_int_ms(args.get("observed_at_ms"), "observed_at_ms"),
             )
         if act == "recall":
             reinforce_arg = args.get("reinforce")
             return self.recall(
-                str(args.get("query") or ""), workspace_id=ws, as_of_ms=args.get("as_of_ms"),
-                limit=_clamp_int(args.get("limit"), 8, 1, 50), now_ms=args.get("now_ms"),
+                str(args.get("query") or ""), workspace_id=ws, as_of_ms=_opt_int_ms(args.get("as_of_ms"), "as_of_ms"),
+                limit=_clamp_int(args.get("limit"), 8, 1, 50), now_ms=_opt_int_ms(args.get("now_ms"), "now_ms"),
                 reinforce=None if reinforce_arg is None else bool(reinforce_arg),
             )
         if act == "clean_memory":
             ws_arg = args.get("workspace_id")
+            raw_mr = args.get("min_retention")
+            if isinstance(raw_mr, bool):
+                raise ValueError("min_retention must be a float, not bool")
             return self.clean_memory(
-                min_retention=float(args["min_retention"]) if args.get("min_retention") is not None else 0.15,
-                workspace_id=str(ws_arg) if ws_arg is not None else None, now_ms=args.get("now_ms"),
+                min_retention=float(raw_mr) if raw_mr is not None else 0.15,
+                workspace_id=str(ws_arg) if ws_arg is not None else None, now_ms=_opt_int_ms(args.get("now_ms"), "now_ms"),
             )
         if act == "summarize_trace":
             if (steps := args.get("steps")) is None:
                 raise ValueError("summarize_trace requires 'steps'")
             return self.summarize_trace(
                 steps, workspace_id=ws, store=bool(args.get("store", True)),
-                source_url=str(args.get("source_url") or ""), observed_at_ms=args.get("observed_at_ms"),
+                source_url=str(args.get("source_url") or ""), observed_at_ms=_opt_int_ms(args.get("observed_at_ms"), "observed_at_ms"),
             )
         if act == "stats":
             ws_arg = args.get("workspace_id")

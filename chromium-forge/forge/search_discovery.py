@@ -16,14 +16,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
-import html, inspect, ipaddress, json, os, re, socket, ssl, threading, time
+import html, inspect, ipaddress, json, os, re, threading, time
 from typing import Any
-import http.client
 import urllib.parse
 import xml.etree.ElementTree as ET
 
-from .cdp_client import CDPError, validate_navigation_url
-from .monitors_eval import _is_global_public_ip
+from .cdp_client import SSRFBlockedError, validate_navigation_url
+from .http_base import is_global_public_ip, pinned_http_get, resolve_global_public_ips
 
 __all__ = ["SearchCandidate", "SearchDiscoveryEngine", "canonicalize_url", "classify_query"]
 
@@ -137,13 +136,16 @@ def _date_in_range(pub_date: str, start: str | None, end: str | None) -> bool:
 def canonicalize_url(url: str) -> str:
     """Normalize scheme/host case, drop fragment, strip tracking params, and normalize trailing slash."""
     cleaned = (url or "").strip()
-    parsed = urllib.parse.urlsplit(cleaned) if cleaned else None
-    if not parsed:
+    if not cleaned:
+        return ""
+    try:
+        parsed = urllib.parse.urlsplit(cleaned)
+        port = parsed.port
+    except ValueError:
         return ""
     scheme, host = (parsed.scheme or "").lower(), (parsed.hostname or "").strip().lower().rstrip(".")
     if scheme not in ("http", "https") or not host:
         return ""
-    port = parsed.port
     netloc = f"[{host}]" if ":" in host else host
     if port and not ((scheme == "http" and port == 80) or (scheme == "https" and port == 443)):
         netloc = f"{netloc}:{port}"
@@ -225,7 +227,7 @@ class _EngineCircuitBreaker:
 def _is_loopback_host(host: str) -> bool:
     return host in _LOOPBACK_HOSTS or host.endswith(".localhost")
 
-def _assert_public_target(url: str, *, resolve_dns: bool = True, allow_loopback: bool = False) -> tuple[str, list[str]]:
+def _validate_target_url(url: str, *, allow_loopback: bool = False) -> str:
     checked = validate_navigation_url(url)
     parsed = urllib.parse.urlsplit(checked)
     host = (parsed.hostname or "").strip().lower().rstrip(".")
@@ -233,26 +235,29 @@ def _assert_public_target(url: str, *, resolve_dns: bool = True, allow_loopback:
     is_loop = _is_loopback_host(host)
     if not (allow_loopback and is_loop):
         if scheme != "https":
-            raise CDPError(f"External search connector requires HTTPS: {checked!r}")
+            raise SSRFBlockedError(f"External search connector requires HTTPS: {checked!r}")
         if not host or is_loop or host.endswith((".local", ".internal")):
-            raise CDPError(f"Blocked non-public search host: {host!r}")
-    port = parsed.port or (443 if scheme == "https" else 80)
-    ips: list[str] = []
+            raise SSRFBlockedError(f"Blocked non-public search host: {host!r}")
+    return checked
+
+
+def _assert_public_target(url: str, *, resolve_dns: bool = True, allow_loopback: bool = False) -> tuple[str, list[str]]:
+    checked = _validate_target_url(url, allow_loopback=allow_loopback)
+    parsed = urllib.parse.urlsplit(checked)
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    is_loop = _is_loopback_host(host)
+    port = parsed.port or (443 if parsed.scheme.lower() == "https" else 80)
+    if resolve_dns:
+        ips = resolve_global_public_ips(host, port, allow_loopback=(allow_loopback and is_loop), error_cls=SSRFBlockedError)
+        return checked, ips
     try:
         ipaddress.ip_address(host.strip("[]"))
-        if not (allow_loopback and is_loop) and not _is_global_public_ip(host.strip("[]")):
-            raise CDPError(f"Blocked non-global literal IP in search URL: {host}")
-        ips = [host.strip("[]")]
+        if not (allow_loopback and is_loop) and not is_global_public_ip(host.strip("[]")):
+            raise SSRFBlockedError(f"Blocked non-global literal IP in search URL: {host}")
+        return checked, [host.strip("[]")]
     except ValueError:
-        pass
-    if resolve_dns and not ips:
-        try:
-            ips = sorted({str(i[4][0]) for i in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM) if i and i[4]})
-        except OSError as exc:
-            raise CDPError(f"DNS resolution failed for {host!r}: {exc}") from exc
-        if not ips or (not (allow_loopback and is_loop) and not all(_is_global_public_ip(ip_s) for ip_s in ips)):
-            raise CDPError(f"Blocked search DNS resolution to non-public IP for {host!r}: {ips}")
-    return checked, ips
+        return checked, []
+
 
 def _validate_searxng_url(url: str) -> str:
     cleaned = (url or "").strip().rstrip("/")
@@ -261,44 +266,20 @@ def _validate_searxng_url(url: str) -> str:
     checked, _ = _assert_public_target(cleaned, resolve_dns=False, allow_loopback=True)
     return checked
 
-def _default_http_get(url: str, headers: dict[str, str], timeout: float) -> tuple[int, dict[str, str], bytes]:
-    current_url = url
-    eff_timeout = max(0.5, float(timeout))
-    for _ in range(_MAX_REDIRECTS + 1):
-        allow_loop = _is_loopback_host(_extract_host(current_url))
-        checked, ips = _assert_public_target(current_url, resolve_dns=True, allow_loopback=allow_loop)
-        parsed = urllib.parse.urlsplit(checked)
-        scheme, host = parsed.scheme.lower(), (parsed.hostname or "").strip().lower().rstrip(".")
-        port = parsed.port or (443 if scheme == "https" else 80)
-        host_fmt = f"[{host}]" if ":" in host else host
-        host_hdr = f"{host_fmt}:{port}" if parsed.port else host_fmt
-        path_q = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
-        raw_sock = socket.create_connection((ips[0], port), timeout=eff_timeout)
-        sock, conn, resp = raw_sock, None, None
-        try:
-            if scheme == "https":
-                sock = ssl.create_default_context().wrap_socket(raw_sock, server_hostname=host)
-            conn = http.client.HTTPConnection(host_fmt, port, timeout=eff_timeout)
-            conn.sock = sock
-            conn.request("GET", path_q, headers={"Host": host_hdr, "User-Agent": _USER_AGENT, **headers})
-            resp = conn.getresponse()
-            status = int(resp.status)
-            if status in (301, 302, 303, 307, 308):
-                loc = resp.getheader("Location") or ""
-                if not loc:
-                    raise RuntimeError(f"Redirect HTTP {status} missing Location header")
-                current_url = urllib.parse.urljoin(checked, loc)
-                continue
-            body = resp.read(2 * 1024 * 1024)
-            return status, {k.lower(): v for k, v in resp.getheaders()}, body
-        finally:
-            for obj in (resp, conn, sock, raw_sock):
-                if obj is not None:
-                    try:
-                        obj.close()
-                    except OSError:
-                        pass
-    raise RuntimeError(f"Exceeded max redirects ({_MAX_REDIRECTS}) fetching {url}")
+
+def _default_http_get(url: str, headers: dict[str, str], timeout: float, *, allow_loopback: bool = False) -> tuple[int, dict[str, str], bytes]:
+    # allow_loopback only applies to hop 0 when explicitly passed by the SearXNG adapter; redirects always reject loopback
+    res = pinned_http_get(
+        url,
+        validate_fn=_validate_target_url,
+        headers={"User-Agent": _USER_AGENT, **headers},
+        timeout_s=timeout,
+        max_bytes=2 * 1024 * 1024,
+        max_redirects=_MAX_REDIRECTS,
+        allow_loopback_initial=allow_loopback,
+        error_cls=SSRFBlockedError,
+    )
+    return int(res["status"]), dict(res["headers"]), bytes(res["raw_bytes"])
 
 def _coerce_http_response(raw: Any) -> tuple[int, bytes]:
     if isinstance(raw, tuple) and len(raw) in (2, 3):
@@ -331,7 +312,9 @@ def _make_candidate(url: str, title: str, snippet: str, source: str, published_d
 def _fetch_json(http_get: Callable[..., Any], url: str, *, headers: dict[str, str] | None = None,
                 timeout: float = 8.0, allow_localhost: bool = False) -> Any:
     _validate_searxng_url(url) if allow_localhost else _assert_public_target(url, resolve_dns=False)
-    status, body = _coerce_http_response(http_get(url, headers or {"Accept": "application/json"}, timeout))
+    hdrs = headers or {"Accept": "application/json"}
+    raw = _default_http_get(url, hdrs, timeout, allow_loopback=allow_localhost) if http_get is _default_http_get else http_get(url, hdrs, timeout)
+    status, body = _coerce_http_response(raw)
     if status >= 400:
         raise _HTTPStatusError(status, url)
     return json.loads(body.decode(_ENCODING, errors="replace"))

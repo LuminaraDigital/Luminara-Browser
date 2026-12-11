@@ -8,7 +8,7 @@ import { SsrfBlockedError, edgeWebFetch, edgeWebSearch, scrubUntrustedText } fro
 
 export const MCP_PROTOCOL_VERSION = "2025-06-18";
 
-const SEARCH_READ_TOOLS = new Set(["web_search", "web_fetch", "verify_claim"]);
+const SEARCH_READ_TOOLS = new Set(["discover_tools", "web_search", "web_fetch", "verify_claim"]);
 
 const ADAPTIVE_TOOLS = [
   {
@@ -92,9 +92,9 @@ function jsonRpcError(id, code, message, status = 400, data = undefined, extraHe
   return jsonReply(payload, status, extraHeaders);
 }
 
-function getDoStub(env, sessionId) {
+function getDoStub(env, doName) {
   if (env && env.MCP_SESSIONS && typeof env.MCP_SESSIONS.idFromName === "function") {
-    return env.MCP_SESSIONS.get(env.MCP_SESSIONS.idFromName(sessionId));
+    return env.MCP_SESSIONS.get(env.MCP_SESSIONS.idFromName(doName));
   }
   return null;
 }
@@ -121,7 +121,7 @@ function requireToolScope(claims, toolName, args) {
 }
 
 async function doInitSession(env, sessionId, callerId, profile) {
-  const stub = getDoStub(env, sessionId);
+  const stub = getDoStub(env, `sess:${sessionId}`);
   if (!stub) return jsonReply({ error: "session_store_unavailable" }, 503);
   return stub.fetch("https://do.internal/internal/init", {
     method: "POST",
@@ -131,7 +131,7 @@ async function doInitSession(env, sessionId, callerId, profile) {
 }
 
 async function doRateLimit(env, sessionId, callerId, clientIp, requireInitialized = false) {
-  const stub = getDoStub(env, sessionId);
+  const stub = getDoStub(env, sessionId ? `sess:${sessionId}` : `rl:${callerId}`);
   if (!stub) return jsonReply({ error: "session_store_unavailable" }, 503);
   return stub.fetch("https://do.internal/internal/rate-limit", {
     method: "POST",
@@ -277,13 +277,13 @@ export async function handleMcpRequest(request, env, _ctx, extraOpts = {}) {
     if (!sessionId) return jsonRpcError(null, -32600, "Missing Mcp-Session-Id header", 400);
     const rl = await doRateLimit(env, sessionId, callerId, clientIp, true);
     if (!rl.ok) return rl;
-    return getDoStub(env, sessionId).fetch(`https://do.internal/internal/sse?sessionId=${encodeURIComponent(sessionId)}&messagesEndpoint=/mcp/messages`, {
+    return getDoStub(env, `sess:${sessionId}`).fetch(`https://do.internal/internal/sse?sessionId=${encodeURIComponent(sessionId)}&messagesEndpoint=/mcp/messages`, {
       method: "GET", headers: { "X-Luminara-Client-Id": callerId }, signal: request.signal,
     });
   }
   if (request.method === "DELETE") {
     if (!sessionId) return jsonRpcError(null, -32600, "Missing Mcp-Session-Id header", 400);
-    return getDoStub(env, sessionId).fetch("https://do.internal/internal/session", {
+    return getDoStub(env, `sess:${sessionId}`).fetch("https://do.internal/internal/session", {
       method: "DELETE", headers: { "X-Luminara-Client-Id": callerId },
     });
   }
@@ -304,11 +304,11 @@ export async function handleMcpRequest(request, env, _ctx, extraOpts = {}) {
   }
 
   if (rpc.method === "initialize") {
-    if (!sessionId) sessionId = crypto.randomUUID();
+    sessionId = crypto.randomUUID();
     const initRes = await doInitSession(env, sessionId, callerId, profile);
     if (!initRes.ok) return initRes;
   }
-  const rl = await doRateLimit(env, sessionId || `client:${callerId}`, callerId, clientIp, Boolean(sessionId && rpc.method !== "initialize"));
+  const rl = await doRateLimit(env, sessionId || "", callerId, clientIp, Boolean(sessionId && rpc.method !== "initialize"));
   if (!rl.ok) return rl;
 
   try {
@@ -329,13 +329,13 @@ export async function handleLegacySse(request, env, _ctx, extraOpts = {}) {
   const clientIp = request.headers.get("CF-Connecting-IP") || "127.0.0.1";
 
   if (url.pathname === "/mcp/sse" && request.method === "GET") {
-    const sessionId = (url.searchParams.get("sessionId") || crypto.randomUUID()).trim();
+    const sessionId = crypto.randomUUID();
     const profile = (url.searchParams.get("profile") || "adaptive").toLowerCase();
     const initRes = await doInitSession(env, sessionId, callerId, profile);
     if (!initRes.ok) return initRes;
     const rl = await doRateLimit(env, sessionId, callerId, clientIp, true);
     if (!rl.ok) return rl;
-    return getDoStub(env, sessionId).fetch(`https://do.internal/internal/sse?sessionId=${encodeURIComponent(sessionId)}&messagesEndpoint=/mcp/messages`, {
+    return getDoStub(env, `sess:${sessionId}`).fetch(`https://do.internal/internal/sse?sessionId=${encodeURIComponent(sessionId)}&messagesEndpoint=/mcp/messages`, {
       method: "GET", headers: { "X-Luminara-Client-Id": callerId }, signal: request.signal,
     });
   }
@@ -357,7 +357,7 @@ export async function handleLegacySse(request, env, _ctx, extraOpts = {}) {
     try {
       const result = await dispatchMcpRpc(rpc, { profile, env, claims, extraOpts });
       if (result !== null) {
-        const pubRes = await getDoStub(env, sessionId).fetch("https://do.internal/internal/publish", {
+        const pubRes = await getDoStub(env, `sess:${sessionId}`).fetch("https://do.internal/internal/publish", {
           method: "POST",
           headers: { "Content-Type": "application/json", "X-Luminara-Client-Id": callerId },
           body: JSON.stringify({ event: "message", client_id: callerId, data: { jsonrpc: "2.0", id: rpc.id ?? null, result } }),

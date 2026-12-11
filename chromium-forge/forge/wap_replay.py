@@ -12,19 +12,18 @@ License: MIT - Luminara Engineering.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
-import contextlib
+from collections.abc import Sequence
 import difflib
 import json
-import os
 from pathlib import Path
 import re
 import sqlite3
-import threading
 import time
 from typing import Any
 import urllib.parse
 import uuid
+
+from .http_base import SQLiteWALStore
 
 __all__ = ["WAPReplayEngine", "compile_teach_trace", "resolve_wap_step"]
 
@@ -244,71 +243,21 @@ def resolve_wap_step(
     }
 
 
-class WAPReplayEngine:
+class WAPReplayEngine(SQLiteWALStore):
     """Thread-safe SQLite WAL store and CAS-protected replay engine for WAP playbooks."""
 
+    _SCHEMA_SQL = (
+        "CREATE TABLE IF NOT EXISTS playbooks ("
+        "playbook_id TEXT PRIMARY KEY, name TEXT NOT NULL, origin TEXT NOT NULL, "
+        "revision INTEGER NOT NULL, steps_json TEXT NOT NULL, "
+        "created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL, "
+        "total_runs INTEGER NOT NULL DEFAULT 0, successful_runs INTEGER NOT NULL DEFAULT 0, "
+        "failed_runs INTEGER NOT NULL DEFAULT 0, exact_hits INTEGER NOT NULL DEFAULT 0, "
+        "semantic_hits INTEGER NOT NULL DEFAULT 0) STRICT;"
+    )
+
     def __init__(self, db_path: str | Path = Path("outputs/wap_playbooks.sqlite3")) -> None:
-        self._lock = threading.RLock()
-        self._closed = False
-        self._is_memory = str(db_path) == ":memory:"
-        if self._is_memory:
-            self.db_path: str | Path = ":memory:"
-            self._mem_conn: sqlite3.Connection | None = sqlite3.connect(":memory:", timeout=10.0, check_same_thread=False)
-            self._mem_conn.row_factory = sqlite3.Row
-        else:
-            resolved = Path(db_path).resolve()
-            resolved.parent.mkdir(parents=True, exist_ok=True)
-            self.db_path, self._mem_conn = resolved, None
-        self._init_schema()
-        if not self._is_memory:
-            try:
-                os.chmod(self.db_path, 0o600)
-            except OSError:
-                pass
-
-    @contextlib.contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
-        if self._closed:
-            raise RuntimeError("WAPReplayEngine is closed")
-        conn = self._mem_conn if self._mem_conn is not None else sqlite3.connect(str(self.db_path), timeout=10.0, check_same_thread=False)
-        if self._mem_conn is None:
-            conn.row_factory = sqlite3.Row
-            conn.execute("PRAGMA busy_timeout=10000")
-            conn.execute("PRAGMA synchronous=NORMAL")
-        try:
-            yield conn
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            if self._mem_conn is None:
-                conn.close()
-
-    def _init_schema(self) -> None:
-        with self._lock, self._connect() as conn:
-            if not self._is_memory:
-                conn.execute("PRAGMA journal_mode=WAL")
-            conn.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS playbooks (
-                    playbook_id TEXT PRIMARY KEY, name TEXT NOT NULL, origin TEXT NOT NULL,
-                    revision INTEGER NOT NULL, steps_json TEXT NOT NULL,
-                    created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL,
-                    total_runs INTEGER NOT NULL DEFAULT 0, successful_runs INTEGER NOT NULL DEFAULT 0,
-                    failed_runs INTEGER NOT NULL DEFAULT 0, exact_hits INTEGER NOT NULL DEFAULT 0,
-                    semantic_hits INTEGER NOT NULL DEFAULT 0
-                ) STRICT;
-                """
-            )
-
-    def close(self) -> None:
-        """Close the persistent in-memory SQLite connection if open."""
-        with self._lock:
-            self._closed = True
-            if self._mem_conn is not None:
-                self._mem_conn.close()
-                self._mem_conn = None
+        super().__init__(db_path, self._SCHEMA_SQL)
 
     @staticmethod
     def _row_to_playbook(row: sqlite3.Row) -> dict[str, Any]:
@@ -324,6 +273,8 @@ class WAPReplayEngine:
 
     def save_playbook(self, playbook: dict[str, Any], *, expected_revision: int | None = None) -> dict[str, Any]:
         """Persist a playbook using atomic CAS optimistic concurrency control."""
+        if isinstance(expected_revision, bool):
+            raise ValueError("expected_revision must be an integer or None")
         if not isinstance(playbook, dict):
             raise ValueError("playbook_must_be_dict")
         raw_name = playbook.get("name")

@@ -10,14 +10,14 @@ Pure Python >= 3.11 stdlib implementation exposing:
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Sequence
-import contextlib, hashlib, inspect, ipaddress, json, os, re, secrets, socket, sqlite3, threading, time, urllib.parse
+from collections.abc import Callable, Sequence
+import hashlib, inspect, ipaddress, json, re, secrets, socket, time, urllib.parse
 from pathlib import Path
 from typing import Any
 
-from .cdp_client import CDPError, validate_navigation_url
+from .cdp_client import CDPError, SSRFBlockedError, validate_navigation_url
+from .http_base import SQLiteWALStore, is_global_public_ip, resolve_global_public_ips
 from .luminara_security import DEFAULT_REDACTOR
-from .monitors_eval import _is_global_public_ip
 from .search_discovery import canonicalize_url
 
 __all__ = ["SearchMonitorStore", "handle_compat_post", "handle_compat_get"]
@@ -41,7 +41,7 @@ def _clamp_int(val: Any, default: int, lo: int, hi: int) -> int:
         return default
     try:
         return max(lo, min(hi, int(val)))
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError(f"Expected integer parameter, got {val!r}") from exc
 
 
@@ -77,26 +77,16 @@ def _assert_public_http_url(raw_url: str) -> str:
         raise ValueError("URL must be a non-empty string")
     checked = validate_navigation_url(raw_url)
     if checked == "about:blank":
-        raise CDPError("about:blank is not permitted for remote fetch")
+        raise SSRFBlockedError("about:blank is not permitted for remote fetch")
     host = (urllib.parse.urlsplit(checked).hostname or "").strip().lower().rstrip(".")
     if not host or host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
-        raise CDPError(f"Blocked non-public host: {host!r}")
-    bare = host.strip("[]")
+        raise SSRFBlockedError(f"Blocked non-public host: {host!r}")
     try:
-        ipaddress.ip_address(bare)
-        if not _is_global_public_ip(bare):
-            raise CDPError(f"Blocked non-global IP address: {bare}")
-        return checked
+        ipaddress.ip_address(host.strip("[]"))
     except ValueError:
-        pass
-    if "." not in host:
-        raise CDPError(f"Blocked non-public single-label host: {host!r}")
-    try:
-        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
-    except OSError as exc:
-        raise CDPError(f"Blocked unresolvable host {host!r}: {exc}") from exc
-    if not (ips := sorted({str(i[4][0]) for i in infos if i and i[4]})) or not all(_is_global_public_ip(x) for x in ips):
-        raise CDPError(f"Blocked DNS resolution to non-public IP for {host!r}: {ips}")
+        if "." not in host:
+            raise SSRFBlockedError(f"Blocked non-public single-label host: {host!r}")
+    resolve_global_public_ips(host, 443, error_cls=SSRFBlockedError)
     return checked
 
 
@@ -105,10 +95,7 @@ def _redact(runtime: Any, payload: Any) -> Any:
 
 
 def _safe_canonical(url: str) -> str:
-    try:
-        return canonicalize_url(url)
-    except Exception:  # noqa: BLE001
-        return url.strip()
+    return canonicalize_url(url)
 
 
 def _invoke_search_fn(search_fn: Callable[..., Any], mon: dict[str, Any]) -> Any:
@@ -118,76 +105,27 @@ def _invoke_search_fn(search_fn: Callable[..., Any], mon: dict[str, Any]) -> Any
     return search_fn(mon["query"], **(cand if has_var_kw else {k: v for k, v in cand.items() if k in params}))
 
 
-class SearchMonitorStore:
+class SearchMonitorStore(SQLiteWALStore):
     """Thread-safe SQLite WAL persistent delta-deduped search monitor store."""
 
+    _SCHEMA_SQL = (
+        "CREATE TABLE IF NOT EXISTS search_monitors ("
+        "monitor_id TEXT PRIMARY KEY, name TEXT NOT NULL, query TEXT NOT NULL, "
+        "search_type TEXT NOT NULL DEFAULT 'auto', num_results INTEGER NOT NULL DEFAULT 8, "
+        "include_domains_json TEXT NOT NULL DEFAULT '[]', exclude_domains_json TEXT NOT NULL DEFAULT '[]', "
+        "created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL) STRICT;"
+        "CREATE TABLE IF NOT EXISTS monitor_seen_urls ("
+        "monitor_id TEXT NOT NULL, canonical_url TEXT NOT NULL, content_sha256 TEXT NOT NULL, "
+        "title TEXT NOT NULL DEFAULT '', first_seen_ms INTEGER NOT NULL, last_seen_ms INTEGER NOT NULL, "
+        "PRIMARY KEY (monitor_id, canonical_url)) STRICT;"
+        "CREATE TABLE IF NOT EXISTS monitor_runs ("
+        "run_id TEXT PRIMARY KEY, monitor_id TEXT NOT NULL, status TEXT NOT NULL, "
+        "total_seen INTEGER NOT NULL, new_count INTEGER NOT NULL, changed_count INTEGER NOT NULL, "
+        "delta_count INTEGER NOT NULL, delta_json TEXT NOT NULL, ran_at_ms INTEGER NOT NULL) STRICT;"
+    )
+
     def __init__(self, db_path: str | Path = Path("outputs/search_monitors.sqlite3")) -> None:
-        self._lock, self._closed = threading.RLock(), False
-        self._is_memory = str(db_path) == ":memory:"
-        if self._is_memory:
-            self.db_path: str | Path = ":memory:"
-            self._mem_conn: sqlite3.Connection | None = sqlite3.connect(":memory:", timeout=10.0, check_same_thread=False)
-            self._mem_conn.row_factory = sqlite3.Row
-        else:
-            resolved = Path(db_path).resolve()
-            resolved.parent.mkdir(parents=True, exist_ok=True)
-            self.db_path, self._mem_conn = resolved, None
-        self._init_schema()
-        if not self._is_memory:
-            with contextlib.suppress(OSError):
-                os.chmod(self.db_path, 0o600)
-
-    @contextlib.contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
-        if self._closed:
-            raise RuntimeError("SearchMonitorStore is closed")
-        conn = self._mem_conn if self._mem_conn is not None else sqlite3.connect(str(self.db_path), timeout=10.0, check_same_thread=False)
-        if self._mem_conn is None:
-            conn.row_factory = sqlite3.Row
-            conn.execute("PRAGMA busy_timeout=10000")
-            conn.execute("PRAGMA synchronous=NORMAL")
-        try:
-            yield conn
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            if self._mem_conn is None:
-                conn.close()
-
-    def _init_schema(self) -> None:
-        with self._lock, self._connect() as conn:
-            if not self._is_memory:
-                conn.execute("PRAGMA journal_mode=WAL")
-            conn.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS search_monitors (
-                    monitor_id TEXT PRIMARY KEY, name TEXT NOT NULL, query TEXT NOT NULL,
-                    search_type TEXT NOT NULL DEFAULT 'auto', num_results INTEGER NOT NULL DEFAULT 8,
-                    include_domains_json TEXT NOT NULL DEFAULT '[]', exclude_domains_json TEXT NOT NULL DEFAULT '[]',
-                    created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL
-                ) STRICT;
-                CREATE TABLE IF NOT EXISTS monitor_seen_urls (
-                    monitor_id TEXT NOT NULL, canonical_url TEXT NOT NULL, content_sha256 TEXT NOT NULL,
-                    title TEXT NOT NULL DEFAULT '', first_seen_ms INTEGER NOT NULL, last_seen_ms INTEGER NOT NULL,
-                    PRIMARY KEY (monitor_id, canonical_url)
-                ) STRICT;
-                CREATE TABLE IF NOT EXISTS monitor_runs (
-                    run_id TEXT PRIMARY KEY, monitor_id TEXT NOT NULL, status TEXT NOT NULL,
-                    total_seen INTEGER NOT NULL, new_count INTEGER NOT NULL, changed_count INTEGER NOT NULL,
-                    delta_count INTEGER NOT NULL, delta_json TEXT NOT NULL, ran_at_ms INTEGER NOT NULL
-                ) STRICT;
-                """
-            )
-
-    def close(self) -> None:
-        """Close the monitor store and prevent further operations."""
-        with self._lock:
-            self._closed = True
-            if self._mem_conn is not None:
-                self._mem_conn.close()
-                self._mem_conn = None
+        super().__init__(db_path, self._SCHEMA_SQL)
 
     @staticmethod
     def _row_to_monitor(row: sqlite3.Row) -> dict[str, Any]:
@@ -363,15 +301,15 @@ def _fetch_public_batch(runtime: Any, urls: list[str], extra_args: dict[str, Any
     for u in urls:
         try:
             allowed.append(_assert_public_http_url(u))
-        except CDPError as exc:
+        except SSRFBlockedError as exc:
             first_err = first_err or exc
             blocked.append({"url": u, "error": f"SSRF_BLOCKED: {exc}"})
     if not allowed:
-        raise first_err or CDPError("All URLs blocked by SSRF policy")
+        raise first_err or SSRFBlockedError("All URLs blocked by SSRF policy")
     wf = runtime.dispatch_tool("web_fetch", {"urls": allowed, **(extra_args or {})})
     fetched = [r for r in (wf.get("results") or ()) if isinstance(r, dict)]
     if fetched and all(r.get("status") == "SSRF_BLOCKED" for r in fetched) and not blocked:
-        raise CDPError(str(fetched[0].get("error") or "Blocked by SSRF policy"))
+        raise SSRFBlockedError(str(fetched[0].get("error") or "Blocked by SSRF policy"))
     ok_items, fail_items = [], list(blocked)
     for item in fetched:
         u = str(item.get("requested_url") or item.get("url") or "")
@@ -380,7 +318,7 @@ def _fetch_public_batch(runtime: Any, urls: list[str], extra_args: dict[str, Any
         else:
             fail_items.append({"url": u, "error": str(item.get("status") or item.get("error") or "FAILED")})
     if not ok_items and fail_items and all("SSRF_BLOCKED" in f["error"] for f in fail_items):
-        raise CDPError("All URLs blocked by SSRF policy")
+        raise SSRFBlockedError("All URLs blocked by SSRF policy")
     return ok_items, fail_items
 
 
@@ -436,7 +374,7 @@ def _post_exa_find_similar(runtime: Any, body: dict[str, Any]) -> tuple[dict[str
             wf = runtime.dispatch_tool("web_fetch", {"url": checked_url})
             first = (wf.get("results") or [{}])[0] if isinstance(wf.get("results"), list) and wf.get("results") else {}
             if isinstance(first, dict) and first.get("status") == "SSRF_BLOCKED":
-                raise CDPError(str(first.get("error") or "Blocked by SSRF policy"))
+                raise SSRFBlockedError(str(first.get("error") or "Blocked by SSRF policy"))
             seed = f"{first.get('title', '')} {first.get('text', '')[:300]}".strip()
         words = [w for w in _WORD_RE.findall(seed) if w.lower() not in _STOPWORDS] or ([w for w in _WORD_RE.findall(urllib.parse.urlsplit(checked_url).path) if w.lower() not in _STOPWORDS] if checked_url else [])
         derived_q = _validate_query(" ".join(list(dict.fromkeys(words))[:10]) or source_domain)
@@ -558,8 +496,10 @@ def handle_compat_post(runtime: Any, req_path: str, body: dict[str, Any]) -> tup
             raise ValueError("Request body must be a JSON object")
         payload, status = handler(runtime, body)
         return _redact(runtime, payload), status
-    except CDPError as exc:
+    except SSRFBlockedError as exc:
         return _redact(runtime, {"error": str(exc), "status": "SSRF_BLOCKED"}), 403
+    except CDPError as exc:
+        return _redact(runtime, {"error": str(exc), "status": "CDP_ERROR"}), 502
     except (ValueError, TypeError) as exc:
         return _redact(runtime, {"error": str(exc)}), 400
 

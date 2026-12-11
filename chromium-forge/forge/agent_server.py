@@ -1,4 +1,4 @@
-"""Clean-room OBL-14: Luminara Agent Daemon (`127.0.0.1:8796`) — Hardened REST + MCP v2 + Same-Origin UI.
+"""Clean-room OBL-14: Luminara Agent Daemon (`127.0.0.1:8796`) - Hardened REST + MCP v2 + Same-Origin UI.
 
 Production `v3.1.0` architecture:
 - Inherits `LoopbackJSONHandler` (blocks DNS rebinding, cross-port loopback Origin scraping, `<iframe sandbox>`
@@ -714,6 +714,8 @@ def create_agent_http_server(
                         continue
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
                 return
+            finally:
+                runtime.mcp_gateway.close_session(sid)
 
         def do_DELETE(self) -> None:  # noqa: N802
             if not self.check_loopback_security(is_post=False):

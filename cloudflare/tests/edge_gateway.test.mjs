@@ -298,12 +298,35 @@ test("4. Streamable HTTP lifecycle, scope checks, session hijack defense, JSON-R
   const sessionId = initRes.headers.get("Mcp-Session-Id");
   assert.ok(sessionId);
 
+  // Session fixation & DO namespace isolation: caller-supplied Mcp-Session-Id on initialize is replaced by server UUID
+  const fixateRes = await worker.fetch(
+    new Request(`${ORIGIN}/mcp`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${readOnlyTok}`, "Content-Type": "application/json", "Mcp-Session-Id": sessionId },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 20, method: "initialize" }),
+    }),
+    env
+  );
+  assert.equal(fixateRes.status, 200);
+  assert.notEqual(fixateRes.headers.get("Mcp-Session-Id"), sessionId);
+
   // Cross-client session hijack checks -> 403
   const hijackHdrs = { Authorization: `Bearer ${readOnlyTok}`, "Content-Type": "application/json", "Mcp-Session-Id": sessionId };
-  assert.equal((await worker.fetch(new Request(`${ORIGIN}/mcp`, { method: "POST", headers: hijackHdrs, body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "initialize" }) }), env)).status, 403);
   assert.equal((await worker.fetch(new Request(`${ORIGIN}/mcp`, { method: "POST", headers: hijackHdrs, body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "ping" }) }), env)).status, 403);
   assert.equal((await worker.fetch(new Request(`${ORIGIN}/mcp`, { method: "GET", headers: { Authorization: `Bearer ${readOnlyTok}`, "Mcp-Session-Id": sessionId } }), env)).status, 403);
   assert.equal((await worker.fetch(new Request(`${ORIGIN}/mcp`, { method: "DELETE", headers: { Authorization: `Bearer ${readOnlyTok}`, "Mcp-Session-Id": sessionId } }), env)).status, 403);
+
+  // Scope parity: mcp:search token can execute discover_tools via execute_tool
+  const { accessToken: searchTok } = await mintAccessToken(env, { scope: "mcp:search" });
+  const searchExec = await worker.fetch(
+    new Request(`${ORIGIN}/mcp`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${searchTok}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 21, method: "tools/call", params: { name: "execute_tool", arguments: { tool_name: "discover_tools", arguments: { query: "arxiv" } } } }),
+    }),
+    env
+  );
+  assert.equal(searchExec.status, 200);
 
   // Scope enforcement: mcp:read-only token denied on tools/call (403), allowed on resources/read (200)
   const deniedTool = await worker.fetch(

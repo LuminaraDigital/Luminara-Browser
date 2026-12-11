@@ -14,17 +14,17 @@ License: MIT - Luminara Engineering.
 from __future__ import annotations
 
 from collections.abc import Callable
-import http.client
+import http.client  # noqa: F401
 import ipaddress
 import json
-import socket
-import ssl
+import socket  # noqa: F401
+import ssl  # noqa: F401
 from typing import Any
 import urllib.parse
 
-from .cdp_client import CDPError, validate_navigation_url
-from .monitors_eval import _is_global_public_ip
-from .protocol_security import ToolManifestPinStore, namespace_tool_name, scan_tool_poisoning, validate_tool_manifest
+from .cdp_client import SSRFBlockedError, validate_navigation_url
+from .http_base import is_global_public_ip, pinned_http_get
+from .protocol_security import CORE_PROTECTED_TOOL_NAMES, ToolManifestPinStore, check_shadowing, namespace_tool_name, scan_tool_poisoning, validate_tool_manifest
 
 _ENCODING = "utf-8"
 _HTTP_METHODS: tuple[str, ...] = ("get", "post", "put", "patch", "delete")
@@ -125,6 +125,11 @@ def _quarantine_or_accept(tool_spec: dict[str, Any], origin: str, pin_store: Too
         try:
             validate_tool_manifest(pin_store, origin, tool_spec)
         except (PermissionError, ValueError) as exc:
+            return False, {"name": tool_spec.get("name", ""), "reason": str(exc)}
+    else:
+        try:
+            check_shadowing(CORE_PROTECTED_TOOL_NAMES, origin, str(tool_spec.get("name") or ""))
+        except PermissionError as exc:
             return False, {"name": tool_spec.get("name", ""), "reason": str(exc)}
     return True, None
 
@@ -271,20 +276,20 @@ def parse_agents_json(doc: dict[str, Any], origin: str, *, pin_store: ToolManife
     }
 
 
-def _validate_public_url(url: str) -> str:
+def _validate_public_url(url: str, *, allow_loopback: bool = False) -> str:
     checked = validate_navigation_url(url)
     if checked == "about:blank":
-        raise CDPError("about:blank is not a valid origin discovery URL")
+        raise SSRFBlockedError("about:blank is not a valid origin discovery URL")
     host = (urllib.parse.urlsplit(checked).hostname or "").strip().lower().rstrip(".")
-    if not host or host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
-        raise CDPError(f"Blocked non-public discovery host: {host!r}")
+    if not host or (not allow_loopback and (host == "localhost" or host.endswith((".localhost", ".local", ".internal")))):
+        raise SSRFBlockedError(f"Blocked non-public discovery host: {host!r}")
     try:
-        ipaddress.ip_address(host)
+        ipaddress.ip_address(host.strip("[]"))
         is_literal_ip = True
     except ValueError:
         is_literal_ip = False
-    if is_literal_ip and not _is_global_public_ip(host):
-        raise CDPError(f"Blocked non-global discovery IP address: {host}")
+    if is_literal_ip and not allow_loopback and not is_global_public_ip(host):
+        raise SSRFBlockedError(f"Blocked non-global discovery IP address: {host}")
     return checked
 
 
@@ -295,57 +300,23 @@ class AgentsJsonClient:
         self._fetcher, self.pin_store, self.timeout = fetcher, pin_store, float(timeout)
 
     def _default_fetch(self, url: str, timeout: float) -> bytes:
-        current_url = url
-        for _ in range(_MAX_REDIRECTS + 1):
-            checked = _validate_public_url(current_url)
-            parsed = urllib.parse.urlsplit(checked)
-            scheme = parsed.scheme.lower()
-            host = (parsed.hostname or "").strip().lower().rstrip(".")
-            port = parsed.port or (443 if scheme == "https" else 80)
-            try:
-                infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-            except OSError as exc:
-                raise CDPError(f"DNS resolution failed for {host!r}: {exc}") from exc
-            resolved_ips = sorted({str(info[4][0]) for info in infos if info and info[4]})
-            if not resolved_ips or not all(_is_global_public_ip(ip_s) for ip_s in resolved_ips):
-                raise CDPError(f"Blocked DNS rebinding / non-public IP resolution for {host!r}: {resolved_ips}")
-
-            host_fmt = f"[{host}]" if ":" in host else host
-            host_hdr = f"{host_fmt}:{port}" if parsed.port else host_fmt
-            path_q = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
-            raw_sock = socket.create_connection((resolved_ips[0], port), timeout=timeout)
-            sock: socket.socket = raw_sock
-            conn: http.client.HTTPConnection | None = None
-            try:
-                if scheme == "https":
-                    sock = ssl.create_default_context().wrap_socket(raw_sock, server_hostname=host)
-                conn = http.client.HTTPConnection(host_fmt, port, timeout=timeout)
-                conn.sock = sock
-                conn.request("GET", path_q, headers={"Host": host_hdr, "Accept": "application/json", "User-Agent": "LuminaraAgentsJson/5.0"})
-                resp = conn.getresponse()
-                status = int(resp.status)
-                if status in (301, 302, 303, 307, 308):
-                    location = resp.getheader("Location") or ""
-                    if not location:
-                        raise RuntimeError(f"Redirect HTTP {status} missing Location header")
-                    current_url = urllib.parse.urljoin(checked, location)
-                    continue
-                if status in (404, 410):
-                    raise _NotFoundError(f"HTTP {status} for {checked}")
-                if status >= 400:
-                    raise RuntimeError(f"HTTP {status} for {checked}")
-                body = resp.read(_MAX_RESPONSE_BYTES + 1)
-                if len(body) > _MAX_RESPONSE_BYTES:
-                    raise ValueError(f"Response exceeded {_MAX_RESPONSE_BYTES} byte limit for {checked}")
-                return body
-            finally:
-                for obj in (conn, sock, raw_sock):
-                    if obj is not None:
-                        try:
-                            obj.close()
-                        except OSError:
-                            pass
-        raise RuntimeError(f"Exceeded max redirects ({_MAX_REDIRECTS}) fetching {url}")
+        res = pinned_http_get(
+            url,
+            validate_fn=_validate_public_url,
+            headers={"Accept": "application/json", "User-Agent": "LuminaraAgentsJson/5.0"},
+            timeout_s=timeout,
+            max_bytes=_MAX_RESPONSE_BYTES,
+            max_redirects=_MAX_REDIRECTS,
+            allow_loopback_initial=False,
+            error_cls=SSRFBlockedError,
+        )
+        if res["truncated"]:
+            raise ValueError(f"Response exceeded {_MAX_RESPONSE_BYTES} byte limit for {res['url']}")
+        if res["status"] in (404, 410):
+            raise _NotFoundError(f"HTTP {res['status']} for {res['url']}")
+        if res["status"] >= 400:
+            raise RuntimeError(f"HTTP {res['status']} for {res['url']}")
+        return bytes(res["raw_bytes"])
 
     def _fetch_json(self, url: str) -> dict[str, Any] | None:
         checked = _validate_public_url(url)

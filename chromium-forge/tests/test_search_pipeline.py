@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import MagicMock, patch
 
 FORGE_ROOT = Path(__file__).resolve().parent.parent
 if str(FORGE_ROOT) not in sys.path:
@@ -267,6 +268,50 @@ class TestSearchPipeline(unittest.TestCase):
                 rt.cdp = _FakeCDP()
                 tabs = _live_tab_candidates(rt, "arxiv", 5)
                 self.assertEqual(tabs[0]["target_id"], "tab-1")
+
+                # Pstack & Thermo-Nuclear regression: non-SSRF CDPError during T2 does NOT return 403 SSRF_BLOCKED
+                from forge.http_base import pinned_http_get
+                from forge.search_discovery import _validate_target_url
+
+                f_router = rt.rl_router
+                f_cache = SearchCacheStore(":memory:")
+
+                class _FailTabCDP:
+                    def open_tab(self, *a, **kw):
+                        raise CDPError("Browser tab crashed")
+
+                fetcher_cdp = EscalatingFetcher(
+                    cache=f_cache, router=f_router, cdp=_FailTabCDP(),
+                    http_get=lambda u, t: (503, {}, b"upstream error") if "web.archive.org" not in u else (200, {}, b"<html><body>Wayback fallback ok</body></html>"),
+                )
+                with patch("forge.http_base.resolve_global_public_ips", return_value=["93.184.216.34"]):
+                    cdp_err_res = fetcher_cdp.fetch("https://example.org/cdp-fail", raise_on_ssrf=False)
+                self.assertNotEqual(cdp_err_res.get("status"), "SSRF_BLOCKED")
+                self.assertNotEqual(cdp_err_res.get("http_status"), 403)
+
+                # External redirect to loopback must be blocked even if initial host is external
+                with patch("forge.http_base.resolve_global_public_ips", return_value=["93.184.216.34"]), \
+                     patch("forge.http_base.socket.create_connection") as mock_conn:
+                    mock_conn.return_value = MagicMock()
+                    with patch("forge.http_base.http.client.HTTPConnection") as mock_hc:
+                        mock_hc.return_value.getresponse.return_value.status = 302
+                        mock_hc.return_value.getresponse.return_value.getheader.return_value = "http://127.0.0.1:11434/api/tags"
+                        with self.assertRaises(Exception):
+                            pinned_http_get("https://public.example.org/start", validate_fn=_validate_target_url, allow_loopback_initial=False)
+
+                # Failed/paused T0b WebMCP must NOT be cached as COMPLETED
+                class _LiveTabCDP:
+                    list_tabs = staticmethod(lambda: [{"url": "https://example.org/paused-t0b", "target_id": "t1"}])
+
+                class _PausedBridge:
+                    list_page_tools = staticmethod(lambda **kw: {"tools": [{"name": "read_doc", "annotations": {"readOnlyHint": True}, "inputSchema": {}}]})
+                    call_page_tool = staticmethod(lambda *a, **kw: {"ok": False, "status": "PAUSED_WEBMCP_APPROVAL", "reason": "needs human"})
+
+                fetcher_t0b = EscalatingFetcher(cache=f_cache, router=f_router, cdp=_LiveTabCDP(), webmcp_bridge=_PausedBridge())
+                t0b_res = fetcher_t0b.fetch("https://example.org/paused-t0b", mode="webmcp", raise_on_ssrf=False)
+                self.assertEqual(t0b_res["status"], "PAUSED_HUMAN_HANDOFF")
+                self.assertIsNone(f_cache.get("https://example.org/paused-t0b"))
+                f_cache.close()
             finally:
                 rt.close()
 

@@ -28,6 +28,12 @@ import urllib.request
 from .cdp_mux import CDPError, CDPMuxError, MultiplexedCDPPool, _RFC6455Socket, _xor_mask
 
 ENCODING = "utf-8"
+
+
+class SSRFBlockedError(CDPError):
+    """Raised when navigation, fetch, or discovery violates SSRF/scheme/host/IP boundaries."""
+
+
 _BLOCKED_NAV_SCHEMES = frozenset({"javascript", "vbscript", "data", "chrome", "chrome-extension", "devtools", "view-source", "luminara"})
 _INTERNAL_CONTROL_PORTS = frozenset({8795, 8796, 9229})
 _CLOUD_METADATA_HOSTS = frozenset({"169.254.169.254", "metadata.google.internal", "100.100.100.200", "fd00:ec2::254"})
@@ -106,20 +112,20 @@ def validate_navigation_url(
     parsed = urllib.parse.urlparse(cleaned)
     scheme = (parsed.scheme or "").lower()
     if scheme in _BLOCKED_NAV_SCHEMES:
-        raise CDPError(f"Blocked unsafe navigation scheme: {scheme}:")
+        raise SSRFBlockedError(f"Blocked unsafe navigation scheme: {scheme}:")
     if scheme == "file":
         if not allow_file:
-            raise CDPError("file:// navigation is not permitted for untrusted planner decisions")
+            raise SSRFBlockedError("file:// navigation is not permitted for untrusted planner decisions")
         return cleaned
     if scheme not in ("http", "https"):
-        raise CDPError(f"Unsupported navigation URL scheme: {scheme!r}")
+        raise SSRFBlockedError(f"Unsupported navigation URL scheme: {scheme!r}")
 
     after_scheme = pre_query.split(":", 1)[1] if ":" in pre_query else ""
     if not after_scheme.startswith("//") or "\\" in after_scheme.lstrip("/").split("/", 1)[0]:
-        raise CDPError(f"Blocked malformed authority or backslash SSRF differential in URL: {cleaned!r}")
+        raise SSRFBlockedError(f"Blocked malformed authority or backslash SSRF differential in URL: {cleaned!r}")
     authority = after_scheme[2:].split("/", 1)[0]
     if "@" in authority or ("[" in authority and "%" in authority):
-        raise CDPError(f"Blocked userinfo or IPv6 zone-ID in navigation URL: {cleaned!r}")
+        raise SSRFBlockedError(f"Blocked userinfo or IPv6 zone-ID in navigation URL: {cleaned!r}")
 
     raw_host = (parsed.hostname or "").strip()
     unquoted_host = unicodedata.normalize("NFKC", urllib.parse.unquote(raw_host)).translate(_IDNA_DOTS_MAP).strip().lower()
@@ -128,7 +134,7 @@ def validate_navigation_url(
         try:
             host = host.encode("idna").decode("ascii").lower().rstrip(".")
         except UnicodeError as exc:
-            raise CDPError(f"Invalid IDNA hostname in navigation URL: {raw_host!r}") from exc
+            raise SSRFBlockedError(f"Invalid IDNA hostname in navigation URL: {raw_host!r}") from exc
 
     all_numeric_or_hex_labels = (
         bool(host)
@@ -152,16 +158,16 @@ def validate_navigation_url(
         or is_obfuscated_host
         or (_NUMERIC_DOTTED_RE.match(host) and host.count(".") != 3)
     ):
-        raise CDPError(f"Blocked ambiguous or numeric-encoded host: {raw_host!r}")
+        raise SSRFBlockedError(f"Blocked ambiguous or numeric-encoded host: {raw_host!r}")
     if _is_cloud_metadata_or_link_local(host):
-        raise CDPError(f"Blocked cloud metadata / link-local SSRF host: {host}")
+        raise SSRFBlockedError(f"Blocked cloud metadata / link-local SSRF host: {host}")
     try:
         parsed_port = parsed.port
     except ValueError as exc:
-        raise CDPError(f"Invalid port in navigation URL: {cleaned!r}") from exc
+        raise SSRFBlockedError(f"Invalid port in navigation URL: {cleaned!r}") from exc
     eff_port = parsed_port or (443 if scheme == "https" else 80)
     if _is_loopback_or_unspecified_host(host) and eff_port in blocked_ports:
-        raise CDPError(f"Blocked navigation to internal control plane port: {eff_port}")
+        raise SSRFBlockedError(f"Blocked navigation to internal control plane port: {eff_port}")
     return cleaned
 
 

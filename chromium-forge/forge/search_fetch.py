@@ -16,15 +16,15 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
-import contextlib, hashlib, http.client, ipaddress, json, math, os, re, socket, sqlite3, ssl, threading, time, urllib.parse
+import contextlib, hashlib, ipaddress, json, math, re, time, urllib.parse
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
 from .agents_json import AgentsJsonClient
-from .cdp_client import CDPError, validate_navigation_url
-from .monitors_eval import _is_global_public_ip
+from .cdp_client import CDPError, SSRFBlockedError, validate_navigation_url
+from .http_base import SQLiteWALStore, is_global_public_ip, pinned_http_get, resolve_global_public_ips
 from .rl_router import RLRouter
 from .webmcp import WebMCPBridge
 
@@ -70,17 +70,17 @@ def _epoch_or_now(value: str | float | int | None, *, end_of_day: bool = False) 
     return dt.timestamp()
 
 
-def _validate_public_url(url: str) -> str:
+def _validate_public_url(url: str, *, allow_loopback: bool = False) -> str:
     checked = validate_navigation_url(url)
     host = (urllib.parse.urlsplit(checked).hostname or "").strip().lower().rstrip(".")
-    if checked == "about:blank" or not host or host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
-        raise CDPError(f"Blocked non-public fetch host: {host!r}")
+    if checked == "about:blank" or not host or (not allow_loopback and (host == "localhost" or host.endswith((".localhost", ".local", ".internal")))):
+        raise SSRFBlockedError(f"Blocked non-public fetch host: {host!r}")
     try:
-        is_ip = bool(ipaddress.ip_address(host))
+        is_ip = bool(ipaddress.ip_address(host.strip("[]")))
     except ValueError:
         is_ip = False
-    if is_ip and not _is_global_public_ip(host):
-        raise CDPError(f"Blocked non-global fetch IP address: {host}")
+    if is_ip and not allow_loopback and not is_global_public_ip(host):
+        raise SSRFBlockedError(f"Blocked non-global fetch IP address: {host}")
     return checked
 
 
@@ -111,18 +111,7 @@ def _assert_all_global_ips(url: str) -> str:
     parsed = urllib.parse.urlsplit(checked)
     host = (parsed.hostname or "").strip().lower().rstrip(".")
     port = parsed.port or (443 if parsed.scheme.lower() == "https" else 80)
-    try:
-        ipaddress.ip_address(host.strip("[]"))
-        return checked
-    except ValueError:
-        pass
-    try:
-        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    except OSError as exc:
-        raise OSError(f"DNS resolution failed for {host!r}: {exc}") from exc
-    resolved_ips = sorted({str(info[4][0]) for info in infos if info and info[4]})
-    if not resolved_ips or not all(_is_global_public_ip(ip_s) for ip_s in resolved_ips):
-        raise CDPError(f"Blocked DNS resolution to non-public IP for {host!r}: {resolved_ips}")
+    resolve_global_public_ips(host, port, error_cls=SSRFBlockedError, dns_error_cls=OSError)
     return checked
 
 
@@ -130,47 +119,18 @@ def _pinned_http_get(
     url: str, timeout_s: float, *, max_bytes: int = _MAX_HTML_BYTES,
     accept: str = "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.5",
 ) -> dict[str, Any]:
-    current_url = url
-    for _ in range(_MAX_REDIRECTS + 1):
-        checked = _validate_public_url(current_url)
-        parsed = urllib.parse.urlsplit(checked)
-        scheme, host = parsed.scheme.lower(), (parsed.hostname or "").strip().lower().rstrip(".")
-        port = parsed.port or (443 if scheme == "https" else 80)
-        try:
-            infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-        except OSError as exc:
-            raise OSError(f"DNS resolution failed for {host!r}: {exc}") from exc
-        resolved_ips = sorted({str(info[4][0]) for info in infos if info and info[4]})
-        if not resolved_ips or not all(_is_global_public_ip(ip_s) for ip_s in resolved_ips):
-            raise CDPError(f"Blocked DNS rebinding / non-public IP resolution for {host!r}: {resolved_ips}")
-        host_fmt = f"[{host}]" if ":" in host else host
-        host_hdr = f"{host_fmt}:{port}" if parsed.port else host_fmt
-        path_q = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
-        raw_sock = socket.create_connection((resolved_ips[0], port), timeout=max(0.5, float(timeout_s)))
-        sock, conn, resp = raw_sock, None, None
-        try:
-            if scheme == "https":
-                sock = ssl.create_default_context().wrap_socket(raw_sock, server_hostname=host)
-            conn = http.client.HTTPConnection(host_fmt, port, timeout=max(0.5, float(timeout_s)))
-            conn.sock = sock
-            conn.request("GET", path_q, headers={"Host": host_hdr, "Accept": accept, "Accept-Encoding": "identity", "User-Agent": "LuminaraSearchFetch/5.0"})
-            resp = conn.getresponse()
-            status = int(resp.status)
-            if status in (301, 302, 303, 307, 308):
-                loc = resp.getheader("Location") or ""
-                if not loc:
-                    raise RuntimeError(f"Redirect HTTP {status} missing Location header")
-                current_url = urllib.parse.urljoin(checked, loc)
-                continue
-            body = resp.read(max_bytes + 1)
-            return {"url": checked, "http_status": status, "content_type": str(resp.getheader("Content-Type") or ""),
-                    "raw_bytes": body[:max_bytes], "truncated": len(body) > max_bytes, "pinned_ip": resolved_ips[0]}
-        finally:
-            for obj in (resp, conn, sock, raw_sock):
-                if obj is not None:
-                    with contextlib.suppress(OSError):
-                        obj.close()
-    raise RuntimeError(f"Exceeded max redirects ({_MAX_REDIRECTS}) fetching {url}")
+    res = pinned_http_get(
+        url,
+        validate_fn=_validate_public_url,
+        headers={"Accept": accept, "Accept-Encoding": "identity", "User-Agent": "LuminaraSearchFetch/5.0"},
+        timeout_s=timeout_s,
+        max_bytes=max_bytes,
+        max_redirects=_MAX_REDIRECTS,
+        error_cls=SSRFBlockedError,
+        dns_error_cls=OSError,
+    )
+    return {"url": res["url"], "http_status": res["status"], "content_type": str(res["headers"].get("content-type") or ""),
+            "raw_bytes": res["raw_bytes"], "truncated": res["truncated"], "pinned_ip": res["pinned_ip"]}
 
 
 class _MainContentHTMLParser(HTMLParser):
@@ -250,55 +210,19 @@ def extract_main_text_from_html(html: str) -> dict[str, Any]:
             "is_spa_shell": is_spa, "spa_signals": signals, "script_count": p.script_count}
 
 
-class SearchCacheStore:
+class SearchCacheStore(SQLiteWALStore):
     """Thread-safe SQLite WAL multi-TTL page cache with historical snapshot selection."""
 
+    _SCHEMA_SQL = (
+        "CREATE TABLE IF NOT EXISTS page_snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT NOT NULL, domain TEXT NOT NULL, "
+        "content_kind TEXT NOT NULL DEFAULT 'general', ttl_s INTEGER NOT NULL, captured_at_s REAL NOT NULL, captured_at_iso TEXT NOT NULL, "
+        "title TEXT NOT NULL DEFAULT '', text_content TEXT NOT NULL DEFAULT '', headings_json TEXT NOT NULL DEFAULT '[]', "
+        "content_sha256 TEXT NOT NULL DEFAULT '', metadata_json TEXT NOT NULL DEFAULT '{}') STRICT;"
+        "CREATE INDEX IF NOT EXISTS idx_page_snapshots_url_ts ON page_snapshots(url, captured_at_s DESC, id DESC);"
+    )
+
     def __init__(self, db_path: str | Path = Path("outputs/search_cache.sqlite3")) -> None:
-        self._lock, self._is_memory = threading.Lock(), str(db_path) == ":memory:"
-        self.db_path: str | Path = ":memory:" if self._is_memory else Path(db_path).resolve()
-        if self._is_memory:
-            self._mem_conn: sqlite3.Connection | None = sqlite3.connect(":memory:", timeout=10.0, check_same_thread=False)
-            self._mem_conn.row_factory = sqlite3.Row
-        else:
-            self._mem_conn = None
-            Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
-        with self._lock, self._connect() as conn:
-            if not self._is_memory:
-                conn.execute("PRAGMA journal_mode=WAL")
-            conn.executescript(
-                "CREATE TABLE IF NOT EXISTS page_snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT NOT NULL, domain TEXT NOT NULL, "
-                "content_kind TEXT NOT NULL DEFAULT 'general', ttl_s INTEGER NOT NULL, captured_at_s REAL NOT NULL, captured_at_iso TEXT NOT NULL, "
-                "title TEXT NOT NULL DEFAULT '', text_content TEXT NOT NULL DEFAULT '', headings_json TEXT NOT NULL DEFAULT '[]', "
-                "content_sha256 TEXT NOT NULL DEFAULT '', metadata_json TEXT NOT NULL DEFAULT '{}') STRICT;"
-                "CREATE INDEX IF NOT EXISTS idx_page_snapshots_url_ts ON page_snapshots(url, captured_at_s DESC, id DESC);"
-            )
-        if not self._is_memory:
-            with contextlib.suppress(OSError):
-                os.chmod(self.db_path, 0o600)
-
-    @contextlib.contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
-        conn = self._mem_conn or sqlite3.connect(str(self.db_path), timeout=10.0, check_same_thread=False)
-        if self._mem_conn is None:
-            conn.row_factory = sqlite3.Row
-            conn.execute("PRAGMA busy_timeout=10000")
-            conn.execute("PRAGMA synchronous=NORMAL")
-        try:
-            yield conn
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            if self._mem_conn is None:
-                conn.close()
-
-    def close(self) -> None:
-        """Close persistent in-memory SQLite connection if open."""
-        with self._lock:
-            if self._mem_conn is not None:
-                self._mem_conn.close()
-                self._mem_conn = None
+        super().__init__(db_path, self._SCHEMA_SQL, rlock=False)
 
     @staticmethod
     def ttl_for_kind(content_kind: str) -> int:
@@ -396,6 +320,13 @@ class EscalatingFetcher:
              and (bool((t.get("annotations") or {}).get("readOnlyHint")) or bool(t.get("readOnlyHint"))
                   or any(w in str(t.get("name") or "").lower() for w in ("read", "get", "search", "extract", "content")))), None)
         tool_res = bridge.call_page_tool(str(read_tool["name"]), {}, target_id=tid or None) if read_tool else None
+        if read_tool is not None:
+            if not isinstance(tool_res, dict):
+                return None
+            if tool_res.get("status") == "PAUSED_WEBMCP_APPROVAL":
+                return _handoff_result(url, "webmcp_approval", tier="T0b", error=str(tool_res.get("reason") or "WebMCP requires human approval"))
+            if not tool_res.get("ok"):
+                return None
         payload = (tool_res.get("fenced_result") or tool_res.get("result") or tool_res) if isinstance(tool_res, dict) else tools
         text = payload if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False)
         return {"ok": True, "url": url, "tier": "T0b", "status": "COMPLETED", "title": str(tab.get("title") or ""),
@@ -557,11 +488,11 @@ class EscalatingFetcher:
                     "T1": lambda: self._run_t1(checked_url, rem), "T2": lambda: self._run_t2(checked_url, rem), "T3": lambda: self._run_t3(checked_url, rem, snapshot_as_of),
                 }
                 res = runners[tier]()
-            except CDPError as exc:
+            except SSRFBlockedError as exc:
                 if raise_on_ssrf:
                     raise
                 return _ssrf_refusal(checked_url, exc, tier=tier, tried=tried)
-            except (OSError, TimeoutError, ValueError, RuntimeError) as exc:
+            except (CDPError, OSError, TimeoutError, ValueError, RuntimeError) as exc:
                 is_net = isinstance(exc, OSError)
                 self.router.record_outcome(domain, tier, latency_s=time.monotonic() - t0, status="NETWORK_DOWN" if is_net else "FAILED", void_turn=is_net)
                 last_res = {"ok": False, "url": checked_url, "tier": tier, "status": "FAILED", "error": str(exc)}

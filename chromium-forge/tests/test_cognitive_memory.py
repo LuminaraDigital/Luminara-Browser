@@ -179,6 +179,16 @@ class TestCognitiveMemory(unittest.TestCase):
             objs_now = {h["object_value"] for h in q_now["hits"]}
             self.assertEqual(objs_now, {"beta", "active"})
             self.assertNotIn("alpha", objs_now)
+
+            # Out-of-order supersession (observed_at_ms < active.t_valid_ms) and NaN/bool boundary guards fail closed
+            with self.assertRaises(ValueError):
+                store.consolidate_episode("Release channel is gamma", observed_at_ms=t1)
+            with self.assertRaises(ValueError):
+                store.clean_memory(min_retention=float("nan"))
+            with self.assertRaises(ValueError):
+                store.clean_memory(min_retention=True)  # type: ignore[arg-type]
+            with self.assertRaises(ValueError):
+                store.dispatch_action({"action": "recall", "query": "beta", "as_of_ms": True})
         finally:
             store.close()
 

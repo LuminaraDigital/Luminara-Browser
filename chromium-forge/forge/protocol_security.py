@@ -22,12 +22,11 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import sqlite3
-import threading
 import time
 from typing import AbstractSet, Any
 import urllib.parse
 
+from .http_base import SQLiteWALStore
 from .luminara_security import DEFAULT_REDACTOR, LuminaraRedactor
 
 CORE_PROTECTED_TOOL_NAMES: frozenset[str] = frozenset({
@@ -203,36 +202,19 @@ def check_shadowing(protected_names: AbstractSet[str], origin_or_server: str, ra
         )
 
 
-class ToolManifestPinStore:
-    """Thread-safe SHA-256 manifest pin store (in-memory or SQLite) for rug-pull detection."""
+class ToolManifestPinStore(SQLiteWALStore):
+    """Thread-safe SHA-256 manifest pin store (in-memory or SQLite WAL) for rug-pull detection."""
+
+    _SCHEMA_SQL = (
+        "CREATE TABLE IF NOT EXISTS tool_pins ("
+        "namespace TEXT NOT NULL, tool_name TEXT NOT NULL, "
+        "manifest_hash TEXT NOT NULL, updated_at_ms INTEGER NOT NULL, "
+        "PRIMARY KEY (namespace, tool_name)) STRICT;"
+    )
 
     def __init__(self, pin_path: Path | None = None) -> None:
-        self._lock = threading.Lock()
         self.pin_path = Path(pin_path).resolve() if pin_path is not None else None
-        self._mem: dict[tuple[str, str], str] = {}
-        if self.pin_path is not None:
-            self.pin_path.parent.mkdir(parents=True, exist_ok=True)
-            with self._lock, self._connect() as conn:
-                conn.execute(
-                    "CREATE TABLE IF NOT EXISTS tool_pins ("
-                    "namespace TEXT NOT NULL, tool_name TEXT NOT NULL, "
-                    "manifest_hash TEXT NOT NULL, updated_at_ms INTEGER NOT NULL, "
-                    "PRIMARY KEY (namespace, tool_name))"
-                )
-
-    @contextlib.contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
-        assert self.pin_path is not None
-        conn = sqlite3.connect(str(self.pin_path), timeout=10.0, check_same_thread=False)
-        try:
-            conn.execute("PRAGMA busy_timeout=10000")
-            yield conn
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
+        super().__init__(self.pin_path if self.pin_path is not None else ":memory:", self._SCHEMA_SQL)
 
     @staticmethod
     def compute_manifest_hash(tool_spec: dict[str, Any]) -> str:
@@ -250,31 +232,11 @@ class ToolManifestPinStore:
         payload = json.dumps(canonical, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         return hashlib.sha256(payload).hexdigest()
 
-    def _read_pin_unlocked(self, ns: str, tname: str) -> str | None:
-        if self.pin_path is None:
-            return self._mem.get((ns, tname))
-        with self._connect() as conn:
-            row = conn.execute(
-                "SELECT manifest_hash FROM tool_pins WHERE namespace = ? AND tool_name = ?",
-                (ns, tname),
-            ).fetchone()
-            return str(row[0]) if row else None
-
-    def _write_pin_unlocked(self, ns: str, tname: str, digest: str, now_ms: int) -> None:
-        if self.pin_path is None:
-            self._mem[(ns, tname)] = digest
-            return
-        with self._connect() as conn:
-            conn.execute(
-                "INSERT INTO tool_pins (namespace, tool_name, manifest_hash, updated_at_ms) VALUES (?, ?, ?, ?) "
-                "ON CONFLICT(namespace, tool_name) DO UPDATE SET manifest_hash=excluded.manifest_hash, updated_at_ms=excluded.updated_at_ms",
-                (ns, tname, digest, now_ms),
-            )
-
     def get_pin(self, namespace: str, tool_name: str) -> str | None:
         ns = _normalize_pin_namespace(namespace)
-        with self._lock:
-            return self._read_pin_unlocked(ns, tool_name.strip())
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT manifest_hash FROM tool_pins WHERE namespace = ? AND tool_name = ?", (ns, tool_name.strip())).fetchone()
+            return str(row[0]) if row else None
 
     def verify_or_pin(self, namespace: str, tool_spec: dict[str, Any], *, allow_update: bool = False) -> dict[str, Any]:
         ns = _normalize_pin_namespace(namespace)
@@ -284,16 +246,25 @@ class ToolManifestPinStore:
         digest = self.compute_manifest_hash(tool_spec)
         now_ms = int(time.time() * 1000)
 
-        with self._lock:
-            existing = self._read_pin_unlocked(ns, raw_name)
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT manifest_hash FROM tool_pins WHERE namespace = ? AND tool_name = ?", (ns, raw_name)).fetchone()
+            existing = str(row[0]) if row else None
             if existing is None:
-                self._write_pin_unlocked(ns, raw_name, digest, now_ms)
+                conn.execute(
+                    "INSERT INTO tool_pins (namespace, tool_name, manifest_hash, updated_at_ms) VALUES (?, ?, ?, ?) "
+                    "ON CONFLICT(namespace, tool_name) DO UPDATE SET manifest_hash=excluded.manifest_hash, updated_at_ms=excluded.updated_at_ms",
+                    (ns, raw_name, digest, now_ms),
+                )
                 return {"ok": True, "pinned": True, "changed": False, "namespace": ns, "tool_name": raw_name, "hash": digest}
             if existing == digest:
                 return {"ok": True, "pinned": False, "changed": False, "namespace": ns, "tool_name": raw_name, "hash": digest}
             if not allow_update:
                 raise PermissionError(f"rug_pull_detected: {ns}:{raw_name} hash changed ({existing[:12]} != {digest[:12]})")
-            self._write_pin_unlocked(ns, raw_name, digest, now_ms)
+            conn.execute(
+                "INSERT INTO tool_pins (namespace, tool_name, manifest_hash, updated_at_ms) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT(namespace, tool_name) DO UPDATE SET manifest_hash=excluded.manifest_hash, updated_at_ms=excluded.updated_at_ms",
+                (ns, raw_name, digest, now_ms),
+            )
             return {
                 "ok": True, "pinned": True, "changed": True,
                 "namespace": ns, "tool_name": raw_name, "hash": digest, "previous_hash": existing,

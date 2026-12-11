@@ -9,10 +9,12 @@ License: MIT - Luminara Engineering.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
-import contextlib, os, random, sqlite3, threading, time, urllib.parse
+from collections.abc import Sequence
+import random, time, urllib.parse
 from pathlib import Path
 from typing import Any
+
+from .http_base import SQLiteWALStore
 
 __all__ = ["FETCH_TIERS", "RLRouter"]
 
@@ -41,8 +43,19 @@ def _is_void_status(status: str) -> bool:
     return not norm or norm in _VOID_EXACT or any(tok in norm for tok in _VOID_TOKENS)
 
 
-class RLRouter:
+class RLRouter(SQLiteWALStore):
     """Thread-safe SQLite WAL contextual bandit for fetch tier and retrieval timing."""
+
+    _SCHEMA_SQL = (
+        "CREATE TABLE IF NOT EXISTS tier_stats ("
+        "domain TEXT NOT NULL, tier TEXT NOT NULL, q_value REAL NOT NULL DEFAULT 0.0, "
+        "pulls INTEGER NOT NULL DEFAULT 0, reward_sum REAL NOT NULL DEFAULT 0.0, "
+        "last_updated_ms INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (domain, tier)) STRICT;"
+        "CREATE TABLE IF NOT EXISTS timing_stats ("
+        "domain TEXT NOT NULL, action TEXT NOT NULL, q_value REAL NOT NULL DEFAULT 0.0, "
+        "pulls INTEGER NOT NULL DEFAULT 0, reward_sum REAL NOT NULL DEFAULT 0.0, "
+        "last_updated_ms INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (domain, action)) STRICT;"
+    )
 
     def __init__(
         self,
@@ -55,65 +68,7 @@ class RLRouter:
         self.min_epsilon = max(_MIN_EPSILON_FLOOR, float(min_epsilon))
         self.base_epsilon = max(self.min_epsilon, float(base_epsilon))
         self.learning_rate = max(0.01, min(1.0, float(learning_rate)))
-        self._lock = threading.Lock()
-        self._is_memory = str(db_path) == ":memory:"
-        if self._is_memory:
-            self.db_path: str | Path = ":memory:"
-            self._mem_conn: sqlite3.Connection | None = sqlite3.connect(":memory:", timeout=10.0, check_same_thread=False)
-            self._mem_conn.row_factory = sqlite3.Row
-        else:
-            resolved = Path(db_path).resolve()
-            resolved.parent.mkdir(parents=True, exist_ok=True)
-            self.db_path, self._mem_conn = resolved, None
-        self._init_schema()
-        if not self._is_memory:
-            try:
-                os.chmod(self.db_path, 0o600)
-            except OSError:
-                pass
-
-    @contextlib.contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
-        conn = self._mem_conn if self._mem_conn is not None else sqlite3.connect(str(self.db_path), timeout=10.0, check_same_thread=False)
-        if self._mem_conn is None:
-            conn.row_factory = sqlite3.Row
-            conn.execute("PRAGMA busy_timeout=10000")
-            conn.execute("PRAGMA synchronous=NORMAL")
-        try:
-            yield conn
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            if self._mem_conn is None:
-                conn.close()
-
-    def _init_schema(self) -> None:
-        with self._lock, self._connect() as conn:
-            if not self._is_memory:
-                conn.execute("PRAGMA journal_mode=WAL")
-            conn.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS tier_stats (
-                    domain TEXT NOT NULL, tier TEXT NOT NULL, q_value REAL NOT NULL DEFAULT 0.0,
-                    pulls INTEGER NOT NULL DEFAULT 0, reward_sum REAL NOT NULL DEFAULT 0.0,
-                    last_updated_ms INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (domain, tier)
-                ) STRICT;
-                CREATE TABLE IF NOT EXISTS timing_stats (
-                    domain TEXT NOT NULL, action TEXT NOT NULL, q_value REAL NOT NULL DEFAULT 0.0,
-                    pulls INTEGER NOT NULL DEFAULT 0, reward_sum REAL NOT NULL DEFAULT 0.0,
-                    last_updated_ms INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (domain, action)
-                ) STRICT;
-                """
-            )
-
-    def close(self) -> None:
-        """Close persistent in-memory SQLite connection if open."""
-        with self._lock:
-            if self._mem_conn is not None:
-                self._mem_conn.close()
-                self._mem_conn = None
+        super().__init__(db_path, self._SCHEMA_SQL, rlock=False)
 
     @staticmethod
     def compute_reward(

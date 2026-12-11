@@ -6,8 +6,6 @@
 const encoder = new TextEncoder();
 const DEFAULT_RATE_LIMIT_MAX = 60;
 const DEFAULT_RATE_LIMIT_WINDOW_MS = 60_000;
-const MAX_RATE_LIMIT_KEYS = 1024;
-const MAX_SPENT_JTIS = 2000;
 const MAX_SSE_STREAMS = 32;
 
 function jsonReply(payload, status = 200, extraHeaders = {}) {
@@ -58,21 +56,11 @@ export class McpSessionDO {
     if (!jti) return jsonReply({ ok: false, error: "invalid_jti" }, 400);
     const now = Date.now();
     const expMs = Number(body.exp_ms || now + 300_000);
-    const rawMap = (await this.storage.get("spent_jtis")) || {};
-    const spent = {};
-    for (const [k, v] of Object.entries(rawMap)) {
-      if (typeof v === "number" && v > now) spent[k] = v;
-    }
-    if (Object.prototype.hasOwnProperty.call(spent, jti)) {
-      await this.storage.put("spent_jtis", spent);
+    const spentUntil = await this.storage.get("spent_until_ms");
+    if (typeof spentUntil === "number" && spentUntil > now) {
       return jsonReply({ ok: false, error: "replay" }, 409);
     }
-    spent[jti] = expMs;
-    const keys = Object.keys(spent);
-    if (keys.length > MAX_SPENT_JTIS) {
-      for (const oldKey of keys.slice(0, keys.length - MAX_SPENT_JTIS)) delete spent[oldKey];
-    }
-    await this.storage.put("spent_jtis", spent);
+    await this.storage.put("spent_until_ms", expMs);
     return jsonReply({ ok: true }, 200);
   }
 
@@ -142,43 +130,33 @@ export class McpSessionDO {
     const limit = Math.max(1, Number(body.limit || headerLimit || envLimit || DEFAULT_RATE_LIMIT_MAX));
     const windowMs = Math.max(1000, Number(body.window_ms || this.env.MCP_RATE_LIMIT_WINDOW_MS || DEFAULT_RATE_LIMIT_WINDOW_MS));
     const now = Date.now();
-    const rawBuckets = (await this.storage.get("ratelimit_buckets")) || {};
-    const buckets = {};
-    for (const [k, arr] of Object.entries(rawBuckets)) {
-      if (!Array.isArray(arr)) continue;
-      const pruned = arr.filter((ts) => typeof ts === "number" && ts > now - windowMs);
-      if (pruned.length > 0) buckets[k] = pruned;
-    }
 
     const keys = [];
     if (body.session_id) keys.push(`sess:${String(body.session_id)}`);
     if (body.client_ip) keys.push(`ip:${String(body.client_ip)}`);
     if (keys.length === 0) keys.push("default");
 
+    const prunedMap = {};
     for (const key of keys) {
-      const active = buckets[key] || [];
+      const rawArr = (await this.storage.get(`rl:${key}`)) || [];
+      const active = Array.isArray(rawArr) ? rawArr.filter((ts) => typeof ts === "number" && ts > now - windowMs) : [];
       if (active.length >= limit) {
         const retryAfter = Math.max(1, Math.ceil((active[0] + windowMs - now) / 1000));
-        await this.storage.put("ratelimit_buckets", buckets);
         return jsonReply({ error: "rate_limit_exceeded", retry_after: retryAfter, limit, window_ms: windowMs }, 429, { "Retry-After": String(retryAfter) });
       }
+      prunedMap[key] = active;
     }
 
     for (const key of keys) {
-      const next = [...(buckets[key] || []), now];
-      delete buckets[key];
-      buckets[key] = next;
-    }
-    const allKeys = Object.keys(buckets);
-    if (allKeys.length > MAX_RATE_LIMIT_KEYS) {
-      for (const oldKey of allKeys.slice(0, allKeys.length - MAX_RATE_LIMIT_KEYS)) delete buckets[oldKey];
+      const next = [...prunedMap[key], now];
+      await this.storage.put(`rl:${key}`, next);
+      prunedMap[key] = next;
     }
     if (session) {
       session.last_seen_ms = now;
       await this.storage.put("session", session);
     }
-    await this.storage.put("ratelimit_buckets", buckets);
-    const remaining = Math.max(0, limit - buckets[keys[0]].length);
+    const remaining = Math.max(0, limit - prunedMap[keys[0]].length);
     return jsonReply({ ok: true, limit, remaining }, 200);
   }
 

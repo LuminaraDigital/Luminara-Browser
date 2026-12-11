@@ -277,7 +277,7 @@ async function handleToken(request, env) {
   const computedChallenge = base64UrlEncode(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(codeVerifier))));
   if (!constantTimeEqual(computedChallenge, String(codeClaims.code_challenge || ""))) return oauthError("invalid_grant", "PKCE code_verifier verification failed", 400);
   if (!env?.MCP_SESSIONS || typeof env.MCP_SESSIONS.idFromName !== "function") return oauthError("server_error", "Session store unavailable for jti replay protection", 503);
-  const jtiRes = await env.MCP_SESSIONS.get(env.MCP_SESSIONS.idFromName("oauth:jti-store")).fetch("https://do.internal/internal/consume-jti", {
+  const jtiRes = await env.MCP_SESSIONS.get(env.MCP_SESSIONS.idFromName(`jti:${codeClaims.jti}`)).fetch("https://do.internal/internal/consume-jti", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jti: codeClaims.jti, exp_ms: codeClaims.exp * 1000 }),
   });
   if (jtiRes.status === 409) return oauthError("invalid_grant", "Authorization code already used", 400);

@@ -25,6 +25,10 @@ from forge.frontier_eval import render_frontier_eval_markdown, run_frontier_eval
 _BANNED_DASHES = ("\u2013", "\u2014", "\u2015")
 _V5_FORGE_MODULES = (
     "cli.py",
+    "agent_server.py",
+    "mcp_specs.py",
+    "http_base.py",
+    "cdp_client.py",
     "protocol_security.py",
     "webmcp.py",
     "agents_json.py",
@@ -183,8 +187,9 @@ class TestFrontierEvalHarness(unittest.TestCase):
                     offenders.append(f"{p.relative_to(REPO_ROOT)} ({repr(dash)})")
         self.assertEqual(offenders, [], f"Disallowed Unicode dashes found: {offenders}")
 
-        # PLAN.md v5 section (header + gate table) must also have zero banned dashes
-        plan_lines = (REPO_ROOT / "PLAN.md").read_text(encoding="utf-8").splitlines()[:39]
+        # PLAN.md v5 section (header, gate table, checklist, rollback) must have zero banned dashes
+        plan_v5 = (REPO_ROOT / "PLAN.md").read_text(encoding="utf-8").split("\n# Historical Release Plan", 1)[0]
+        plan_lines = plan_v5.splitlines()
         for idx, ln in enumerate(plan_lines, 1):
             for dash in _BANNED_DASHES:
                 self.assertNotIn(dash, ln, f"Disallowed Unicode dash on PLAN.md:{idx}")

@@ -199,7 +199,7 @@ def build_llms_txt(prof: ForkProfile, host: str, srv_port: int) -> str:
     res_lines = [f"- `{r['uri']}`: {r['name']}" for r in MCP_RESOURCES_SPEC]
     return "\n".join(
         [
-            f"# Luminara Browser v{APP_VERSION} — Dual Human + AI Agent Co-Browsing Engine & PiBot Team Hub",
+            f"# Luminara Browser v{APP_VERSION} - Dual Human + AI Agent Co-Browsing Engine & PiBot Team Hub",
             f"> Ungoogled-Chromium {prof.chromium_version}-1.1 hardened desktop browser + Luminara v4 Desktop Shell (`luminara-shell` / `Launch-Luminara-v4.cmd`) with Warm Atelier Precision UI, PiBot Multi-Bot Teams (`Pi`, `Remy`, `Dana`, `Research Team`), Multiplexed Loopback CDP (<1.5ms RTT), Blink AXTree + Shadow-DOM + OOPIF perception, W3C WebMCP (`navigator.modelContext`), Network Mutation Firewall (`Fetch.enable`), DPAPI/AEAD Vault, SQLite FTS5 Workspaces, Tab Hibernation, and {len(MCP_TOOLS_SPEC)}-Tool MCP v2.",
             "",
             "## Agent Control Endpoints",

@@ -339,6 +339,7 @@ class MCPGateway:
                 }
             elif method == "resources/list":
                 norm_p = (profile or "full").strip().lower()
+                # v4 backward compat: bare 'full' preserves exact 9 MCP_RESOURCES_SPEC; v5 profiles include V5 extras
                 result = {"resources": MCP_RESOURCES_SPEC if norm_p == "full" else (MCP_RESOURCES_SPEC + MCP_RESOURCES_V5_SPEC)}
             elif method == "resources/read":
                 result = self._read_resource(str(params.get("uri") or ""), identity=identity, role=role)

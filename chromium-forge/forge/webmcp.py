@@ -392,19 +392,21 @@ def build_invoke_webmcp_tool_js(tool_name: str, arguments: dict[str, Any], *, au
     }} else if (ftype === 'checkbox') {{
       field.checked = (typeof v === 'string') ? !['false', '0', 'no', 'off', ''].includes(v.trim().toLowerCase()) : Boolean(v);
     }} else {{
+      let assignVal = String(v);
       if (field.tagName === 'SELECT') {{
         const sVal = String(v);
         const sLow = sVal.trim().toLowerCase();
         const opts = Array.from(field.options || []);
         const hit = opts.find(o => o.value === sVal) || opts.find(o => o.value.toLowerCase() === sLow || (o.text || '').trim().toLowerCase() === sLow);
         if (!hit) return {{ ok: false, error: 'invalid_select_option', field: k, tool: toolName }};
+        assignVal = hit.value;
       }}
       const proto = field.tagName === 'TEXTAREA'
         ? window.HTMLTextAreaElement.prototype
         : (field.tagName === 'SELECT' ? window.HTMLSelectElement.prototype : window.HTMLInputElement.prototype);
       const desc = Object.getOwnPropertyDescriptor(proto, 'value');
-      if (desc && desc.set) desc.set.call(field, String(v));
-      else field.value = String(v);
+      if (desc && desc.set) desc.set.call(field, assignVal);
+      else field.value = assignVal;
     }}
     targetEl.dispatchEvent(new Event('input', {{ bubbles: true }}));
     targetEl.dispatchEvent(new Event('change', {{ bubbles: true }}));
@@ -615,7 +617,11 @@ class WebMCPBridge:
                     blocked_ports=_INTERNAL_CONTROL_PORTS | {self.cdp.port},
                 )
                 act_host = (urllib.parse.urlparse(act_url).hostname or "").rstrip(".").lower()
-                if page_host and not _is_loopback_or_unspecified_host(page_host):
+                if not page_host:
+                    raise CDPError(f"Blocked WebMCP form submission without page host for target: {act_url}")
+                if act_host.endswith((".local", ".internal", ".localhost")) or ("." not in act_host and ":" not in act_host and act_host != "localhost"):
+                    raise CDPError(f"Blocked WebMCP form submission to private/internal host: {act_host}")
+                if not _is_loopback_or_unspecified_host(page_host):
                     if _is_loopback_or_unspecified_host(act_host):
                         raise CDPError(f"Blocked cross-origin WebMCP form submission to loopback host: {act_host}")
                     try:

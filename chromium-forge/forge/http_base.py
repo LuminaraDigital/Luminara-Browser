@@ -12,11 +12,19 @@ Eliminates duplicated HTTP scaffolding across `studio.py` and `agent_server.py` 
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+import contextlib
+import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import ipaddress
 import json
 import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import secrets
+import socket
+import sqlite3
+import ssl
+import threading
 from typing import Any
 import urllib.parse
 
@@ -315,3 +323,139 @@ class LoopbackJSONHandler(BaseHTTPRequestHandler):
         self.send_response(204)
         self.write_cors_headers(is_preflight=True)
         self.end_headers()
+
+
+class SQLiteWALStore:
+    """Thread-safe SQLite WAL / `:memory:` base with 0o600 permissions, STRICT support, and closed guard."""
+
+    def __init__(self, db_path: str | Path, schema_sql: str, *, rlock: bool = True) -> None:
+        self._lock = threading.RLock() if rlock else threading.Lock()
+        self._closed = False
+        self._is_memory = str(db_path) == ":memory:"
+        if self._is_memory:
+            self.db_path: str | Path = ":memory:"
+            self._mem_conn: sqlite3.Connection | None = sqlite3.connect(":memory:", timeout=10.0, check_same_thread=False)
+            self._mem_conn.row_factory = sqlite3.Row
+        else:
+            resolved = Path(db_path).resolve()
+            resolved.parent.mkdir(parents=True, exist_ok=True)
+            self.db_path, self._mem_conn = resolved, None
+        with self._lock, self._connect() as conn:
+            if not self._is_memory:
+                conn.execute("PRAGMA journal_mode=WAL")
+            conn.executescript(schema_sql)
+        if not self._is_memory:
+            with contextlib.suppress(OSError):
+                os.chmod(self.db_path, 0o600)
+
+    @contextlib.contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        if self._closed:
+            raise RuntimeError(f"{type(self).__name__} is closed")
+        conn = self._mem_conn if self._mem_conn is not None else sqlite3.connect(str(self.db_path), timeout=10.0, check_same_thread=False)
+        if self._mem_conn is None:
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA busy_timeout=10000")
+            conn.execute("PRAGMA synchronous=NORMAL")
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            if self._mem_conn is None:
+                conn.close()
+
+    def close(self) -> None:
+        """Close any persistent in-memory SQLite connection and prevent further operations."""
+        with self._lock:
+            self._closed = True
+            if self._mem_conn is not None:
+                self._mem_conn.close()
+                self._mem_conn = None
+
+
+_CGNAT_NET = ipaddress.ip_network("100.64.0.0/10")
+
+
+def is_global_public_ip(ip_str: str) -> bool:
+    """Return True only if `ip_str` (unwrapping IPv4-mapped/6to4/Teredo) is globally routable."""
+    try:
+        ip = ipaddress.ip_address(ip_str.strip("[]"))
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        elif ip.sixtofour is not None or ip.teredo is not None:
+            return False
+    if isinstance(ip, ipaddress.IPv4Address) and ip in _CGNAT_NET:
+        return False
+    return bool(ip.is_global and not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified))
+
+
+def resolve_global_public_ips(
+    host: str, port: int, *, allow_loopback: bool = False, error_cls: type[Exception] = ValueError, dns_error_cls: type[Exception] | None = None,
+) -> list[str]:
+    """Resolve `host` and verify all A/AAAA addresses are public (unless `allow_loopback` explicitly opted in)."""
+    bare = host.strip("[]").lower().rstrip(".")
+    try:
+        ip = ipaddress.ip_address(bare)
+        if not allow_loopback and not is_global_public_ip(str(ip)):
+            raise error_cls(f"Blocked non-global IP address: {bare}")
+        return [str(ip)]
+    except ValueError:
+        pass
+    try:
+        infos = socket.getaddrinfo(bare, port, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise (dns_error_cls or error_cls)(f"DNS resolution failed for {bare!r}: {exc}") from exc
+    ips = sorted({str(i[4][0]) for i in infos if i and i[4]})
+    if not ips or (not allow_loopback and not all(is_global_public_ip(x) for x in ips)):
+        raise error_cls(f"Blocked DNS resolution to non-public IP for {bare!r}: {ips}")
+    return ips
+
+
+def pinned_http_get(
+    url: str, *, validate_fn: Any, headers: dict[str, str] | None = None, timeout_s: float = 8.0,
+    max_bytes: int = MAX_BODY_BYTES, max_redirects: int = 4, allow_loopback_initial: bool = False,
+    error_cls: type[Exception] = ValueError, dns_error_cls: type[Exception] | None = None,
+) -> dict[str, Any]:
+    """Execute GET pinned to verified public IPs with hop-by-hop SSRF redirect checks (loopback never enabled on redirect)."""
+    current_url, eff_timeout = url, max(0.5, float(timeout_s))
+    for hop in range(max_redirects + 1):
+        allow_loop = allow_loopback_initial and hop == 0
+        checked = validate_fn(current_url, allow_loopback=allow_loop)
+        parsed = urllib.parse.urlsplit(checked)
+        scheme, host = parsed.scheme.lower(), (parsed.hostname or "").strip().lower().rstrip(".")
+        port = parsed.port or (443 if scheme == "https" else 80)
+        ips = resolve_global_public_ips(host, port, allow_loopback=(allow_loop and host in ("localhost", "127.0.0.1", "::1")), error_cls=error_cls, dns_error_cls=dns_error_cls)
+        host_fmt = f"[{host}]" if ":" in host else host
+        host_hdr = f"{host_fmt}:{port}" if parsed.port else host_fmt
+        path_q = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
+        raw_sock = socket.create_connection((ips[0], port), timeout=eff_timeout)
+        sock, conn, resp = raw_sock, None, None
+        try:
+            if scheme == "https":
+                sock = ssl.create_default_context().wrap_socket(raw_sock, server_hostname=host)
+            conn = http.client.HTTPConnection(host_fmt, port, timeout=eff_timeout)
+            conn.sock = sock
+            conn.request("GET", path_q, headers={"Host": host_hdr, **(headers or {})})
+            resp = conn.getresponse()
+            status = int(resp.status)
+            if status in (301, 302, 303, 307, 308):
+                loc = resp.getheader("Location") or ""
+                if not loc:
+                    raise RuntimeError(f"Redirect HTTP {status} missing Location header")
+                current_url = urllib.parse.urljoin(checked, loc)
+                continue
+            body = resp.read(max_bytes + 1)
+            return {"url": checked, "status": status, "headers": {k.lower(): v for k, v in resp.getheaders()},
+                    "raw_bytes": body[:max_bytes], "truncated": len(body) > max_bytes, "pinned_ip": ips[0]}
+        finally:
+            for obj in (resp, conn, sock, raw_sock):
+                if obj is not None:
+                    with contextlib.suppress(OSError):
+                        obj.close()
+    raise RuntimeError(f"Exceeded max redirects ({max_redirects}) fetching {url}")

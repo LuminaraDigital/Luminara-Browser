@@ -497,6 +497,26 @@ return {{ discovered, invoked }};
         paused_top = bridge.call_page_tool("wire_top", {})
         self.assertEqual(paused_top["status"], "PAUSED_WEBMCP_APPROVAL")
 
+        # Empty page_host must fail closed for declarative form submission
+        cdp.queue({
+            "origin": "null",
+            "url": "",
+            "tools": [{
+                "name": "submit_no_host",
+                "description": "Submit local",
+                "inputSchema": {"type": "object", "properties": {}},
+                "source": "declarative_html",
+                "action_url": "http://127.0.0.1:8080/internal",
+                "origin": "null",
+            }],
+        })
+        with self.assertRaises(CDPError):
+            bridge.call_page_tool("submit_no_host", {})
+
+        # <select> case-insensitive label match selects actual option.value
+        inv_sel = build_invoke_webmcp_tool_js("form_country", {"country": "united states"})
+        self.assertIn("assignVal = hit.value", inv_sel)
+
 
 if __name__ == "__main__":
     unittest.main()
