@@ -1,0 +1,47 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.luminaradigital/luminara-search",
+  "title": "Luminara Search & Protocol OS",
+  "description": "Zero-dependency MIT universal AI agent search, live JS/WebMCP browser execution, and frozen 2-tool adaptive MCP gateway.",
+  "version": "5.0.0",
+  "repository": {
+    "url": "https://github.com/LuminaraDigital/Luminara-Browser",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "luminara-browser-forge",
+      "version": "5.0.0",
+      "runtimeHint": "python",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "-m"
+        },
+        {
+          "type": "positional",
+          "value": "forge"
+        },
+        {
+          "type": "positional",
+          "value": "mcp-stdio"
+        },
+        {
+          "type": "named",
+          "name": "--profile",
+          "value": "adaptive"
+        }
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "http://127.0.0.1:8796/api/agent/mcp?profile=adaptive"
+    }
+  ]
+}

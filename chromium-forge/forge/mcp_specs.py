@@ -7,6 +7,7 @@ from typing import Any
 from .agent_tools_100x import MCP_TOOLS_100X_SPEC
 from .agent_tools_flow import MCP_TOOLS_FLOW_SPEC
 from .agent_tools_v31 import MCP_RESOURCES_V31_SPEC, MCP_TOOLS_V31_SPEC
+from .agent_tools_v5 import MCP_TOOLS_V5_SPEC
 from .models import ForkProfile
 
 APP_VERSION = "4.0.0"
@@ -118,7 +119,61 @@ MCP_TOOLS_SPEC: list[dict[str, Any]] = [
     *MCP_TOOLS_100X_SPEC,
     *MCP_TOOLS_FLOW_SPEC,
     *MCP_TOOLS_V31_SPEC,
+    *MCP_TOOLS_V5_SPEC,
 ]
+
+MCP_PROMPTS_SPEC: list[dict[str, Any]] = [
+    {
+        "name": "deep_research_brief",
+        "description": "Plan and synthesize a cited multi-source research brief using Luminara Search and pooled highlights.",
+        "arguments": [{"name": "topic", "description": "Research topic or question", "required": True}],
+    },
+    {
+        "name": "verify_claim",
+        "description": "Fact-check a technical or factual claim against independent sources and flag contradictions.",
+        "arguments": [{"name": "claim", "description": "Claim statement to verify", "required": True}],
+    },
+    {
+        "name": "compare_tabs",
+        "description": "Compare open co-browsing tabs and structured workspace entities in a verification matrix.",
+        "arguments": [{"name": "criteria", "description": "Comparison dimensions", "required": False}],
+    },
+    {
+        "name": "extract_structured_table",
+        "description": "Extract clean tabular records from a target URL using WebMCP/agents.json/AXTree without vision bloat.",
+        "arguments": [{"name": "url", "description": "Target webpage URL", "required": True}],
+    },
+]
+
+
+def render_mcp_prompt(name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Render a reusable MCP prompt template safely for `prompts/get`."""
+    args = arguments or {}
+    pname = (name or "").strip()
+    if pname == "deep_research_brief":
+        topic = str(args.get("topic") or "").strip()
+        if not topic:
+            raise ValueError("Prompt 'deep_research_brief' requires argument 'topic'")
+        text = f"Research '{topic}' using web_search and deep_research. Cross-check primary institutions and cite signed sources."
+    elif pname == "verify_claim":
+        claim = str(args.get("claim") or "").strip()
+        if not claim:
+            raise ValueError("Prompt 'verify_claim' requires argument 'claim'")
+        text = f"Verify the claim '{claim}' via verify_claim. Report verdict, primary citations, and any source conflicts."
+    elif pname == "compare_tabs":
+        crit = str(args.get("criteria") or "features, pricing, limits").strip()
+        text = f"Discover tab tools and extract structured comparisons across open tabs along criteria: {crit}."
+    elif pname == "extract_structured_table":
+        url = str(args.get("url") or "").strip()
+        if not url:
+            raise ValueError("Prompt 'extract_structured_table' requires argument 'url'")
+        text = f"Inspect {url} via web_fetch / WebMCP / agents.json first before DOM extraction and return clean JSON rows."
+    else:
+        raise ValueError(f"Unknown MCP prompt: {name!r}")
+    return {
+        "description": next(p["description"] for p in MCP_PROMPTS_SPEC if p["name"] == pname),
+        "messages": [{"role": "user", "content": {"type": "text", "text": text}}],
+    }
 
 
 _V4_TEAM_HUB_ROUTES: tuple[str, ...] = (
@@ -144,7 +199,7 @@ def build_llms_txt(prof: ForkProfile, host: str, srv_port: int) -> str:
     res_lines = [f"- `{r['uri']}`: {r['name']}" for r in MCP_RESOURCES_SPEC]
     return "\n".join(
         [
-            f"# Luminara Browser v{APP_VERSION} — Dual Human + AI Agent Co-Browsing Engine & PiBot Team Hub",
+            f"# Luminara Browser v{APP_VERSION} - Dual Human + AI Agent Co-Browsing Engine & PiBot Team Hub",
             f"> Ungoogled-Chromium {prof.chromium_version}-1.1 hardened desktop browser + Luminara v4 Desktop Shell (`luminara-shell` / `Launch-Luminara-v4.cmd`) with Warm Atelier Precision UI, PiBot Multi-Bot Teams (`Pi`, `Remy`, `Dana`, `Research Team`), Multiplexed Loopback CDP (<1.5ms RTT), Blink AXTree + Shadow-DOM + OOPIF perception, W3C WebMCP (`navigator.modelContext`), Network Mutation Firewall (`Fetch.enable`), DPAPI/AEAD Vault, SQLite FTS5 Workspaces, Tab Hibernation, and {len(MCP_TOOLS_SPEC)}-Tool MCP v2.",
             "",
             "## Agent Control Endpoints",
@@ -201,6 +256,34 @@ def build_agent_manifest(prof: ForkProfile, host: str, srv_port: int, cdp_base_h
         "hitl_handoff_state": "PAUSED_HUMAN_HANDOFF",
         "receipt_prefix": "LUM-",
         "receipt_signature_scheme": "LUM-SIG-V2 (lum-hmac256)",
+        "capabilities": {"streaming": True, "pushNotifications": False, "stateTransitionHistory": True},
+        "defaultInputModes": ["text/plain", "application/json"],
+        "defaultOutputModes": ["text/plain", "application/json"],
+        "mcp_transports": ["stdio", "streamable-http", "sse"],
+        "skills": [{"id": t["name"], "name": t["name"], "description": t["description"]} for t in MCP_TOOLS_V5_SPEC],
         "tools": [t["name"] for t in MCP_TOOLS_SPEC],
         "resources": [r["uri"] for r in MCP_RESOURCES_SPEC],
     }
+
+
+def build_acp_agent_yml(prof: ForkProfile, host: str, srv_port: int) -> str:
+    """Build IBM/LF Agent Communication Protocol (`/.well-known/agent.yml`) offline discovery descriptor."""
+    lines = [
+        f"name: {prof.slug}",
+        f"display_name: {prof.brand_name}",
+        f"version: {APP_VERSION}",
+        "protocol: acp-1.0",
+        "license: MIT",
+        "transports:",
+        f"  mcp_streamable_http: http://{host}:{srv_port}/api/agent/mcp?profile=adaptive",
+        f"  mcp_sse: http://{host}:{srv_port}/api/agent/mcp/sse",
+        f"  agent_card: http://{host}:{srv_port}/.well-known/agent.json",
+        "  mcp_stdio: python -m forge mcp-stdio --profile adaptive",
+        "capabilities:",
+        "  - web_search",
+        "  - discover_tools",
+        "  - webmcp",
+        "  - co_browsing",
+        "  - signed_receipts",
+    ]
+    return "\n".join(lines) + "\n"

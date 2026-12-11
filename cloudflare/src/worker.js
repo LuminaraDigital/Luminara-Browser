@@ -1,14 +1,17 @@
 /**
- * Luminara Browser v4.0.0 — Cloudflare Edge Worker & Agent Discovery Router
- * Serves /api/health, /api/mcp-spec, /.well-known/agent.json, /llms.txt, /llms-full.txt, /robots.txt,
- * and static Warm Atelier Precision portal assets with strict security headers.
+ * Luminara Browser v5.0.0 - Cloudflare Edge Worker, Remote MCP Gateway & Agent Discovery Router
+ * Serves /mcp (Streamable HTTP), /mcp/sse + /mcp/messages (Legacy SSE), OAuth 2.1 + PKCE,
+ * /api/health, /api/mcp-spec, /.well-known/agent.json, /.well-known/agent.yml, /llms.txt,
+ * /llms-full.txt, /robots.txt, and static Warm Atelier Precision portal assets.
  */
 
+import { handleOAuthRoute } from "./oauth21.js";
+import { McpSessionDO } from "./session_do.js";
+import { SsrfBlockedError } from "./edge_search.js";
+import { MCP_PROTOCOL_VERSION, handleLegacySse, handleMcpRequest } from "./mcp_edge.js";
 import { BrowserNodeRelay, handleMeshRoute } from "./browserNodeRelay.js";
 
-export { BrowserNodeRelay };
-
-const MCP_PROTOCOL_VERSION = "2025-06-18";
+export { McpSessionDO, BrowserNodeRelay };
 
 const MCP_TOOLS = [
   "browser_list_tabs",
@@ -39,6 +42,13 @@ const MCP_TOOLS = [
   "browser_vrt_isolation",
   "browser_monitors",
   "browser_search_eval",
+  "discover_tools",
+  "execute_tool",
+  "web_search",
+  "web_fetch",
+  "deep_research",
+  "verify_claim",
+  "cognitive_memory",
 ];
 
 const MCP_RESOURCES = [
@@ -51,6 +61,8 @@ const MCP_RESOURCES = [
   "luminara://mutations/status",
   "luminara://security/sequences",
   "luminara://monitors/runs",
+  "luminara://edge/capabilities",
+  "luminara://edge/catalog",
 ];
 
 const V4_TEAM_HUB_ENDPOINTS = [
@@ -77,6 +89,10 @@ const BUILTIN_BOTS = [
   { id: "team-research", name: "Research Team", role: "Multi-Bot Coordinator" },
 ];
 
+const CORS_ALLOW_HEADERS =
+  "Content-Type, Accept, Authorization, Mcp-Session-Id, MCP-Protocol-Version, X-Luminara-Mesh-Secret, X-Luminara-Account-Id";
+const CORS_EXPOSE_HEADERS = "Mcp-Session-Id, MCP-Protocol-Version, WWW-Authenticate, Retry-After";
+
 function withSecurityHeaders(res, extra = {}) {
   const headers = new Headers(res.headers);
   headers.set(
@@ -98,6 +114,13 @@ function withSecurityHeaders(res, extra = {}) {
     status: res.status,
     statusText: res.statusText,
     headers,
+  });
+}
+
+function withCorsAndSecurity(res) {
+  return withSecurityHeaders(res, {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Expose-Headers": CORS_EXPOSE_HEADERS,
   });
 }
 
@@ -128,35 +151,88 @@ function textResponse(body, contentType = "text/plain; charset=utf-8", status = 
   );
 }
 
+function buildAcpAgentYml(origin, version) {
+  return [
+    "name: luminara-browser",
+    "display_name: Luminara Browser",
+    `version: ${version}`,
+    "protocol: acp-1.0",
+    "license: MIT",
+    "transports:",
+    `  mcp_streamable_http: ${origin}/mcp?profile=adaptive`,
+    `  mcp_sse: ${origin}/mcp/sse`,
+    `  mcp_messages: ${origin}/mcp/messages`,
+    `  agent_card: ${origin}/.well-known/agent.json`,
+    `  oauth_protected_resource: ${origin}/.well-known/oauth-protected-resource`,
+    `  oauth_authorization_server: ${origin}/.well-known/oauth-authorization-server`,
+    "capabilities:",
+    "  - web_search",
+    "  - web_fetch",
+    "  - discover_tools",
+    "  - webmcp",
+    "  - co_browsing",
+    "  - signed_receipts",
+    "",
+  ].join("\n");
+}
+
 export default {
-  async fetch(request, env) {
-    const res = await this._route(request, env);
-    if (request.method === "HEAD" && res.body !== null) {
-      return new Response(null, { status: res.status, statusText: res.statusText, headers: res.headers });
+  async fetch(request, env = {}, ctx = {}, extraOpts = {}) {
+    try {
+      const res = await this._route(request, env, ctx, extraOpts);
+      if (request.method === "HEAD" && res.body !== null) {
+        return new Response(null, { status: res.status, statusText: res.statusText, headers: res.headers });
+      }
+      return res;
+    } catch (err) {
+      if (err instanceof SsrfBlockedError || err?.code === "SSRF_BLOCKED") {
+        return withCorsAndSecurity(jsonResponse({ error: err.message, status: "SSRF_BLOCKED" }, 403));
+      }
+      return withCorsAndSecurity(jsonResponse({ error: "internal_error" }, 500));
     }
-    return res;
   },
 
-  async _route(request, env) {
+  async _route(request, env, ctx, extraOpts) {
     const url = new URL(request.url);
     const path = url.pathname;
-    const version = env.APP_VERSION || "4.0.0";
+    const version = env.APP_VERSION || "5.0.0";
     const chromiumPatchTrack = env.CHROMIUM_BASE || "157.0.8103.78-1.1";
     const portableBinaryBase = env.PORTABLE_BINARY_BASE || "157.0.8103.50-1.1";
     const repo = env.GITHUB_REPO || "https://github.com/LuminaraDigital/Luminara-Browser";
     const localMcp = env.LOCAL_MCP_ENDPOINT || "http://127.0.0.1:8796/api/agent/mcp";
 
     if (request.method === "OPTIONS") {
+      if (path === "/oauth/authorize") {
+        return withSecurityHeaders(new Response(null, { status: 204 }), {
+          "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+        });
+      }
       return withSecurityHeaders(new Response(null, { status: 204 }), {
         "Access-Control-Allow-Origin": "*",
-        "Access-Control-Allow-Methods": "GET, POST, HEAD, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type, Accept, Authorization, X-Luminara-Mesh-Secret, X-Luminara-Account-Id",
+        "Access-Control-Allow-Methods": "GET, POST, DELETE, HEAD, OPTIONS",
+        "Access-Control-Allow-Headers": CORS_ALLOW_HEADERS,
+        "Access-Control-Expose-Headers": CORS_EXPOSE_HEADERS,
         "Access-Control-Max-Age": "86400",
       });
     }
 
     if (path.startsWith("/mesh/")) {
       return handleMeshRoute(request, env);
+    }
+
+    const oauthRes = await handleOAuthRoute(request, env, url);
+    if (oauthRes) {
+      return path === "/oauth/authorize" ? withSecurityHeaders(oauthRes) : withCorsAndSecurity(oauthRes);
+    }
+
+    if (path === "/mcp") {
+      const mcpRes = await handleMcpRequest(request, env, ctx, extraOpts);
+      return withCorsAndSecurity(mcpRes);
+    }
+
+    if (path === "/mcp/sse" || path === "/mcp/messages") {
+      const sseRes = await handleLegacySse(request, env, ctx, extraOpts);
+      return withCorsAndSecurity(sseRes);
     }
 
     if (request.method !== "GET" && request.method !== "HEAD") {
@@ -187,6 +263,8 @@ export default {
           mcp_resource_count: MCP_RESOURCES.length,
           team_hub_endpoint_count: V4_TEAM_HUB_ENDPOINTS.length,
           builtin_bot_count: BUILTIN_BOTS.length,
+          remote_mcp_endpoint: `${url.origin}/mcp`,
+          oauth_protected_resource: `${url.origin}/.well-known/oauth-protected-resource`,
           v4_desktop_shell: "Launch-Luminara-v4.cmd",
           desktop_host: "LuminaraBrowser.exe",
           app_user_model_id: "Luminara.Browser.Desktop",
@@ -211,6 +289,9 @@ export default {
           chromium_patch_track: chromiumPatchTrack,
           portable_binary_base: portableBinaryBase,
           local_endpoint: localMcp,
+          remote_endpoint: `${url.origin}/mcp`,
+          remote_sse_endpoint: `${url.origin}/mcp/sse`,
+          oauth_metadata: `${url.origin}/.well-known/oauth-protected-resource`,
           cdp_target: "http://127.0.0.1:9229",
           v4_desktop_shell: "Launch-Luminara-v4.cmd",
           desktop_host: "LuminaraBrowser.exe",
@@ -249,11 +330,15 @@ export default {
           suite_mcp_endpoint: env.SUITE_MCP_ENDPOINT || "https://luminarasuite.com/mcp",
           local_daemon: "http://127.0.0.1:8796",
           mcp_endpoint: localMcp,
+          remote_mcp_endpoint: `${url.origin}/mcp?profile=adaptive`,
+          remote_mcp_sse: `${url.origin}/mcp/sse`,
+          oauth_protected_resource: `${url.origin}/.well-known/oauth-protected-resource`,
+          oauth_authorization_server: `${url.origin}/.well-known/oauth-authorization-server`,
           mcp_protocol_version: MCP_PROTOCOL_VERSION,
           desktop_lifecycle_endpoints: DESKTOP_LIFECYCLE_ENDPOINTS,
           v4_team_hub_endpoints: V4_TEAM_HUB_ENDPOINTS,
           builtin_bots: BUILTIN_BOTS,
-          auth_scheme: "Loopback Host+UI-Key + Optional Bearer LUMINARA_AGENT_TOKEN",
+          auth_scheme: "OAuth 2.1 + PKCE S256 (Remote Edge) | Loopback Host+UI-Key (Local)",
           hitl_handoff_state: "PAUSED_HUMAN_HANDOFF",
           receipt_prefix: "LUM-",
           receipt_signature_scheme: "LUM-SIG-V2 (lum-hmac256)",
@@ -265,33 +350,31 @@ export default {
       );
     }
 
+    if (path === "/.well-known/agent.yml") {
+      return textResponse(buildAcpAgentYml(url.origin, version), "text/yaml; charset=utf-8", 200, {
+        "Access-Control-Allow-Origin": "*",
+      });
+    }
+
     if (path === "/llms.txt" || path === "/llms-full.txt") {
       const baseDoc = [
         `# Luminara Browser v${version}`,
-        `> Privacy-hardened Ungoogled-Chromium (patch track ${chromiumPatchTrack} · portable binary base ${portableBinaryBase}) fused with the Luminara v4 Warm Atelier Native Desktop Shell (\`Launch-Luminara-v4.cmd\`) and PiBot Multi-Bot Teams for simultaneous Human + AI Agent co-browsing via Multiplexed Loopback CDP (:9229) and ${MCP_TOOLS.length}-Tool MCP v2 (:8796).`,
+        `> Privacy-hardened Ungoogled-Chromium (patch track ${chromiumPatchTrack} · portable binary base ${portableBinaryBase}) fused with the Luminara v4 Warm Atelier Native Desktop Shell (\`Launch-Luminara-v4.cmd\`) and Cloudflare Edge Remote MCP Gateway.`,
         "",
         "## Core Capabilities",
         "- Warm Atelier Precision v4 Native Desktop Shell (`Launch-Luminara-v4.cmd` / `luminara-shell/`): 3-Zone Spatial OS with adaptive Light/Dark modes, 60/120fps `WebContentsView` tabs, working private omnibox, interactive Privacy Shield, and isolated Spaces.",
-        "- PiBot Multi-Bot Teams & Team Hub (`forge/agent_team_hub.py`): Built-in `Pi` (General Assistant), `Remy` (Web Researcher), `Dana` (Data & Memory Analyst), and `Research Team` coordinator with encrypted local LLM config (Ollama, OpenRouter, Gemini, Anthropic, OpenAI, Custom), Approval Inbox, Teach Recorder, and Cross-Tab Live Lens.",
+        "- Remote Cloudflare Edge MCP Gateway (`/mcp` Streamable HTTP `2025-06-18` + `/mcp/sse` Legacy SSE): OAuth 2.1 + PKCE `S256` + RFC 7591 DCR, Durable Object session affinity & sliding-window rate limiter, adaptive 2-tool prefix (`discover_tools`, `execute_tool`), zero-key vertical search, and SSRF-hardened fetch.",
+        "- PiBot Multi-Bot Teams & Team Hub (`forge/agent_team_hub.py`): Built-in `Pi`, `Remy`, `Dana`, and `Research Team` coordinator with encrypted local LLM config, Approval Inbox, Teach Recorder, and Cross-Tab Live Lens.",
         "- Zero Google Telemetry & Interactive Privacy Shield v3: `.void0` domain trap + `trk:` protocol sink + 30k DNR tracker rules + query-param stripping + eTLD+1 deterministic farbling.",
         "- Simultaneous Co-Browsing: Humans and MCP v2 AI agents share live tabs via `TabLeaseManager` + `MultiplexedCDPPool` (`<1.5ms` RTT) with 1-click Human Takeover.",
-        "- Hybrid Perception & Iframe/Dialog Supervision: Blink `AXTree` + Shadow-DOM + OOPIF traversal + Set-of-Marks `[1..N]` indexing + stable `[ref=eN]` outline + non-blocking JS Dialog Supervisor.",
-        "- Origin-Pinned DPAPI/AEAD Model-Blind Vault: Injects credentials & RFC 6238 TOTP codes over loopback CDP after synchronous origin verification without exposing secrets to prompts or logs.",
-        "- Zero-Context AST Pipeline Sandbox & Self-Improving CAS Playbooks: Multi-step Python/declarative pipelines in 1 turn + zero-LLM replay + `expected_revision` rollback.",
-        "- W3C WebMCP, Numbat Sequence Guard & Hermetic VRT: Structured `navigator.modelContext` tools + `Fetch.enable` savepoint approval + multi-step exfil chain blocking (`CASE-*.zip`) + declared-origin PNG visual regression.",
-        "- Fenced Web Monitors, Multi-Provider Search Eval & SQLite FTS5 Workspaces: `lease_epoch` monitors, exact `Decimal` CostLedger, `4.5x+` parallel throughput, tab hibernation, and 50-slot Undo/Redo.",
-        "- Cryptographic Accountability & Binary-Safe Redaction: Hash-chained + HMAC-signed `LUM-*` receipts (`/api/agent/ledger/verify`) scrubbed via `LuminaraRedactor`.",
-        "- Native Win32 Desktop Host (`LuminaraBrowser.exe`): Zero-console Rust GUI supervisor (`Luminara.Browser.Desktop`), Win32 Job-Object orphan-free lifecycle, System Tray takeover/firewall alerts, SDDL-locked Named Pipe single-instance routing, and zero-UAC per-user Windows installer (`%LOCALAPPDATA%\\Programs\\Luminara Browser`).",
+        "- Origin-Pinned DPAPI/AEAD Model-Blind Vault, AST Pipeline Sandbox, CAS Playbooks, W3C WebMCP, Sequence Guard & Hermetic VRT.",
         "",
         "## Quickstart & Endpoints",
         `- Repository & Releases: ${repo}`,
-        "- Luminara v4 Desktop Shell: `Launch-Luminara-v4.cmd` (`luminara-shell/`)",
-        "- Portable / Per-User Chromium Host: `LuminaraBrowser.exe` / `Launch-Luminara-Browser.cmd`",
+        `- Remote Edge MCP (OAuth 2.1): POST ${url.origin}/mcp?profile=adaptive`,
+        `- OAuth Protected Resource (RFC 9728): ${url.origin}/.well-known/oauth-protected-resource`,
         `- Local MCP v2 JSON-RPC (${MCP_PROTOCOL_VERSION}): POST ${localMcp}`,
-        "- Local v4 Team Hub REST: " + V4_TEAM_HUB_ENDPOINTS.join(" · "),
-        "- Local Desktop Heartbeat & Human Takeover: GET /api/agent/desktop/status · POST /api/agent/desktop/takeover · POST /api/agent/shutdown",
-        "- Local Forge Studio: http://127.0.0.1:8795",
-        "- Edge Agent Manifest: /.well-known/agent.json",
+        "- Edge Agent Manifests: /.well-known/agent.json · /.well-known/agent.yml",
         "- Edge MCP Spec: /api/mcp-spec",
       ];
       if (path === "/llms-full.txt") {
@@ -310,18 +393,17 @@ export default {
           ...MCP_RESOURCES.map((r) => `- \`${r}\``),
           "",
           "## CLI Commands",
-          "- `Launch-Luminara-v4.cmd` (Start Luminara v4 Native Spatial Desktop Shell)",
+          "- `Launch-Luminara-v4.cmd` (Start Luminara Native Spatial Desktop Shell)",
           "- `luminara-forge build-portable`",
           "- `luminara-forge build-desktop`",
           "- `luminara-forge install-desktop`",
           "- `luminara-forge uninstall-desktop`",
           "- `luminara-forge desktop-status`",
           "- `luminara-forge agent-daemon --port 8796 --cdp-port 9229`",
-          "- `luminara-forge verify-arch` (SPACE + Codescythe Architecture Ratchet)",
-          "- `luminara-forge verify-upstream-patches` (Zero-fuzz C++ patch gate)",
-          "- `luminara-forge verify-rea` (21/21 REA Reconstruction Gate)",
-          "- `luminara-forge benchmark` (AB-01..AB-08 Live A/B Suite)",
-          "- `luminara-forge benchmark-100x` (BM-01..BM-06 100x Engine Suite)"
+          "- `luminara-forge mcp-stdio --profile adaptive`",
+          "- `luminara-forge verify-arch`",
+          "- `luminara-forge validate-plugins`",
+          "- `luminara-forge eval-frontier`"
         );
       }
       return textResponse(baseDoc.join("\n") + "\n", "text/markdown; charset=utf-8", 200, {
@@ -364,7 +446,6 @@ export default {
       return textResponse(robots);
     }
 
-    // Never fall through to SPA index.html for unknown /api/* endpoints
     if (path.startsWith("/api/")) {
       return jsonResponse({ error: "Not found", path }, 404);
     }

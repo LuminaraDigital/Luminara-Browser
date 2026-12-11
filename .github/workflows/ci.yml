@@ -59,6 +59,8 @@ jobs:
           luminara-forge verify-upstream-patches
           luminara-forge verify-rea --static-only
           luminara-forge benchmark-100x
+          luminara-forge validate-plugins
+          luminara-forge eval-frontier --offline
           mkdir -p "$RUNNER_TEMP/lum-standalone"
           (cd "$RUNNER_TEMP/lum-standalone" && luminara-forge --forge-root "$RUNNER_TEMP/lum-standalone" init && luminara-forge --forge-root "$RUNNER_TEMP/lum-standalone" verify-arch && luminara-forge --forge-root "$RUNNER_TEMP/lum-standalone" desktop-status && luminara-forge --forge-root "$RUNNER_TEMP/lum-standalone" --core-repo "$GITHUB_WORKSPACE/ungoogled-chromium" --windows-repo "$GITHUB_WORKSPACE/ungoogled-chromium-windows" verify-rea --static-only && luminara-forge --forge-root "$RUNNER_TEMP/lum-standalone" verify-upstream-patches)
 
@@ -115,4 +117,6 @@ jobs:
 
       - name: Validate Cloudflare Worker & Static Assets bundle (--dry-run)
         if: matrix.os == 'ubuntu-latest'
-        run: npx --yes wrangler@4 deploy --dry-run --outdir /tmp/cf-dry-run
+        run: |
+          node --test cloudflare/tests/edge_gateway.test.mjs
+          npx --yes wrangler@4 deploy --dry-run --outdir /tmp/cf-dry-run

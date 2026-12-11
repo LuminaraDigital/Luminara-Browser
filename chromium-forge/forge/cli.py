@@ -24,10 +24,13 @@ from .chromium_src import (
 from .customizer import compile_fork_overlay
 from .desktop_build import build_desktop_host
 from .desktop_installer import get_desktop_status, install_desktop_app, uninstall_desktop_app
+from .frontier_eval import run_frontier_eval_suite
+from .mcp_gateway import run_mcp_stdio
 from .mesh_bridge import DEFAULT_MESH_HUB_URL, get_mesh_status, pair_mesh_node, run_mesh_node
 from .models import ForkProfile
 from .monitors_eval import MonitorEvalEngine
 from .patcher import audit_patch_directory
+from .plugin_validator import validate_all_repo_plugins
 from .portable import assemble_portable_distribution
 from .rea_harvester import harvest_perplexity_rea_evidence
 from .studio import run_studio_server
@@ -113,7 +116,7 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(
         prog="forge",
-        description="Luminara Browser Forge v4.0.0 — Clean-room Ungoogled-Chromium, PiBot Teams & 28-Tool MCP v2 Co-Browsing Engine",
+        description="Luminara Browser Forge v5.0.0 - Clean-room Ungoogled-Chromium, PiBot Teams & 34-Tool MCP v2 Search OS",
     )
     parser.add_argument("--forge-root", type=Path, default=None)
     parser.add_argument("--core-repo", type=Path, default=None)
@@ -162,6 +165,14 @@ def main(argv: list[str] | None = None) -> int:
     p_agent.add_argument("--port", type=int, default=8796)
     p_agent.add_argument("--cdp-port", type=int, default=9229)
 
+    p_mcp_stdio = sub.add_parser("mcp-stdio", help="Run Luminara 4-primitive MCP gateway over newline-delimited stdio")
+    p_mcp_stdio.add_argument("--forge-root", type=Path, default=None)
+    p_mcp_stdio.add_argument("--profile", choices=("adaptive", "search", "browse", "full"), default=None)
+    p_mcp_stdio.add_argument("--daemon-url", default="")
+
+    p_val_plug = sub.add_parser("validate-plugins", parents=[sub_common], help="Validate all agent plugin manifests and MCP configs against official 1.0.0 JSON schemas")
+    p_val_plug.add_argument("--repo-root", type=Path, default=None)
+
     p_sparse = sub.add_parser("sync-chromium-sparse", parents=[sub_common], help="Blobless sparse checkout of upstream chromium/chromium (<150 MB)")
     p_sparse.add_argument("--dest", type=Path, default=None)
     p_sparse.add_argument("--tag", default=None)
@@ -196,6 +207,11 @@ def main(argv: list[str] | None = None) -> int:
     p_eval = sub.add_parser("eval-search", parents=[sub_common], help="Run multi-provider Search/Extraction Eval Suite with Decimal CostLedger")
     p_eval.add_argument("--suite", default="extraction")
     p_eval.add_argument("--providers", default="luminara,perplexity,gemini")
+
+    p_front = sub.add_parser("eval-frontier", parents=[sub_common], help="Run v5 Frontier Eval Suite (BoR, Prompt-Cache USD, BRIDGE, Temporal Cutoff, Judge)")
+    p_front.add_argument("--out-json", type=Path, default=None)
+    p_front.add_argument("--out-md", type=Path, default=None)
+    p_front.add_argument("--offline", action="store_true")
 
     p_bdesk = sub.add_parser("build-desktop", parents=[sub_common], help="Compile native Rust Win32 LuminaraBrowser.exe host & verify PE/resources")
     p_bdesk.add_argument("--debug", action="store_true", help="Build debug profile instead of optimized release")
@@ -247,6 +263,11 @@ def main(argv: list[str] | None = None) -> int:
         from .shell_bridge import main as run_shell_bridge
         run_shell_bridge(args.recipe_dir)
         return 0
+    if args.command == "mcp-stdio":
+        env_prof = (os.environ.get("LUMINARA_MCP_DEFAULT_PROFILE") or "adaptive").strip().lower()
+        eff_prof = args.profile or (env_prof if env_prof in ("adaptive", "search", "browse", "full") else "adaptive")
+        eff_root = (args.forge_root or init_forge).resolve()
+        return run_mcp_stdio(eff_root, profile=eff_prof, daemon_url=args.daemon_url)
     forge_root, def_core_for_root, def_win_for_root = _default_paths(args.forge_root or init_forge)
     core_repo = (args.core_repo or def_core_for_root).resolve()
     win_repo = (args.windows_repo or def_win_for_root).resolve()
@@ -432,6 +453,12 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(rep, indent=2))
         return 0 if rep["ok"] else 1
 
+    if args.command == "validate-plugins":
+        rroot = args.repo_root.resolve() if args.repo_root else (forge_root.parent if (forge_root.parent / "plugins").is_dir() else forge_root)
+        rep = validate_all_repo_plugins(rroot)
+        print(json.dumps(rep, indent=2))
+        return 0 if rep["ok"] else 1
+
     if args.command == "eval-search":
         provs = [p.strip() for p in str(args.providers).split(",") if p.strip()]
         eng = MonitorEvalEngine(forge_root / "outputs" / "monitors_eval.sqlite3")
@@ -472,6 +499,16 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "desktop-status":
         rep = get_desktop_status(forge_root, install_dir=args.install_dir)
+        print(json.dumps(rep, indent=2))
+        return 0 if rep["ok"] else 1
+
+    if args.command == "eval-frontier":
+        rep = run_frontier_eval_suite(
+            forge_root,
+            out_json=args.out_json,
+            out_md=args.out_md,
+            include_live_third_party=not bool(args.offline),
+        )
         print(json.dumps(rep, indent=2))
         return 0 if rep["ok"] else 1
 

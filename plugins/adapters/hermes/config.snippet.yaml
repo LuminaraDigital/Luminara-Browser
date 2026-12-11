@@ -1,0 +1,21 @@
+# Luminara Search & Protocol OS v5 snippet for ~/.hermes/config.yaml
+# MIT License
+
+web:
+  search_backend: exa
+  extract_backend: exa
+
+env:
+  EXA_BASE_URL: "http://127.0.0.1:8796/v1/exa"
+
+mcp_servers:
+  luminara-search:
+    command: python
+    args:
+      - "-m"
+      - "forge"
+      - "mcp-stdio"
+      - "--profile"
+      - "adaptive"
+  luminara-search-http:
+    url: "http://127.0.0.1:8796/api/agent/mcp?profile=adaptive"

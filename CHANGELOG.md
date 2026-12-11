@@ -1,6 +1,18 @@
 # Changelog
 
-## Unreleased
+## v5.0.0 - Luminara Search & Protocol OS (Unreleased)
+
+- Add Protocol Security Firewall (`forge/protocol_security.py`): tool-poisoning scanner, SHA-256 anti-rug-pull pinning, origin-namespace isolation, `ContextDesensitizer`, and `IdentityToolACL`.
+- Add W3C WebMCP (`document.modelContext` + `navigator.modelContext`, `waitForToolsUntil`, `AbortSignal`) and RFC-style `agents.json` + OpenAPI-to-MCP compiler (`forge/webmcp.py`, `forge/agents_json.py`).
+- Add KV-cache-safe Adaptive Tool Discovery (`forge/tool_discovery.py`) with BoR selectivity bit controller (`[discover_tools, web_search]` frozen 2-tool prefix), Hybrid RRF + collision dampening, and Prerequisite DAG resolver.
+- Add 4-primitive Transport-Agnostic MCP Gateway (`forge/mcp_gateway.py`) supporting `python -m forge mcp-stdio`, Streamable HTTP (`2025-06-18`), legacy HTTP+SSE, `prompts`, `sampling`, `resources`, and session-scoped cancellation, plus `forge/plugin_validator.py` and multi-platform plugin adapters (`validate-plugins`).
+- Add zero-key Search Discovery (`forge/search_discovery.py`), Tabular RL Tier/Timing Router (`forge/rl_router.py`), 6-Tier Escalating Fetcher (`forge/search_fetch.py`), and Pooled Highlights + `LUM-SIG-V2` Citation Signing (`forge/search_rank.py`).
+- Add Bi-Temporal FTS5 Cognitive Memory (`forge/cognitive_memory.py`) with `[t_valid_ms, t_invalid_ms]` cutoff filtering & Ebbinghaus retention, and WAP Semantic Playbook Replay (`forge/wap_replay.py`) with CAS revision locks.
+- Add Local-SLM Swarm Research (`forge/swarm_research.py`) with DAG strategies, TTS budgets, BRIDGE fact-conflict verification, Typed `decisions` (`noul`/`choice`/`score`), Local Websets, and PXP steering; plus Drop-In Exa/Tavily/OpenAI Compat REST APIs and delta-deduped Search Monitors (`forge/compat_api.py`).
+- Add Cloudflare Edge Remote MCP Gateway (`cloudflare/src/{oauth21,session_do,edge_search,mcp_edge,worker}.js`) with RFC 9728/8414 OAuth 2.1 PKCE, `McpSessionDO` owner-bound SSE/rate limiting (`429`), and strict IPv4/IPv6 SSRF protection (`403`).
+- Add Frontier Evaluation Harness (`python -m forge eval-frontier`) with BoR bits, `Decimal` prompt-cache USD savings, temporal-cutoff anti-hallucination, position-swapped judge symmetry, and deterministic no-em-dash CI guard.
+
+## Unreleased (v4 Baseline)
 
 - Add a portable Chromium shared-tab regression and a reproducible 100-page catalog benchmark with per-source results, held-out fixtures and comparison of paired runs.
 - Add read-only tab sharing to the portable New Tab page and the v4 shell tab menu. Local REST and MCP clients can read the selected document until takeover, revocation, expiration or navigation.

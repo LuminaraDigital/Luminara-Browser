@@ -24,7 +24,7 @@ new_sqlite_classes = ["BrowserNodeRelay"]
 
 [vars]
 APP_NAME = "Luminara Browser"
-APP_VERSION = "4.1.0"
+APP_VERSION = "5.0.0"
 CHROMIUM_BASE = "157.0.8103.78-1.1"
 PORTABLE_BINARY_BASE = "157.0.8103.50-1.1"
 LOCAL_MCP_ENDPOINT = "http://127.0.0.1:8796/api/agent/mcp"
@@ -32,3 +32,14 @@ GITHUB_REPO = "https://github.com/LuminaraDigital/Luminara-Browser"
 SUITE_URL = "https://luminarasuite.com"
 SUITE_MCP_ENDPOINT = "https://luminarasuite.com/mcp"
 BROWSER_CUSTOM_DOMAIN = "https://browser.luminarasuite.com"
+
+# Production OAuth 2.1 HMAC signing secret (REQUIRED: set via `npx wrangler secret put LUMINARA_OAUTH_SECRET`).
+# Fail-closed by default (503) if omitted. Set `LUMINARA_ALLOW_EPHEMERAL_OAUTH = "1"` ONLY for local/dev fallback.
+
+[[durable_objects.bindings]]
+name = "MCP_SESSIONS"
+class_name = "McpSessionDO"
+
+[[migrations]]
+tag = "v2-mcp-session-do"
+new_sqlite_classes = ["McpSessionDO"]

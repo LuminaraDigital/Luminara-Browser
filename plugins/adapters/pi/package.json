@@ -1,0 +1,19 @@
+{
+  "name": "@luminara/pi-search",
+  "version": "5.0.0",
+  "description": "Luminara Search & Protocol OS v5 adaptive search extension and skill adapter for Pi.",
+  "license": "MIT",
+  "type": "module",
+  "keywords": [
+    "pi",
+    "luminara",
+    "search",
+    "mcp",
+    "webmcp",
+    "exa"
+  ],
+  "pi": {
+    "extensions": ["./index.mjs"],
+    "skills": ["../../luminara-search/skills/luminara-search"]
+  }
+}
