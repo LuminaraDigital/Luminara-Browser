@@ -19,6 +19,7 @@ Turn Luminara Browser v4.0.0 into a 100% MIT-pure, zero-dependency universal AI 
   1. Core `chromium-forge/forge/*.py` remains 100% pure Python `>=3.11` stdlib (`dependencies = []`, `arch_ratchet.py`); dense neural vectors leverage local Ollama `/api/embeddings` via stdlib HTTP with deterministic stdlib TF-IDF/BM25 fallback offline.
   2. Bare `POST /api/agent/mcp` preserves full `MCP_TOOLS_SPEC` for v4 backward compatibility; `?profile=adaptive`, `mcp-stdio`, plugin manifests, and Cloudflare `/mcp` serve the frozen 2-tool KV-cache-safe prefix.
   3. Live Meta Muse / OpenAI Dots internal cloud schemas not publicly published remain marked `ResidualUnknown` while covered by standard OAuth 2.1 + Streamable HTTP MCP + OpenAPI 3.1.
+  4. Note on skills: `skills/luminara-browser/*` remains byte-locked to host mirrors per `test_luminara_core_pillars.py`; v5 skill docs live in `plugins/luminara-search/skills/luminara-search/SKILL.md`.
 - **Risks & Mitigations**: Zero-key SERP rate limits -> vertical APIs + local cache + circuit breakers (zero CAPTCHA bypass); line-count ceiling (1,000L) -> all new modules `< 650`L; Cloudflare edge abuse -> OAuth 2.1 + DO rate limiter + SSRF blocklist.
 - **One-Way Doors (Blocked Pending Approval)**: Push to GitHub remote, merge to `main`, live `wrangler deploy`, package publish, destructive file deletion.
 - **Two-Way Doors (Auto-Executed with Gates)**: Feature branch commits, new stdlib Forge modules/tests, `plugin.json`/`mcp.json` manifests, `wrangler deploy --dry-run`, wheel install test.
@@ -32,8 +33,9 @@ Turn Luminara Browser v4.0.0 into a 100% MIT-pure, zero-dependency universal AI 
 | **Phase 3** | Done | `verify-arch` (87 modules, 0 violations), `validate-plugins` (12/12 OK), `verify-rea --static-only` (21/21), `verify-upstream-patches` (4/4), `unittest` (224/224 OK, 257.8s, 0 skips) | APPROVE after 6 fixes + model_view fence fix (Phase 3 Ponytail Reviewer) | `05a8943` |
 | **Phase 4** | Done | `verify-arch` (89 modules, 0 violations), `validate-plugins` (12/12 OK), `verify-rea --static-only` (14/14), `verify-upstream-patches` (4/4), `unittest` (243/243 OK, 256.4s, 0 skips) | APPROVE after secret/PII scrubbing, close() guard, CAS & MCP compat fixes (Phase 4 Ponytail Reviewer) | `2fad915` |
 | **Phase 5** | Done | `verify-arch` (91 modules, 0 violations), `validate-plugins` (12/12 OK), `verify-rea --static-only` (14/14), `verify-upstream-patches` (4/4), `unittest -W error` (256/256 OK, 222.1s, 0 skips) | APPROVE after 5 required + 6 optional hardening fixes (Phase 5 Ponytail Reviewer) | `c3db056` |
-| **Phase 6** | Done | `node --test cloudflare/tests/edge_gateway.test.mjs` (8/8 pass, 146.8ms), `wrangler@4 deploy --dry-run` (79.37 KiB / gzip 20.60 KiB w/ `McpSessionDO`), `verify-arch` (99 files, 0 violations), `test_luminara_core_pillars` + `test_mcp_gateway` (15/15 OK) | APPROVE after 10 required + 5 optional OAuth/DO/SSRF fixes (Phase 6 Ponytail Reviewer) | Pending -> next commit |
-| **Phase 7 & Final** | Pending | | Pending | Pending |
+| **Phase 6** | Done | `node --test cloudflare/tests/edge_gateway.test.mjs` (8/8 pass, 146.8ms), `wrangler@4 deploy --dry-run` (79.37 KiB / gzip 20.60 KiB w/ `McpSessionDO`), `verify-arch` (99 files, 0 violations), `test_luminara_core_pillars` + `test_mcp_gateway` (15/15 OK) | APPROVE after 10 required + 5 optional OAuth/DO/SSRF fixes (Phase 6 Ponytail Reviewer) | `2d8e999` |
+| **Phase 7** | Done | `verify-arch` (92 modules, 100 files, 0 violations), `validate-plugins` (12/12 OK), `eval-frontier --offline` (`hit_at_1=1.0`, `mrr=1.0`, `avg_bor_bits=2.6025`, `0` future leakage, swap symmetry OK), live `mcp-stdio` & HTTP (`200`/`400`/`403`/`404` & `SUPPORTED`), `unittest -W error` (260/260 OK, 217.5s, 0 skips) | APPROVE after 3 required + 5 optional fixes (Phase 7 Ponytail Reviewer) | Pending -> next commit |
+| **Final Release Gate** | Pending | | Pending | Pending |
 
 ---
 

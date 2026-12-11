@@ -48,7 +48,7 @@ MCP_TOOLS_V5_SPEC: list[dict[str, Any]] = [
     },
     {
         "name": "web_search",
-        "description": "Zero-API-key multi-source web discovery (vertical APIs, open tabs, local FTS5 workspace, CDP SERP) with pooled highlights and signed citations.",
+        "description": "Zero-API-key multi-source web search and discovery across vertical APIs (arXiv, PubMed, GitHub, Wikipedia), open tabs, local FTS5 workspace, and CDP SERP with pooled highlights and signed citations.",
         "inputSchema": {
             "type": "object",
             "properties": {

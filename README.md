@@ -1,17 +1,19 @@
-# Luminara Browser (`v4.0.0`)
+# Luminara Browser (`v5.0.0`)
 
-**Warm Atelier Precision × Calm Spatial OS — Privacy-hardened Ungoogled-Chromium (patch track `157.0.8103.78-1.1` · portable binary base `157.0.8103.50-1.1`) fused with PiBot Multi-Bot Teams for simultaneous Human + AI Agent co-browsing.**
+**Warm Atelier Precision x Calm Spatial OS - Privacy-hardened Ungoogled-Chromium (patch track `157.0.8103.78-1.1`, portable binary base `157.0.8103.50-1.1`) fused with PiBot Multi-Bot Teams and Luminara Search & Protocol OS v5 (`$0` local cost).**
 
-Luminara Browser v4.0.0 combines **134 Ungoogled-Chromium C++ privacy & Windows patches + 4 Zero-Fuzz Luminara C++ Engine Patches** (`.void0` domain trap, `luminara://` WebUI, `URLLoaderThrottle` hooks, `SidePanelCoordinator`, deterministic eTLD+1 farbling, zero Google telemetry), a **Luminara v4 Native Desktop Shell** (`luminara-shell/` — 3-Zone Spatial OS with adaptive Warm Atelier Light/Dark themes, 60/120fps `WebContentsView` tabs, working private omnibox, and interactive Privacy Shield), a **zero-dependency Python stdlib Agent Daemon** (`127.0.0.1:8796`) with **PiBot Multi-Bot Teams & Team Hub** (`Pi`, `Remy`, `Dana`, `Research Team`), **Persistent Multiplexed CDP Bus (`<1.5ms` RTT, zero `F12` lockouts)**, **Blink `AXTree` + Shadow-DOM + OOPIF Perception**, **W3C WebMCP (`navigator.modelContext`)**, **Network Mutation Firewall (`Fetch.enable` Savepoints)**, **Numbat Behavioral Sequence Guard (`CASE-*.zip`)**, **Hermetic Declared-Origin PNG VRT**, **Fenced Web Monitors & CAS Playbooks**, **Windows DPAPI + AEAD Encrypted Vault**, **SQLite WAL+FTS5 Workspaces + Tab Hibernation**, **Interactive Privacy Shield v3**, **Offline-First `<8ms` Warm Atelier MV3 Calm Home + `Alt+K` Palette**, and a **28-Tool / 9-Resource MCP v2 Server**.
+Luminara Browser v5.0.0 extends v4 with a **100% MIT-pure, zero-dependency Python stdlib AI Search & Universal MCP OS** (`chromium-forge/forge/`) and **Cloudflare Edge Remote MCP Gateway** (`cloudflare/src/`): **Adaptive 2-Tool BoR Discovery (`discover_tools`, `web_search`)** preserving prompt-cache prefix hits, **6-Tier Escalating Web Fetch + Tabular RL Router (`T0a`..`T3`)**, **Bi-Temporal FTS5 Cognitive Memory (`[t_valid_ms, t_invalid_ms]`)**, **WAP Semantic Playbook Replay**, **Local-SLM Swarm Research & BRIDGE Conflict Verifier**, **Drop-In Exa / Tavily / OpenAI Grounded REST APIs**, **Universal Plugin Adapters** (Claude, Codex, Cursor, Gemini Extension, Pi, MCP Server Registry, A2A, ACP), and **OAuth 2.1 PKCE + Durable Object (`McpSessionDO`) Edge Gateway**.
+
+Luminara Browser combines **134 Ungoogled-Chromium C++ privacy & Windows patches + 4 Zero-Fuzz Luminara C++ Engine Patches** (`.void0` domain trap, `luminara://` WebUI, `URLLoaderThrottle` hooks, `SidePanelCoordinator`, deterministic eTLD+1 farbling, zero Google telemetry), a **Luminara Native Desktop Shell** (`luminara-shell/` - 3-Zone Spatial OS with adaptive Warm Atelier Light/Dark themes, 60/120fps `WebContentsView` tabs, working private omnibox, and interactive Privacy Shield), a **zero-dependency Python stdlib Agent Daemon** (`127.0.0.1:8796`) with **PiBot Multi-Bot Teams & Team Hub** (`Pi`, `Remy`, `Dana`, `Research Team`), **Persistent Multiplexed CDP Bus (`<1.5ms` RTT, zero `F12` lockouts)**, **Blink `AXTree` + Shadow-DOM + OOPIF Perception**, **W3C WebMCP (`document.modelContext` + `navigator.modelContext`)**, **Network Mutation Firewall (`Fetch.enable` Savepoints)**, **Numbat Behavioral Sequence Guard (`CASE-*.zip`)**, **Hermetic Declared-Origin PNG VRT**, **Fenced Web Monitors & CAS Playbooks**, **Windows DPAPI + AEAD Encrypted Vault**, **SQLite WAL+FTS5 Workspaces + Tab Hibernation**, **Interactive Privacy Shield v3**, and **Offline-First `<8ms` Warm Atelier MV3 Calm Home + `Alt+K` Palette**.
 
 ---
 
 ## Quickstart (Windows x64 Desktop Application)
 
 1. **Launch Luminara Browser v4 Native Desktop Shell (Warm Atelier 3-Zone Spatial OS)**:
-   Double-click `Launch-Luminara-v4.cmd` — installs/builds `luminara-shell/` on first run and boots the 3-Zone Spatial OS (collapsible Space & Bot Rail, native 60/120fps Chromium `WebContentsView` stage with working private omnibox and interactive Privacy Shield, and Right Contextual Team Drawer with PiBot Multi-Bot Teams, Approval Inbox, Teach Recorder, and Cross-Tab Live Lens).
+   Double-click `Launch-Luminara-v4.cmd` to install/build `luminara-shell/` on first run and boot the 3-Zone Spatial OS (collapsible Space & Bot Rail, native 60/120fps Chromium `WebContentsView` stage with working private omnibox and interactive Privacy Shield, and Right Contextual Team Drawer with PiBot Multi-Bot Teams, Approval Inbox, Teach Recorder, and Cross-Tab Live Lens).
 2. **Launch Portable / Per-User Ungoogled-Chromium Host (Native Zero-Console Win32 Supervisor)**:
-   Double-click `Launch-Luminara-Browser.cmd` (or `chromium-forge\dist\luminara-browser-win64\LuminaraBrowser.exe`) — launches with zero terminal flash, Win32 Job-Object daemon supervision & crash auto-restart, Windows System Tray status & handoff/firewall alerts, Warm Atelier theme + Interactive Shield popup + MV3 Copilot Side Panel, and single-instance URL/`luminara://` routing.
+   Double-click `Launch-Luminara-Browser.cmd` (or `chromium-forge\dist\luminara-browser-win64\LuminaraBrowser.exe`) to launch with zero terminal flash, Win32 Job-Object daemon supervision & crash auto-restart, Windows System Tray status & handoff/firewall alerts, Warm Atelier theme + Interactive Shield popup + MV3 Copilot Side Panel, and single-instance URL/`luminara://` routing.
    *(On a fresh clone, run `cd chromium-forge && python -m forge build-portable` to unpack Chromium `157.0.8103.50-1.1` and compile `LuminaraBrowser.exe`.)*
 3. **Optional Per-User Windows Installation (Zero UAC, Portable Mode Preserved)**:
    Run `Install-Luminara-Browser.cmd` inside `dist\luminara-browser-win64\` (or `python -m forge install-desktop`) to install into `%LOCALAPPDATA%\Programs\Luminara Browser` with Start Menu & Desktop `.lnk` shortcuts (`AppUserModelID: Luminara.Browser.Desktop`), Windows *Apps & Features* uninstaller, and `luminara://` protocol registration while keeping user profile data separate in `%LOCALAPPDATA%\Luminara Browser`.
@@ -25,7 +27,7 @@ Luminara Browser v4.0.0 combines **134 Ungoogled-Chromium C++ privacy & Windows 
    - **v4 Team Hub REST**: `http://127.0.0.1:8796/api/agent/{llm/config,llm/ollama,teams,chat,inbox,teach,tabs/focus,lens/compare}`
    - **Agent Discovery**: `GET http://127.0.0.1:8796/.well-known/agent.json` & `GET http://127.0.0.1:8796/llms.txt`
 
-   Python agents can use the zero-dependency client without learning the 28 low-level tools:
+   Python agents can use the zero-dependency client without learning all 34 low-level MCP tools (28 browser + 6 v5 search/memory tools):
 
    ```python
    import os
@@ -162,31 +164,47 @@ npm.cmd start
 
 The Windows smoke gate opens Electron with a temporary profile and exercises settings failure, replay takeover, the source picker and palette. Its provider and websites are local fixtures.
 
-Validate the portal without publishing from the repository root with `npx wrangler@4 deploy --dry-run`. Deploy from an approved revision with `npx wrangler@4 deploy`. This command publishes the Worker and portal assets. The Electron desktop build is separate.
+Validate the portal and remote OAuth 2.1 MCP gateway without publishing from the repository root with `node --test cloudflare/tests/edge_gateway.test.mjs` and `npx wrangler@4 deploy --dry-run`. Deploy from an approved revision with `npx wrangler@4 deploy` after provisioning `LUMINARA_OAUTH_SECRET` via `wrangler secret put LUMINARA_OAUTH_SECRET` (fail-closed if unset in production). This command publishes the Worker, `McpSessionDO` Durable Object, and portal assets. The Electron desktop build is separate.
 
 For rollback, keep the last verified desktop build and record the Worker version before publishing. Close the shell and back up the full profile before switching versions. Rebuild the previous Git revision with its lockfile, then launch it against an isolated copy of the profile first. For the portal, an operator can select the prior Worker version in Cloudflare's deployment history. Check that both the portal and its discovery endpoints respond after rollback.
 
 ```powershell
-# 1. Run strict unit, security, PowerShell AST, upstream C++ patch, REA & 100x benchmark suite (zero warnings)
+# 1. Run strict unit, security, PowerShell AST, upstream C++ patch, REA, plugin, 100x & frontier eval suite (zero warnings)
 cd chromium-forge
 python -m forge build-portable   # unpacks cached Chromium 157.0.8103.50-1.1 portable runtime on a fresh clone
 python -m forge verify-arch
+python -m forge validate-plugins
 python -W error -m unittest discover -s tests -v
 python -m forge verify-upstream-patches
 python -m forge verify-rea       # use --static-only on Linux/CI without chrome.exe
 python -m forge benchmark
 python -m forge benchmark-100x
+python -m forge eval-frontier --offline
 
-# 2. Verify Luminara v4 Native Desktop Shell (TypeScript strict check, build & Electron smoke)
+# 2. Run local zero-config MCP stdio gateway (frozen 2-tool adaptive profile)
+python -m forge mcp-stdio --profile adaptive
+
+# 3. Verify Luminara Native Desktop Shell (TypeScript strict check, build & Electron smoke)
 cd ..\luminara-shell
 npm ci
+npm run lint
 npm run typecheck
+npm audit --audit-level=high
 npm run build
 npm run smoke
 
-# 3. Deploy Cloudflare Edge Portal & Agent Discovery Worker
+# 4. Verify & Deploy Cloudflare Edge Remote MCP Gateway (OAuth 2.1 PKCE + McpSessionDO)
 cd ..
-npx wrangler deploy
+node --test cloudflare/tests/edge_gateway.test.mjs
+npx --yes wrangler@4 deploy --dry-run
+# Production deploy (set secret first):
+# npx wrangler@4 secret put LUMINARA_OAUTH_SECRET
+# npx wrangler@4 deploy
 ```
+
+### Universal Agent Plugin & Compat API Surface (v5.0.0)
+- **Adaptive Stdio & Streamable HTTP MCP**: `python -m forge mcp-stdio --profile adaptive` or `POST /api/agent/mcp?profile=adaptive` freezes `[discover_tools, web_search]` at the prompt prefix for high KV-cache hit rates across multi-turn sessions while supporting `prompts/*`, `resources/*`, `sampling/createMessage`, and `notifications/cancelled`.
+- **Drop-In Compat Endpoints**: `/v1/exa/{search,contents,findSimilar,answer,monitors}`, `/v1/tavily/{search,extract}`, `/v1/{chat/completions,responses}`, and `/api/agent/verify/claim` (BRIDGE verifier) with SSRF/DNS rebind enforcement and secret redaction.
+- **Multi-Platform Manifests**: Validated by `python -m forge validate-plugins` across `plugins/luminara-search/`, `.claude-plugin/`, `.mcp.json`, `gemini-extension.json`, `server.json`, and `plugins/adapters/` (Codex, Cursor, Desktop Sidecar, Pi, T3/A2A/ACP).
 
 See [docs/architecture-100x.md](docs/architecture-100x.md), [docs/benchmark-100x-results.md](docs/benchmark-100x-results.md), [docs/launch-checklist.md](docs/launch-checklist.md), [docs/design.md](docs/design.md), [docs/product-roadmap.md](docs/product-roadmap.md), and [docs/ab-benchmark-results.md](docs/ab-benchmark-results.md) for production operations.

@@ -24,6 +24,7 @@ from .chromium_src import (
 from .customizer import compile_fork_overlay
 from .desktop_build import build_desktop_host
 from .desktop_installer import get_desktop_status, install_desktop_app, uninstall_desktop_app
+from .frontier_eval import run_frontier_eval_suite
 from .mcp_gateway import run_mcp_stdio
 from .models import ForkProfile
 from .monitors_eval import MonitorEvalEngine
@@ -113,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(
         prog="forge",
-        description="Luminara Browser Forge v4.0.0 — Clean-room Ungoogled-Chromium, PiBot Teams & 28-Tool MCP v2 Co-Browsing Engine",
+        description="Luminara Browser Forge v5.0.0 - Clean-room Ungoogled-Chromium, PiBot Teams & 34-Tool MCP v2 Search OS",
     )
     parser.add_argument("--forge-root", type=Path, default=None)
     parser.add_argument("--core-repo", type=Path, default=None)
@@ -204,6 +205,11 @@ def main(argv: list[str] | None = None) -> int:
     p_eval = sub.add_parser("eval-search", parents=[sub_common], help="Run multi-provider Search/Extraction Eval Suite with Decimal CostLedger")
     p_eval.add_argument("--suite", default="extraction")
     p_eval.add_argument("--providers", default="luminara,perplexity,gemini")
+
+    p_front = sub.add_parser("eval-frontier", parents=[sub_common], help="Run v5 Frontier Eval Suite (BoR, Prompt-Cache USD, BRIDGE, Temporal Cutoff, Judge)")
+    p_front.add_argument("--out-json", type=Path, default=None)
+    p_front.add_argument("--out-md", type=Path, default=None)
+    p_front.add_argument("--offline", action="store_true")
 
     p_bdesk = sub.add_parser("build-desktop", parents=[sub_common], help="Compile native Rust Win32 LuminaraBrowser.exe host & verify PE/resources")
     p_bdesk.add_argument("--debug", action="store_true", help="Build debug profile instead of optimized release")
@@ -468,6 +474,16 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "desktop-status":
         rep = get_desktop_status(forge_root, install_dir=args.install_dir)
+        print(json.dumps(rep, indent=2))
+        return 0 if rep["ok"] else 1
+
+    if args.command == "eval-frontier":
+        rep = run_frontier_eval_suite(
+            forge_root,
+            out_json=args.out_json,
+            out_md=args.out_md,
+            include_live_third_party=not bool(args.offline),
+        )
         print(json.dumps(rep, indent=2))
         return 0 if rep["ok"] else 1
 

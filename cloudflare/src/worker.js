@@ -377,7 +377,20 @@ export default {
           ...MCP_TOOLS.map((t) => `- \`${t}\``),
           "",
           `## MCP v2 Resource Inventory (${MCP_RESOURCES.length} Resources)`,
-          ...MCP_RESOURCES.map((r) => `- \`${r}\``)
+          ...MCP_RESOURCES.map((r) => `- \`${r}\``),
+          "",
+          "## CLI Commands",
+          "- `Launch-Luminara-v4.cmd` (Start Luminara Native Spatial Desktop Shell)",
+          "- `luminara-forge build-portable`",
+          "- `luminara-forge build-desktop`",
+          "- `luminara-forge install-desktop`",
+          "- `luminara-forge uninstall-desktop`",
+          "- `luminara-forge desktop-status`",
+          "- `luminara-forge agent-daemon --port 8796 --cdp-port 9229`",
+          "- `luminara-forge mcp-stdio --profile adaptive`",
+          "- `luminara-forge verify-arch`",
+          "- `luminara-forge validate-plugins`",
+          "- `luminara-forge eval-frontier`"
         );
       }
       return textResponse(baseDoc.join("\n") + "\n", "text/markdown; charset=utf-8", 200, {
