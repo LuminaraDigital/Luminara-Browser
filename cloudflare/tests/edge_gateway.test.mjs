@@ -4,7 +4,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import worker, { McpSessionDO } from "../src/worker.js";
+import { register } from "node:module";
+register(
+  "data:text/javascript," +
+    encodeURIComponent(
+      'export async function resolve(s,c,n){return s==="cloudflare:workers"?{shortCircuit:true,url:"data:text/javascript,export class DurableObject{constructor(ctx,env){this.ctx=ctx;this.env=env;}}"}:n(s,c);}'
+    )
+);
+const { default: worker, BrowserNodeRelay, McpSessionDO } = await import("../src/worker.js");
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SRC_DIR = path.join(path.resolve(__dirname, ".."), "src");
@@ -470,4 +477,19 @@ test("8. Static hygiene: line limits, zero innerHTML assignment, zero em/en dash
     for (const d of badDashes) assert.equal(content.includes(d), false, `${item.name} contains disallowed unicode dash`);
     assert.equal(forbiddenRe.test(content), false, `${item.name} contains forbidden brand word`);
   }
+});
+
+test("9. Dual-DO coexistence: BrowserNodeRelay mesh and v5 McpSessionDO preserved together", async () => {
+  assert.equal(typeof McpSessionDO, "function");
+  assert.equal(typeof BrowserNodeRelay, "function");
+  const env = createTestEnv({ APP_VERSION: "5.0.0" });
+  const healthRes = await worker.fetch(new Request(`${ORIGIN}/api/health`), env);
+  assert.equal(healthRes.status, 200);
+  const health = await healthRes.json();
+  assert.equal(health.version, "5.0.0");
+  assert.equal(health.browser_mesh, true);
+  assert.equal(health.custom_domain, "https://browser.luminarasuite.com");
+  const meshRes = await worker.fetch(new Request(`${ORIGIN}/mesh/pair/start`, { method: "POST" }), env);
+  assert.equal(meshRes.status, 503);
+  assert.match((await meshRes.json()).error, /BROWSER_NODE_RELAY/);
 });

@@ -9,8 +9,9 @@ import { handleOAuthRoute } from "./oauth21.js";
 import { McpSessionDO } from "./session_do.js";
 import { SsrfBlockedError } from "./edge_search.js";
 import { MCP_PROTOCOL_VERSION, handleLegacySse, handleMcpRequest } from "./mcp_edge.js";
+import { BrowserNodeRelay, handleMeshRoute } from "./browserNodeRelay.js";
 
-export { McpSessionDO };
+export { McpSessionDO, BrowserNodeRelay };
 
 const MCP_TOOLS = [
   "browser_list_tabs",
@@ -88,7 +89,8 @@ const BUILTIN_BOTS = [
   { id: "team-research", name: "Research Team", role: "Multi-Bot Coordinator" },
 ];
 
-const CORS_ALLOW_HEADERS = "Content-Type, Accept, Authorization, Mcp-Session-Id, MCP-Protocol-Version";
+const CORS_ALLOW_HEADERS =
+  "Content-Type, Accept, Authorization, Mcp-Session-Id, MCP-Protocol-Version, X-Luminara-Mesh-Secret, X-Luminara-Account-Id";
 const CORS_EXPOSE_HEADERS = "Mcp-Session-Id, MCP-Protocol-Version, WWW-Authenticate, Retry-After";
 
 function withSecurityHeaders(res, extra = {}) {
@@ -214,6 +216,10 @@ export default {
       });
     }
 
+    if (path.startsWith("/mesh/")) {
+      return handleMeshRoute(request, env);
+    }
+
     const oauthRes = await handleOAuthRoute(request, env, url);
     if (oauthRes) {
       return path === "/oauth/authorize" ? withSecurityHeaders(oauthRes) : withCorsAndSecurity(oauthRes);
@@ -263,6 +269,10 @@ export default {
           desktop_host: "LuminaraBrowser.exe",
           app_user_model_id: "Luminara.Browser.Desktop",
           install_modes: ["v4-desktop-shell", "portable", "per-user-hkcu"],
+          browser_mesh: true,
+          custom_domain: env.BROWSER_CUSTOM_DOMAIN || "https://browser.luminarasuite.com",
+          suite_url: env.SUITE_URL || "https://luminarasuite.com",
+          suite_mcp_endpoint: env.SUITE_MCP_ENDPOINT || "https://luminarasuite.com/mcp",
           colo: request.cf?.colo || "local",
           ts: new Date().toISOString(),
         },
@@ -315,6 +325,9 @@ export default {
           desktop_host: "LuminaraBrowser.exe",
           app_user_model_id: "Luminara.Browser.Desktop",
           install_modes: ["v4-desktop-shell", "portable", "per-user-hkcu"],
+          browser_mesh: true,
+          suite_url: env.SUITE_URL || "https://luminarasuite.com",
+          suite_mcp_endpoint: env.SUITE_MCP_ENDPOINT || "https://luminarasuite.com/mcp",
           local_daemon: "http://127.0.0.1:8796",
           mcp_endpoint: localMcp,
           remote_mcp_endpoint: `${url.origin}/mcp?profile=adaptive`,

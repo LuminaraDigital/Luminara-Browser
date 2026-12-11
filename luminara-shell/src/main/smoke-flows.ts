@@ -45,8 +45,28 @@ export function verifySettingsFailure(shell: WebContents): Promise<boolean> {
     if (!form) return false;
     form.requestSubmit();
     const error = await waitFor('[aria-label="Setup and preferences"] [role="alert"]');
-    return Boolean(error?.textContent.includes('Could not save changes to this profile'));
+    const reported = Boolean(error?.textContent.includes('Could not save changes to this profile'));
+    document.querySelector('[aria-label="Close setup"]').click();
+    return reported;
   })()`);
+}
+
+function waitForDom(wc: WebContents, condition: string): Promise<void> {
+  return wc.executeJavaScript(`new Promise((resolve, reject) => {
+    const observer = new MutationObserver(check);
+    const deadline = setTimeout(() => {
+      observer.disconnect();
+      reject(new Error('Replay fixture timed out waiting for ' + ${JSON.stringify(condition)}));
+    }, 2000);
+    function check() {
+      if (!(${condition})) return;
+      clearTimeout(deadline);
+      observer.disconnect();
+      resolve();
+    }
+    observer.observe(document.body, {subtree:true, childList:true, characterData:true, attributes:true});
+    check();
+  })`);
 }
 
 export async function verifyBrowserFlows(window: BaseWindow, shell: WebContents, store: LocalStore, tabs: TabManager, profile: string): Promise<void> {
@@ -128,17 +148,25 @@ export async function verifyBrowserFlows(window: BaseWindow, shell: WebContents,
     assert.equal(wc.getURL(), next);
     assert.equal(await label("#last"), "clicked");
     await wc.loadURL(start);
-    const running = replay(cancel.id, tab.id);
-    for (let attempt = 0; attempt < 50 && await label("#first") !== "clicked"; attempt++) {
-      await new Promise(resolve => setTimeout(resolve, 15));
-    }
-    assert.equal(await label("#first"), "clicked");
-    const clickedTakeover = await shell.executeJavaScript(`(() => {
-      const button = [...document.querySelectorAll('button')].find(el => el.textContent.includes('Take wheel'));
-      button?.click();
-      return Boolean(button);
+    const firstAction = waitForDom(wc, "document.querySelector('#first')?.textContent === 'clicked'");
+    const buttonReady = waitForDom(shell, `(() => {
+      const button = document.querySelector('.copresence-bar button');
+      return button?.checkVisibility() && button.closest('.copresence-bar').textContent.includes('replay-cancel');
     })()`);
-    assert.equal(clickedTakeover, true);
+    const running = replay(cancel.id, tab.id);
+    await Promise.all([firstAction, buttonReady]);
+    const takeover = await shell.executeJavaScript(`(async () => {
+      const state = await window.luminaraShell.getSnapshot();
+      const button = document.querySelector('.copresence-bar button');
+      const box = button?.getBoundingClientRect();
+      const hit = box && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      const ready = Boolean(button?.checkVisibility() && button.contains(hit) && button.textContent.includes('Take wheel'));
+      const sameTab = state.activeTabId === ${JSON.stringify(tab.id)} && state.coPresence.tabId === state.activeTabId;
+      if (ready && sameTab && state.coPresence.canTakeWheel) button.click();
+      return {ready, sameTab, canTakeWheel:state.coPresence.canTakeWheel};
+    })()`);
+    assert.deepEqual(takeover, {ready:true, sameTab:true, canTakeWheel:true});
+    assert.equal(await label("#first"), "clicked");
     assert.match((await running).message, /Replay stopped/);
     assert.equal(await label("#last"), "Last");
     assert.equal(store.getSkills().find(skill => skill.id === success.id)?.runCount, 1);
@@ -199,7 +227,6 @@ async function verifyWorkspace(
   })()`);
   const clickText = (selector: string, value: string) => js(`[...document.querySelectorAll(${JSON.stringify(selector)})]
     .find(el => el.textContent.includes(${JSON.stringify(value)})).click()`);
-  await js(`document.querySelector('[aria-label="Close setup"]').click()`);
   await js(`window.luminaraShell.updateSettings(${JSON.stringify({
     provider: "custom", baseUrl: `${origin}/v1`, model: "fixture", drawerOpen: true, rememberPages: true
   })})`);

@@ -21,6 +21,7 @@ import { BotBrain, sanitizeRecordedStep } from "./bot-brain";
 import { TabManager } from "./tab-manager";
 import { IDLE_COPRESENCE, registerShellIpc } from "./ipc-handlers";
 import { hardenShellSession } from "./session-guards";
+import { verifySplashAndLogo } from "./smoke-splash";
 import { attachWindowShortcuts, type ShortcutHost } from "./window-shortcuts";
 
 const IS_SMOKE = process.env.LUMINARA_SMOKE_TEST === "1";
@@ -316,22 +317,12 @@ async function runElectronSmokeVerification(): Promise<void> {
     }))()`
   )) as { rootChildren: number; title: string; hasApi: boolean; bodyTextLen: number };
 
+  const splashAndLogoOk = await verifySplashAndLogo(shellView.webContents);
   const settingsFailureVisible = await verifySettingsFailure(shellView.webContents);
   await verifySingleInstance(app.getPath("userData"));
 
-  const testTab = tabManager.openTab(
-    "research",
-    "data:text/html,<h1>Luminara%20Tab%20OK</h1><p>$49/mo</p>"
-  );
-  tabManager.syncLayout({
-    x: 248,
-    y: 48,
-    width: 820,
-    height: 760,
-    visible: true,
-    activeTabId: testTab.id,
-    splitTabId: null
-  });
+  const testTab = tabManager.openTab("research", "data:text/html,<h1>Luminara%20Tab%20OK</h1><p>$49/mo</p>");
+  tabManager.syncLayout({ x: 248, y: 48, width: 820, height: 760, visible: true, activeTabId: testTab.id, splitTabId: null });
   await tabManager.waitForTabLoad(testTab.id, 4000);
   const snap = await tabManager.readTabSnapshot(testTab.id);
   const hibernated = tabManager.hibernateTab(testTab.id);
@@ -350,29 +341,24 @@ async function runElectronSmokeVerification(): Promise<void> {
   await verifySharedTab(shellView.webContents, tabManager);
 
   const ok =
-    domCheck.rootChildren > 0 &&
-    domCheck.hasApi &&
-    domCheck.bodyTextLen > 40 &&
-    consoleErrors.length === 0 &&
-    hibernated &&
-    woke && restored && fallback && settingsFailureVisible &&
-    Boolean(snap?.prices.includes("$49/mo"));
+    domCheck.rootChildren > 0 && domCheck.hasApi && domCheck.bodyTextLen > 40 &&
+    consoleErrors.length === 0 && hibernated && woke && restored && fallback &&
+    splashAndLogoOk && settingsFailureVisible && Boolean(snap?.prices.includes("$49/mo"));
 
-  console.log(
-    JSON.stringify({
-      event: ok ? "SMOKE_OK" : "SMOKE_FAIL",
-      domCheck,
-      consoleErrors,
-      settingsFailureVisible,
-      replayVerified: true,
-      workspaceVerified: true,
-      sharedTabVerified: true,
-      tabExtractedPrices: snap?.prices ?? [],
-      hibernated,
-      woke,
-      botsLoaded: brain.getBots().length
-    })
-  );
+  console.log(JSON.stringify({
+    event: ok ? "SMOKE_OK" : "SMOKE_FAIL",
+    domCheck,
+    consoleErrors,
+    splashAndLogoOk,
+    settingsFailureVisible,
+    replayVerified: true,
+    workspaceVerified: true,
+    sharedTabVerified: true,
+    tabExtractedPrices: snap?.prices ?? [],
+    hibernated,
+    woke,
+    botsLoaded: brain.getBots().length
+  }));
   app.exit(ok ? 0 : 1);
 }
 

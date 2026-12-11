@@ -31,9 +31,14 @@ export function hardenShellSession(shellSession: Session): void {
   });
 }
 
+function normalizeLocalFileUrl(raw: string): string {
+  return raw.replace(/^(file:\/\/\/[A-Za-z]:)/, (m) => m.toLowerCase());
+}
+
 export function isTrustedShellSender(event: IpcMainInvokeEvent, shell: WebContents | undefined, url: string): boolean {
   return Boolean(shell && event.sender.id === shell.id && event.senderFrame
-    && event.senderFrame === shell.mainFrame && event.senderFrame.url === url);
+    && event.senderFrame === shell.mainFrame
+    && normalizeLocalFileUrl(event.senderFrame.url) === normalizeLocalFileUrl(url));
 }
 
 export function attachSessionGuards(partition: string, deps: SessionGuardDeps): void {
