@@ -7,10 +7,12 @@ remain modular and compact (< 750 lines).
 
 from __future__ import annotations
 
+import re
 import time
 from typing import Any
 
 from .cognitive_memory import CognitiveMemoryStore
+from .compat_api import SearchMonitorStore
 from .perception_refs import fence_untrusted
 from .rl_router import FETCH_TIERS, RLRouter
 from .search_discovery import SearchCandidate, SearchDiscoveryEngine, canonicalize_url, classify_query
@@ -22,6 +24,7 @@ from .search_rank import (
     sign_citation_envelope,
     verify_citation_envelope,
 )
+from .swarm_research import SwarmResearchEngine, build_local_webset, evaluate_typed_decisions, verify_claim_bridge
 from .wap_replay import WAPReplayEngine, compile_teach_trace, resolve_wap_step
 
 MCP_RESOURCES_V5_SPEC: list[dict[str, str]] = [
@@ -330,12 +333,99 @@ def _run_web_fetch(runtime: Any, args: dict[str, Any], *, agent_id: str) -> dict
     }
 
 
+_FENCE_LINE_RE = re.compile(r"^<<(?:END_)?LUMINARA_UNTRUSTED_PAGE\b[^>]*>>\s*$", re.MULTILINE)
+
+
+def _run_deep_research(runtime: Any, topic: str, args: dict[str, Any], *, agent_id: str) -> dict[str, Any]:
+    mode = str(args.get("mode") or "balanced").strip().lower()
+    strategy = str(args.get("strategy") or "auto").strip().lower()
+    max_steps = _clamp_int(args.get("max_steps"), 6, 1, 20)
+    dec_arg = args.get("decisions")
+    if isinstance(dec_arg, dict) and set(dec_arg.keys()) == {"questions"} and isinstance(dec_arg.get("questions"), dict):
+        dec_spec = dec_arg["questions"]
+    else:
+        dec_spec = dec_arg if isinstance(dec_arg, dict) else None
+    raw_wf = args.get("webset_fields")
+    if isinstance(raw_wf, str):
+        webset_fields = [raw_wf.strip()] if raw_wf.strip() else None
+    elif isinstance(raw_wf, (list, tuple, set)):
+        webset_fields = [str(f).strip() for f in raw_wf if str(f).strip()] or None
+    else:
+        webset_fields = None
+    res = runtime.swarm_research.research(
+        topic,
+        mode=mode,
+        strategy=strategy,
+        max_steps=max_steps,
+        decisions=dec_spec,
+        webset_fields=webset_fields,
+        verify_claim=args.get("verify_claim"),
+        pxp_action=args.get("pxp_action"),
+        revised_queries=args.get("revised_queries"),
+    )
+    if dec_spec and not isinstance(res.get("decisions"), dict):
+        res["decisions"] = evaluate_typed_decisions(dec_spec, res.get("highlights") or (), desensitizer=runtime.desensitizer)
+    if webset_fields and "webset" not in res:
+        res["webset"] = build_local_webset(topic, webset_fields, (), signer=runtime.signer, desensitizer=runtime.desensitizer)
+    synth = str(res.get("synthesis") or "")
+    receipt = runtime.ledger.record(
+        agent_id,
+        "deep_research",
+        "",
+        {"topic": topic, "mode": mode, "citations": len(res.get("citations") or ())},
+        summary=f"deep_research ({mode}): {len(res.get('citations') or ())} citation(s)",
+    )
+    return {**res, "answer": synth, "receipt": receipt}
+
+
+def _run_verify_claim(runtime: Any, claim: str, args: dict[str, Any], *, agent_id: str) -> dict[str, Any]:
+    raw_ev = args.get("evidence")
+    docs: list[dict[str, Any]] = []
+    if isinstance(raw_ev, list) and raw_ev:
+        for idx, item in enumerate(raw_ev):
+            if isinstance(item, dict) and str(item.get("text") or item.get("content") or "").strip():
+                docs.append({
+                    "url": str(item.get("url") or f"https://evidence.local/doc/{idx}"),
+                    "title": str(item.get("title") or ""),
+                    "text": str(item.get("text") or item.get("content") or ""),
+                })
+    else:
+        num_sources = _clamp_int(args.get("num_sources"), 5, 1, 12)
+        ws = _run_web_search(runtime, claim, {"num_results": num_sources, "search_type": "auto"}, agent_id=agent_id)
+        hl_by_url: dict[str, list[str]] = {}
+        for h in ws.get("highlights") or ():
+            if not isinstance(h, dict):
+                continue
+            ui = h.get("ui_view") if isinstance(h.get("ui_view"), dict) else {}
+            htxt = str(ui.get("highlight_text") or "").strip() or _FENCE_LINE_RE.sub("", str(h.get("model_view") or "")).strip()
+            if h.get("url") and htxt:
+                hl_by_url.setdefault(str(h["url"]), []).append(htxt)
+        for r in ws.get("results") or ():
+            if not isinstance(r, dict):
+                continue
+            rurl = str(r.get("url") or "")
+            raw_txt = " ".join(hl_by_url.get(rurl, ())) or _FENCE_LINE_RE.sub("", str(r.get("snippet") or r.get("title") or "")).strip()
+            if raw_txt:
+                docs.append({"url": rurl, "title": str(r.get("title") or ""), "text": raw_txt})
+    res = verify_claim_bridge(claim, docs, signer=runtime.signer, desensitizer=runtime.desensitizer)
+    cits = list(res.get("supporting_citations") or ()) + list(res.get("contradicting_citations") or ())
+    receipt = runtime.ledger.record(
+        agent_id,
+        "verify_claim",
+        "",
+        {"claim": claim[:120], "verdict": res.get("verdict"), "citations": len(cits)},
+        summary=f"verify_claim: {res.get('verdict')} ({len(cits)} citations)",
+    )
+    return {"ok": True, **res, "citations": cits, "receipt": receipt}
+
+
 def mount_v5_services(runtime: Any) -> None:
-    """Mount Phase 3-5 search, RL, cognitive memory, and WAP replay services on runtime."""
+    """Mount Phase 3-5 search, RL, cognitive memory, WAP replay, and swarm/compat services on runtime."""
     runtime.rl_router = RLRouter(runtime.outputs_dir / "rl_router.sqlite3")
     runtime.search_cache = SearchCacheStore(runtime.outputs_dir / "search_cache.sqlite3")
     runtime.cognitive_memory = CognitiveMemoryStore(runtime.outputs_dir / "cognitive_memory.sqlite3", desensitizer=runtime.desensitizer)
     runtime.wap_replay = WAPReplayEngine(runtime.outputs_dir / "wap_playbooks.sqlite3")
+    runtime.search_monitors = SearchMonitorStore(runtime.outputs_dir / "search_monitors.sqlite3")
     runtime.search_discovery = SearchDiscoveryEngine(
         search_tabs_fn=lambda q, limit=8: _live_tab_candidates(runtime, q, limit),
         search_knowledge_fn=lambda q, limit=8: runtime.knowledge.search_knowledge(q, limit=limit),
@@ -347,8 +437,11 @@ def mount_v5_services(runtime: Any) -> None:
         webmcp_bridge=runtime.webmcp,
         agents_json_client=runtime.agents_json,
     )
+    runtime.swarm_research = SwarmResearchEngine(runtime)
     runtime.search_service = lambda q, a, agent_id="mcp-agent": _run_web_search(runtime, q, a, agent_id=agent_id)
     runtime.fetch_service = lambda a, agent_id="mcp-agent": _run_web_fetch(runtime, a, agent_id=agent_id)
+    runtime.research_service = lambda topic, a, agent_id="mcp-agent": _run_deep_research(runtime, topic, a, agent_id=agent_id)
+    runtime.verify_claim_service = lambda claim, a, agent_id="mcp-agent": _run_verify_claim(runtime, claim, a, agent_id=agent_id)
     runtime.wap_service = lambda a: _run_wap_playbook_action(runtime, a)
 
 

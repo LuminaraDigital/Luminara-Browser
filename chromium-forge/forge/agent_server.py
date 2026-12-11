@@ -36,6 +36,7 @@ from .agent_tools_flow import dispatch_flow_tool, run_scheduled_task
 from .agent_tools_v31 import dispatch_v31_tool, requires_human_ui_key_v31
 from .agent_tools_v5 import dispatch_v5_tool, mount_v5_services
 from .cdp_client import CDPBridge, CDPError
+from .compat_api import handle_compat_get, handle_compat_post
 from .http_base import LoopbackHTTPServer, LoopbackJSONHandler, atomic_write_private, ensure_local_ui_key, safe_join
 from .knowledge_graph import KnowledgeWorkspaceStore, TabLifecycleManager
 from .luminara_automation import PipelineSandboxRunner, PlaybookMemory
@@ -132,7 +133,7 @@ class LuminaraAgentRuntime:
 
     def close(self) -> None:
         self.mcp_gateway.shutdown()
-        for attr in ("rl_router", "search_cache", "cognitive_memory", "wap_replay"):
+        for attr in ("rl_router", "search_cache", "cognitive_memory", "wap_replay", "search_monitors"):
             if (svc := getattr(self, attr, None)) is not None and hasattr(svc, "close"):
                 svc.close()
         self.shared_tabs.close()
@@ -464,7 +465,12 @@ def create_agent_http_server(
                     return
 
                 runtime.server_port = srv_port
-                team_get = handle_team_get(runtime, path.rstrip("/") or "/", qs)
+                norm_get = path.rstrip("/") or "/"
+                compat_get = handle_compat_get(runtime, norm_get, qs)
+                if compat_get is not None:
+                    self.send_json(compat_get[0], status=compat_get[1])
+                    return
+                team_get = handle_team_get(runtime, norm_get, qs)
                 if team_get is not None:
                     self.send_json(team_get[0], status=team_get[1])
                     return
@@ -587,6 +593,10 @@ def create_agent_http_server(
                     return
 
                 runtime.server_port = self.server.server_port
+                compat_post = handle_compat_post(runtime, req_path, body)
+                if compat_post is not None:
+                    self.send_json(compat_post[0], status=compat_post[1])
+                    return
                 ui_ok = self._has_valid_ui_key((self.headers.get("X-Luminara-UI-Key") or "").strip())
                 team_post = handle_team_post(runtime, req_path, body, has_ui_key=ui_ok)
                 if team_post is not None:
