@@ -1,0 +1,42 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "luminara-search",
+  "version": "5.0.0",
+  "description": "Zero-dependency MIT universal AI agent search, live JS/WebMCP browser execution, and adaptive 2-tool MCP gateway.",
+  "author": {
+    "name": "Luminara Engineering",
+    "url": "https://github.com/LuminaraDigital/Luminara-Browser"
+  },
+  "homepage": "https://github.com/LuminaraDigital/Luminara-Browser",
+  "repository": "https://github.com/LuminaraDigital/Luminara-Browser",
+  "license": "MIT",
+  "keywords": [
+    "search",
+    "mcp",
+    "browser",
+    "webmcp",
+    "agents-json",
+    "adaptive-tools"
+  ],
+  "extensions": {
+    "org.luminarabrowser.search": {
+      "profile": "adaptive",
+      "frozenTools": ["discover_tools", "web_search"],
+      "mcpConfig": "./mcp.json",
+      "skillsDir": "./skills",
+      "localEndpoint": "http://127.0.0.1:8796/api/agent/mcp?profile=adaptive"
+    },
+    "com.anthropic.claude": {
+      "mcpConfig": "./mcp.json",
+      "skills": ["./skills/luminara-search"]
+    },
+    "ai.x.grok": {
+      "mcpConfig": "./mcp.json",
+      "profile": "adaptive"
+    },
+    "com.openai.codex": {
+      "mcpConfig": "./mcp.json",
+      "skills": ["./skills/luminara-search"]
+    }
+  }
+}

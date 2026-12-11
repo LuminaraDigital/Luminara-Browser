@@ -1,0 +1,13 @@
+{
+  "name": "luminara-search",
+  "version": "5.0.0",
+  "description": "Luminara Search & Protocol OS v5 adaptive 2-tool MCP plugin for Cursor.",
+  "author": {
+    "name": "Luminara Engineering",
+    "url": "https://github.com/LuminaraDigital/Luminara-Browser"
+  },
+  "license": "MIT",
+  "keywords": ["search", "mcp", "browser", "webmcp", "luminara", "adaptive"],
+  "mcpServers": "../../luminara-search/mcp.json",
+  "skills": "../../luminara-search/skills"
+}

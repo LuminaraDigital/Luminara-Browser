@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "luminara-local": {
+      "type": "stdio",
+      "command": "python",
+      "args": ["-m", "forge", "mcp-stdio", "--profile", "adaptive"]
+    },
+    "luminara-http": {
+      "type": "streamable-http",
+      "url": "http://127.0.0.1:8796/api/agent/mcp?profile=adaptive"
+    }
+  }
+}

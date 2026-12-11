@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "luminara-search": {
+      "type": "stdio",
+      "command": "python",
+      "args": ["-m", "forge", "mcp-stdio", "--profile", "adaptive"]
+    },
+    "luminara-search-http": {
+      "type": "http",
+      "url": "http://127.0.0.1:8796/api/agent/mcp?profile=adaptive"
+    }
+  }
+}

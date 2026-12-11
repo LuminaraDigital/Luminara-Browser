@@ -1,0 +1,21 @@
+{
+  "name": "luminara-marketplace",
+  "owner": {
+    "name": "Luminara Engineering",
+    "url": "https://github.com/LuminaraDigital/Luminara-Browser"
+  },
+  "metadata": {
+    "description": "Official MIT marketplace for Luminara Search & Protocol OS v5.",
+    "version": "5.0.0"
+  },
+  "plugins": [
+    {
+      "name": "luminara-search",
+      "source": "./plugins/luminara-search",
+      "description": "Zero-dependency MIT universal AI agent search, live JS/WebMCP execution, and frozen 2-tool adaptive MCP gateway.",
+      "version": "5.0.0",
+      "license": "MIT",
+      "keywords": ["search", "mcp", "browser", "webmcp", "adaptive"]
+    }
+  ]
+}

@@ -34,6 +34,7 @@ from .agent_tools_100x import _int_opt, dispatch_100x_tool
 from .agent_tools_core import dispatch_core_tool
 from .agent_tools_flow import dispatch_flow_tool, run_scheduled_task
 from .agent_tools_v31 import dispatch_v31_tool, requires_human_ui_key_v31
+from .agent_tools_v5 import dispatch_v5_tool
 from .cdp_client import CDPBridge, CDPError
 from .http_base import LoopbackHTTPServer, LoopbackJSONHandler, atomic_write_private, ensure_local_ui_key, safe_join
 from .knowledge_graph import KnowledgeWorkspaceStore, TabLifecycleManager
@@ -41,9 +42,10 @@ from .luminara_automation import PipelineSandboxRunner, PlaybookMemory
 from .luminara_crypto import EphemeralSessionSigner
 from .luminara_security import DEFAULT_REDACTOR, LuminaraVault
 from .luminara_ui import build_luminara_newtab_html, build_luminara_workspace_html
+from .mcp_gateway import MCPGateway
 from .mcp_specs import (
     APP_VERSION, MCP_PROTOCOL_VERSION, MCP_RESOURCES_SPEC, MCP_TOOLS_SPEC,
-    build_agent_manifest, build_llms_txt,
+    build_acp_agent_yml, build_agent_manifest, build_llms_txt,
 )
 from .models import ForkProfile
 from .monitors_eval import MonitorEvalEngine
@@ -111,6 +113,7 @@ class LuminaraAgentRuntime:
         self.repairs = RepairCalls()
         self.batch_jobs = BatchJobs(self.outputs_dir / "batch_jobs")
         self.batch_takeover = threading.Event()
+        self.mcp_gateway = MCPGateway(self)
         self.goals.router.llm_config_getter = self.team_hub.llm_config.get_runtime_config
         self.passport_token = os.environ.get("LUMINARA_AGENT_TOKEN", "").strip()
         if self.passport_token:
@@ -127,6 +130,7 @@ class LuminaraAgentRuntime:
                 self.latest_genui = None
 
     def close(self) -> None:
+        self.mcp_gateway.shutdown()
         self.shared_tabs.close()
         self.batch_jobs.close()
         self.scheduler.stop()
@@ -275,6 +279,7 @@ class LuminaraAgentRuntime:
             or dispatch_100x_tool(self, name, args, agent_id)
             or dispatch_flow_tool(self, name, args, agent_id)
             or dispatch_v31_tool(self, name, args, agent_id)
+            or dispatch_v5_tool(self, name, args, agent_id)
         )
         if handled is not None:
             return handled
@@ -298,7 +303,7 @@ def create_agent_http_server(
         forge_root_dir = runtime.forge_root
         public_get_paths = frozenset({
             "/newtab", "/ui/newtab", "/workspace", "/ui/workspace", "/llms.txt",
-            "/.well-known/agent.json",
+            "/.well-known/agent.json", "/.well-known/agent.yml",
             "/api/agent/capabilities", "/api/agent/openapi.json",
         })
 
@@ -336,6 +341,14 @@ def create_agent_http_server(
 
                 if path == "/.well-known/agent.json":
                     self.send_json(build_agent_manifest(runtime.current_profile(), host, srv_port, runtime.cdp.base_http))
+                    return
+
+                if path == "/.well-known/agent.yml":
+                    self.send_text(build_acp_agent_yml(runtime.current_profile(), host, srv_port), content_type="text/yaml; charset=utf-8")
+                    return
+
+                if path == "/api/agent/mcp/sse":
+                    self._serve_mcp_sse()
                     return
 
                 if path == "/api/agent/capabilities":
@@ -501,6 +514,10 @@ def create_agent_http_server(
                     self._handle_mcp(body)
                     return
 
+                if req_path == "/api/agent/mcp/messages":
+                    self._handle_mcp_sse_message(body)
+                    return
+
                 native_prefix = "/api/agent/v1/"
                 if req_path.startswith(native_prefix):
                     operation = req_path[len(native_prefix):]
@@ -606,81 +623,99 @@ def create_agent_http_server(
             except Exception as exc:  # noqa: BLE001
                 self.send_json({"error": runtime.redactor.redact_text(str(exc))}, status=400)
 
-        def _handle_mcp(self, rpc: dict[str, Any]) -> None:
-            req_id = rpc.get("id")
-            method = rpc.get("method")
-            if rpc.get("jsonrpc") not in (None, "2.0") or not isinstance(method, str) or not method.strip():
-                self.send_json({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32600, "message": "Invalid JSON-RPC 2.0 Request"}})
-                return
+        def _mcp_call_context(self) -> tuple[str, str, str, bool]:
+            parsed = urllib.parse.urlparse(self.path)
+            qs = urllib.parse.parse_qs(parsed.query)
+            profile = (qs.get("profile") or ["full"])[0]
+            tools_param = (qs.get("tools") or [""])[0]
+            sid = (self.headers.get("Mcp-Session-Id") or (qs.get("session_id") or [""])[0] or "").strip()
+            ui_ok = self._has_valid_ui_key((self.headers.get("X-Luminara-UI-Key") or "").strip())
+            return profile, tools_param, sid, ui_ok
 
-            if method.startswith("notifications/") or "id" not in rpc:
+        def _handle_mcp(self, rpc: dict[str, Any]) -> None:
+            profile, tools_param, sid, ui_ok = self._mcp_call_context()
+            resp, out_sid = runtime.mcp_gateway.handle_rpc(
+                rpc, profile=profile, tools_param=tools_param, has_ui_key=ui_ok, session_id=sid
+            )
+            if resp is None:
                 self.send_response(204)
                 self.write_cors_headers()
+                if out_sid:
+                    self.send_header("Mcp-Session-Id", out_sid)
                 self.end_headers()
                 return
+            extra = {"Mcp-Session-Id": out_sid} if out_sid else None
+            self.send_json(resp, extra_headers=extra)
 
-            params = rpc.get("params") if rpc.get("params") is not None else {}
-            if not isinstance(params, dict):
-                self.send_json({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32602, "message": "params must be an object"}})
+        def _handle_mcp_sse_message(self, rpc: dict[str, Any]) -> None:
+            profile, tools_param, sid, ui_ok = self._mcp_call_context()
+            if not sid or runtime.mcp_gateway.get_sse_queue(sid) is None:
+                self.send_json({"error": "Missing or expired SSE session_id"}, status=404)
+                return
+            resp, _ = runtime.mcp_gateway.handle_rpc(
+                rpc, profile=profile, tools_param=tools_param, has_ui_key=ui_ok, session_id=sid
+            )
+            if resp is not None:
+                if not runtime.mcp_gateway.push_sse_event(sid, resp):
+                    self.send_json({"error": "SSE session queue full or closed", "session_id": sid}, status=503, extra_headers={"Mcp-Session-Id": sid})
+                    return
+            self.send_json({"ok": True, "accepted": True, "session_id": sid}, status=202, extra_headers={"Mcp-Session-Id": sid})
+
+        def _serve_mcp_sse(self) -> None:
+            import queue as _queue
+
+            parsed = urllib.parse.urlparse(self.path)
+            qs = urllib.parse.parse_qs(parsed.query)
+            raw_max = (qs.get("max_events") or ["0"])[0] or "0"
+            try:
+                max_events = int(raw_max)
+            except ValueError:
+                self.send_json({"error": f"Invalid max_events parameter: {raw_max!r}"}, status=400)
+                return
+            if max_events < 0:
+                self.send_json({"error": "max_events must be >= 0"}, status=400)
+                return
+            sid, q_obj = runtime.mcp_gateway.create_session(with_sse=True)
+            self.send_response(200)
+            self.write_cors_headers()
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Mcp-Session-Id", sid)
+            self.end_headers()
+            try:
+                ep_line = f"event: endpoint\ndata: /api/agent/mcp/messages?session_id={sid}\n\n"
+                self.wfile.write(ep_line.encode(ENCODING))
+                self.wfile.flush()
+                sent = 0
+                while not runtime.mcp_gateway.is_closing:
+                    if max_events > 0 and sent >= max_events:
+                        break
+                    try:
+                        item = q_obj.get(timeout=0.1)
+                        msg = f"event: message\ndata: {json.dumps(item, ensure_ascii=False, allow_nan=False)}\n\n"
+                        self.wfile.write(msg.encode(ENCODING))
+                        self.wfile.flush()
+                        sent += 1
+                    except _queue.Empty:
+                        continue
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
                 return
 
-            try:
-                if method == "initialize":
-                    result: dict[str, Any] = {
-                        "protocolVersion": MCP_PROTOCOL_VERSION,
-                        "capabilities": {"tools": {}, "resources": {}},
-                        "serverInfo": {"name": "luminara-browser-mcp", "version": APP_VERSION},
-                    }
-                elif method == "ping":
-                    result = {}
-                elif method == "tools/list":
-                    result = {"tools": MCP_TOOLS_SPEC}
-                elif method == "tools/call":
-                    t_name = str(params.get("name") or "")
-                    t_args = params.get("arguments") or {}
-                    if not isinstance(t_args, dict):
-                        raise ValueError("tool arguments must be an object")
-                    if requires_human_ui_key_v31(t_name, t_args):
-                        if not self._has_valid_ui_key((self.headers.get("X-Luminara-UI-Key") or "").strip()):
-                            raise PermissionError(f"{t_name} {t_args.get('action')} requires human UI authorization (X-Luminara-UI-Key)")
-                    payload = runtime.dispatch_tool(t_name, t_args)
-                    result = {
-                        "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, allow_nan=False)}],
-                        "structuredContent": payload,
-                        "isError": False,
-                    }
-                elif method == "resources/list":
-                    result = {"resources": MCP_RESOURCES_SPEC}
-                elif method == "resources/read":
-                    uri = str(params.get("uri") or "")
-                    res_handlers = {
-                        "luminara://tabs/live": lambda: runtime.dispatch_tool("browser_list_tabs", {}),
-                        "luminara://ledger/recent": lambda: runtime.redactor.redact_payload({"receipts": runtime.ledger.recent(25)}),
-                        "luminara://ledger/verify": lambda: runtime.redactor.redact_payload(runtime.ledger.verify_ledger()),
-                        "luminara://vault/entries": lambda: runtime.dispatch_tool("browser_vault", {"action": "list"}),
-                        "luminara://playbooks/list": lambda: runtime.dispatch_tool("browser_playbooks", {"action": "list"}),
-                        "luminara://workspaces/list": lambda: runtime.dispatch_tool("browser_workspace", {"action": "list"}),
-                        "luminara://mutations/status": lambda: runtime.dispatch_tool("browser_mutation_guard", {"action": "status"}),
-                        "luminara://security/sequences": lambda: runtime.dispatch_tool("browser_sequence_guard", {"action": "status"}),
-                        "luminara://monitors/runs": lambda: runtime.dispatch_tool("browser_monitors", {"action": "runs"}),
-                    }
-                    if uri not in res_handlers:
-                        raise ValueError(f"Unknown MCP resource URI: {uri}")
-                    data = res_handlers[uri]()
-                    result = {"contents": [{"uri": uri, "mimeType": "application/json", "text": json.dumps(data, ensure_ascii=False, allow_nan=False)}]}
-                else:
-                    self.send_json({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Method not found: {method}"}})
-                    return
-
-                self.send_json({"jsonrpc": "2.0", "id": req_id, "result": result})
-            except (ValueError, TypeError) as exc:
-                self.send_json(
-                    {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32602, "message": runtime.redactor.redact_text(str(exc))}}
-                )
-            except Exception as exc:  # noqa: BLE001
-                self.send_json(
-                    {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32000, "message": runtime.redactor.redact_text(str(exc))}}
-                )
+        def do_DELETE(self) -> None:  # noqa: N802
+            if not self.check_loopback_security(is_post=False):
+                return
+            parsed = urllib.parse.urlparse(self.path)
+            req_path = parsed.path.rstrip("/") or "/"
+            if req_path != "/api/agent/mcp":
+                self.send_json({"error": f"Unknown endpoint {req_path}"}, status=404)
+                return
+            qs = urllib.parse.parse_qs(parsed.query)
+            sid = (self.headers.get("Mcp-Session-Id") or (qs.get("session_id") or [""])[0] or "").strip()
+            if not sid:
+                self.send_json({"error": "Missing Mcp-Session-Id"}, status=400)
+                return
+            closed = runtime.mcp_gateway.close_session(sid)
+            self.send_json({"ok": True, "session_id": sid, "closed": bool(closed)})
 
     return LoopbackHTTPServer((host, port), Handler)
 

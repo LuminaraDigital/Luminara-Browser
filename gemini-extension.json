@@ -1,0 +1,15 @@
+{
+  "name": "luminara-search",
+  "version": "5.0.0",
+  "description": "Luminara Search & Protocol OS v5 adaptive 2-tool MCP extension and live browser bridge.",
+  "contextFileName": "plugins/luminara-search/skills/luminara-search/SKILL.md",
+  "mcpServers": {
+    "luminara-search": {
+      "command": "python",
+      "args": ["-m", "forge", "mcp-stdio", "--profile", "adaptive"]
+    },
+    "luminara-search-http": {
+      "httpUrl": "http://127.0.0.1:8796/api/agent/mcp?profile=adaptive"
+    }
+  }
+}

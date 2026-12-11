@@ -24,9 +24,11 @@ from .chromium_src import (
 from .customizer import compile_fork_overlay
 from .desktop_build import build_desktop_host
 from .desktop_installer import get_desktop_status, install_desktop_app, uninstall_desktop_app
+from .mcp_gateway import run_mcp_stdio
 from .models import ForkProfile
 from .monitors_eval import MonitorEvalEngine
 from .patcher import audit_patch_directory
+from .plugin_validator import validate_all_repo_plugins
 from .portable import assemble_portable_distribution
 from .rea_harvester import harvest_perplexity_rea_evidence
 from .studio import run_studio_server
@@ -160,6 +162,14 @@ def main(argv: list[str] | None = None) -> int:
     p_agent.add_argument("--port", type=int, default=8796)
     p_agent.add_argument("--cdp-port", type=int, default=9229)
 
+    p_mcp_stdio = sub.add_parser("mcp-stdio", help="Run Luminara 4-primitive MCP gateway over newline-delimited stdio")
+    p_mcp_stdio.add_argument("--forge-root", type=Path, default=None)
+    p_mcp_stdio.add_argument("--profile", choices=("adaptive", "search", "browse", "full"), default=None)
+    p_mcp_stdio.add_argument("--daemon-url", default="")
+
+    p_val_plug = sub.add_parser("validate-plugins", parents=[sub_common], help="Validate all agent plugin manifests and MCP configs against official 1.0.0 JSON schemas")
+    p_val_plug.add_argument("--repo-root", type=Path, default=None)
+
     p_sparse = sub.add_parser("sync-chromium-sparse", parents=[sub_common], help="Blobless sparse checkout of upstream chromium/chromium (<150 MB)")
     p_sparse.add_argument("--dest", type=Path, default=None)
     p_sparse.add_argument("--tag", default=None)
@@ -222,6 +232,11 @@ def main(argv: list[str] | None = None) -> int:
         from .shell_bridge import main as run_shell_bridge
         run_shell_bridge(args.recipe_dir)
         return 0
+    if args.command == "mcp-stdio":
+        env_prof = (os.environ.get("LUMINARA_MCP_DEFAULT_PROFILE") or "adaptive").strip().lower()
+        eff_prof = args.profile or (env_prof if env_prof in ("adaptive", "search", "browse", "full") else "adaptive")
+        eff_root = (args.forge_root or init_forge).resolve()
+        return run_mcp_stdio(eff_root, profile=eff_prof, daemon_url=args.daemon_url)
     forge_root, def_core_for_root, def_win_for_root = _default_paths(args.forge_root or init_forge)
     core_repo = (args.core_repo or def_core_for_root).resolve()
     win_repo = (args.windows_repo or def_win_for_root).resolve()
@@ -404,6 +419,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "verify-arch":
         rep = run_architecture_ratchet(forge_root)
+        print(json.dumps(rep, indent=2))
+        return 0 if rep["ok"] else 1
+
+    if args.command == "validate-plugins":
+        rroot = args.repo_root.resolve() if args.repo_root else (forge_root.parent if (forge_root.parent / "plugins").is_dir() else forge_root)
+        rep = validate_all_repo_plugins(rroot)
         print(json.dumps(rep, indent=2))
         return 0 if rep["ok"] else 1
 
