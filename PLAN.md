@@ -1,4 +1,43 @@
-# Shared-tab and repeat scraping implementation
+# Luminara Search & Protocol OS v5: 8-Phase Implementation Plan (Phases 0 to 7)
+
+## Goal Restatement
+Turn Luminara Browser v4.0.0 into a 100% MIT-pure, zero-dependency universal AI agent search & browser execution OS (`$0` local cost) that connects natively to Claude, Antigravity, Grok Bot/Build, Hermes Agent/Desktop, T3 Code, OpenAI Dots/Codex, Meta Muse AI, Cursor, and Pi, while outperforming Exa.ai on prompt-cache efficiency, adaptive tool discovery, live JS/WebMCP/`agents.json` execution, RL routing, cognitive temporal memory, local-SLM swarm research, and cryptographic safety.
+
+## Testable Definition of Done (DoD)
+- [x] **Phase 0**: Feature branch `feat/luminara-search-protocol-os-v5` active; pre-existing dirty files preserved; `.env.example` updated; clean-room REA ledger (`docs/rea-search/*`) grounded with zero fabricated IDs; baseline tests (`174/174`) & `verify-arch` green.
+- [ ] **Phase 1**: `protocol_security.py` (tool poisoning scanner, SHA-256 anti-rug-pull pinning, namespace isolation, PII ContextDesensitizer, IdentityToolACL), `webmcp.py` (Nov 2026 `document.modelContext` + legacy `navigator.modelContext` + `waitForToolsUntil` + `AbortSignal` + `consequentialHint`/`untrustedContentHint` gates), and `agents_json.py` (`/.well-known/agents.json` + deterministic 1:1 OpenAPI-to-MCP compiler + SSRF guard) implemented & tested (`ponytail-review` passed).
+- [ ] **Phase 2**: `tool_discovery.py` (Unified Registry + Offline Intent Manuals w/ 8 random negatives + RE-Agent ID normalization + Hybrid RRF w/ collision guard + Meta BoR Adaptive-K selector + Prerequisite DAG Knowledge Cache + 64-entry LRU), `mcp_gateway.py` (stdio + Streamable HTTP + legacy HTTP+SSE, all 4 MCP primitives incl. `prompts` & `sampling`, `notifications/cancelled`, frozen 2-tool KV-cache-safe `?profile=adaptive` prefix), `plugin_validator.py` + official `agent-plugins.org` `1.0.0` manifests + platform adapters (Claude, Antigravity, Grok, Hermes, T3 Code, Codex, Cursor, Pi, `server.json`, A2A, ACP) implemented & tested (`ponytail-review` passed).
+- [ ] **Phase 3**: `search_discovery.py` (zero-key vertical APIs: arXiv, PubMed, GitHub, Wiki, CrossRef/OpenAlex + local open tabs/workspace + CDP SERP w/ circuit breakers), `search_fetch.py` (6-tier escalating ladder `T0a`..`T3`, multi-TTL SQLite cache + `snapshotAsOf`/`maxAgeHours`, 100 KB HTML cap, zero CAPTCHA bypass), `rl_router.py` (Contextual Bandit / Tabular RL per-domain tier + timing router w/ SimpleTIR void-turn filter & StarPO-S entropy guard), `search_rank.py` (injection scrub, `domain_trust`, cross-result pooled 256/512 highlights, Morphic 600-char model projection, `LUM-SIG-V2` signed citation envelopes) implemented & tested (`ponytail-review` passed).
+- [ ] **Phase 4**: `cognitive_memory.py` (4-stage Consolidation, FTS5 + vector BLOB + `[t_valid_ms, t_invalid_ms]` indexing, conflict `ADD`/`UPDATE`/`MERGE`, Ebbinghaus forgetting + `store_snippet`/`clean_memory`/`summarize_trace`) and `wap_replay.py` (Teach Mode -> WAP semantic fallback CAS playbooks) implemented & tested (`ponytail-review` passed).
+- [ ] **Phase 5**: `swarm_research.py` (Parallel/Sequential/Backtracking DAG planner, Dual-Axis TTS budget, Local-SLM worker swarm + Pooled Judge, BRIDGE fact-conflict verifier, Typed `decisions` [`noul`/`choice`/`score`], Local Websets, PXP steering), `compat_api.py` (drop-in `/v1/exa/{search,contents,findSimilar,answer,monitors}`, `/v1/tavily/{search,extract}`, `/v1/{chat/completions,responses}`, `/api/agent/verify/claim` + delta-deduped search monitors), and `agent_tools_v5.py` wired cleanly & tested (`ponytail-review` passed).
+- [ ] **Phase 6**: Cloudflare Edge Remote MCP Gateway (`cloudflare/src/{oauth21,session_do,edge_search,mcp_edge,worker}.js`, `wrangler.toml`) implementing RFC 9728 OAuth 2.1 PKCE, Durable Object session affinity + SSE Pub/Sub + rate limiting (`429`), SSRF blocklist (`403`), frozen 2-tool adaptive MCP over Streamable HTTP + SSE, tested via `node --test cloudflare/tests/edge_gateway.test.mjs` and `wrangler deploy --dry-run` (`ponytail-review` passed).
+- [ ] **Phase 7 & Final Release Gate**: `frontier_eval.py` (BoR bits, Hit@K/MRR/FC@10, natural-replay Prompt-Cache Hit Rate + Decimal USD, Visit/Search ratio, Search Redundancy, Evidence Utilization, KPR/KPC, Logical Coherence, Position-Swapped De-Biased Judge, deterministic no-em-dash check), updated docs (`README.md`, `CHANGELOG.md`, `docs/architecture-100x.md`, `docs/feature-map.md`, `skills/luminara-browser/SKILL.md`), live real-user end-to-end proof, `thermo-nuclear-code-quality-review`, `pstack` audit, full CI parity build/test/security/shell gate, and written rollback plan.
+- [ ] **One-Way Door Hold**: Local feature branch `feat/luminara-search-protocol-os-v5` ready for review; explicitly awaiting user approval before push, merge to `main`, or live `wrangler deploy`.
+
+## Risks, Assumptions & Approval Boundaries
+- **Assumptions**:
+  1. Core `chromium-forge/forge/*.py` remains 100% pure Python `>=3.11` stdlib (`dependencies = []`, `arch_ratchet.py`); dense neural vectors leverage local Ollama `/api/embeddings` via stdlib HTTP with deterministic stdlib TF-IDF/BM25 fallback offline.
+  2. Bare `POST /api/agent/mcp` preserves full `MCP_TOOLS_SPEC` for v4 backward compatibility; `?profile=adaptive`, `mcp-stdio`, plugin manifests, and Cloudflare `/mcp` serve the frozen 2-tool KV-cache-safe prefix.
+  3. Live Meta Muse / OpenAI Dots internal cloud schemas not publicly published remain marked `ResidualUnknown` while covered by standard OAuth 2.1 + Streamable HTTP MCP + OpenAPI 3.1.
+- **Risks & Mitigations**: Zero-key SERP rate limits -> vertical APIs + local cache + circuit breakers (zero CAPTCHA bypass); line-count ceiling (1,000L) -> all new modules `< 650`L; Cloudflare edge abuse -> OAuth 2.1 + DO rate limiter + SSRF blocklist.
+- **One-Way Doors (Blocked Pending Approval)**: Push to GitHub remote, merge to `main`, live `wrangler deploy`, package publish, destructive file deletion.
+- **Two-Way Doors (Auto-Executed with Gates)**: Feature branch commits, new stdlib Forge modules/tests, `plugin.json`/`mcp.json` manifests, `wrangler deploy --dry-run`, wheel install test.
+
+## Phase Gate Evidence Log (v5)
+| Phase | Status | Gate Checks & Counts | Reviewer Verdict | Commit |
+| :--- | :--- | :--- | :--- | :--- |
+| **Phase 0** | Done | `verify-arch` (77 modules, 0 violations), `unittest` (174/174 OK, 224.2s), WSL REA (6 repos imported) | APPROVE (Phase 0 Ponytail Reviewer) | Pending -> next commit |
+| **Phase 1** | Pending | | Pending | Pending |
+| **Phase 2** | Pending | | Pending | Pending |
+| **Phase 3** | Pending | | Pending | Pending |
+| **Phase 4** | Pending | | Pending | Pending |
+| **Phase 5** | Pending | | Pending | Pending |
+| **Phase 6** | Pending | | Pending | Pending |
+| **Phase 7 & Final** | Pending | | Pending | Pending |
+
+---
+
+# Historical Release Plan: Shared-tab and repeat scraping implementation
 
 Branch `codex/shared-tab-throughput` started at `47583f1` with the prior agent API and task plan in the working tree. Preserve that exact facade as the baseline. The older audit evidence below belongs to a separate release.
 
