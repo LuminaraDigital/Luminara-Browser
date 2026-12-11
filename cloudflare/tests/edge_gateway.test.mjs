@@ -492,4 +492,12 @@ test("9. Dual-DO coexistence: BrowserNodeRelay mesh and v5 McpSessionDO preserve
   const meshRes = await worker.fetch(new Request(`${ORIGIN}/mesh/pair/start`, { method: "POST" }), env);
   assert.equal(meshRes.status, 503);
   assert.match((await meshRes.json()).error, /BROWSER_NODE_RELAY/);
+
+  // Bound BROWSER_NODE_RELAY enforces X-Luminara-Mesh-Secret before forwarding to DO
+  const relayNs = { idFromName: (n) => n, get: () => ({ fetch: async () => new Response(JSON.stringify({ ok: true, code: "123456" }), { status: 200, headers: { "Content-Type": "application/json" } }) }) };
+  const boundEnv = { ...env, BROWSER_NODE_RELAY: relayNs, LUMINARA_MESH_SECRET: "mesh-test-secret" };
+  assert.equal((await worker.fetch(new Request(`${ORIGIN}/mesh/pair/start`, { method: "POST" }), boundEnv)).status, 401);
+  const okMesh = await worker.fetch(new Request(`${ORIGIN}/mesh/pair/start`, { method: "POST", headers: { "X-Luminara-Mesh-Secret": "mesh-test-secret" } }), boundEnv);
+  assert.equal(okMesh.status, 200);
+  assert.equal((await okMesh.json()).code, "123456");
 });
