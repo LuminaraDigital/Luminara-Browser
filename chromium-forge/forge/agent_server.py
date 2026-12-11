@@ -34,7 +34,7 @@ from .agent_tools_100x import _int_opt, dispatch_100x_tool
 from .agent_tools_core import dispatch_core_tool
 from .agent_tools_flow import dispatch_flow_tool, run_scheduled_task
 from .agent_tools_v31 import dispatch_v31_tool, requires_human_ui_key_v31
-from .agent_tools_v5 import dispatch_v5_tool
+from .agent_tools_v5 import dispatch_v5_tool, mount_v5_services
 from .cdp_client import CDPBridge, CDPError
 from .http_base import LoopbackHTTPServer, LoopbackJSONHandler, atomic_write_private, ensure_local_ui_key, safe_join
 from .knowledge_graph import KnowledgeWorkspaceStore, TabLifecycleManager
@@ -114,6 +114,7 @@ class LuminaraAgentRuntime:
         self.batch_jobs = BatchJobs(self.outputs_dir / "batch_jobs")
         self.batch_takeover = threading.Event()
         self.mcp_gateway = MCPGateway(self)
+        mount_v5_services(self)
         self.goals.router.llm_config_getter = self.team_hub.llm_config.get_runtime_config
         self.passport_token = os.environ.get("LUMINARA_AGENT_TOKEN", "").strip()
         if self.passport_token:
@@ -131,6 +132,9 @@ class LuminaraAgentRuntime:
 
     def close(self) -> None:
         self.mcp_gateway.shutdown()
+        for attr in ("rl_router", "search_cache"):
+            if (svc := getattr(self, attr, None)) is not None and hasattr(svc, "close"):
+                svc.close()
         self.shared_tabs.close()
         self.batch_jobs.close()
         self.scheduler.stop()
