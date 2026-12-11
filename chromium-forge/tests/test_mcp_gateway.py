@@ -314,7 +314,33 @@ class TestMCPGateway(unittest.TestCase):
                 self.assertIn("mcp_transports", a2a_body)
                 self.assertGreaterEqual(len(a2a_body["skills"]), 6)
 
-                # 6. ACL tool restriction blocks both tools/list and tools/call
+                # Bare /api/agent/mcp preserves legacy MCP_RESOURCES_SPEC count (9 items, excludes v5 extras)
+                st_bare_res, _, r_bare = _http_json("POST", f"{base}/api/agent/mcp", {"jsonrpc": "2.0", "id": 311, "method": "resources/list"})
+                self.assertEqual(st_bare_res, 200)
+                self.assertEqual(len(r_bare["result"]["resources"]), 9)
+                self.assertNotIn("luminara://memory/stats", [r["uri"] for r in r_bare["result"]["resources"]])
+
+                # 6. Cognitive memory + WAP stats MCP resource & tool
+                st_res, _, r_adapt = _http_json("POST", f"{base}/api/agent/mcp?profile=adaptive", {"jsonrpc": "2.0", "id": 312, "method": "resources/list"})
+                self.assertEqual(st_res, 200)
+                self.assertIn("luminara://memory/stats", [r["uri"] for r in r_adapt["result"]["resources"]])
+                _, _, mem_stat = _http_json(
+                    "POST", f"{base}/api/agent/mcp?profile=adaptive",
+                    {"jsonrpc": "2.0", "id": 313, "method": "resources/read", "params": {"uri": "luminara://memory/stats"}},
+                )
+                stat_payload = json.loads(mem_stat["result"]["contents"][0]["text"])
+                self.assertTrue(stat_payload["ok"])
+                self.assertIn("memory", stat_payload)
+                self.assertIn("wap_replay", stat_payload)
+
+                # resources/read refuses cognitive_memory when denied by ACL
+                mem_denied, _ = runtime.mcp_gateway.handle_rpc(
+                    {"jsonrpc": "2.0", "id": 314, "method": "resources/read", "params": {"uri": "luminara://memory/stats"}},
+                    role="readonly",
+                )
+                self.assertIn("acl_denied", mem_denied["error"]["message"])
+
+                # 7. ACL tool restriction blocks both tools/list and tools/call
                 runtime.mcp_gateway.acl = IdentityToolACL({"agent": {"allow": ("discover_tools",), "deny": ()}})
                 _, _, acl_list = _http_json("POST", f"{base}/api/agent/mcp?profile=adaptive", {"jsonrpc": "2.0", "id": 91, "method": "tools/list"})
                 self.assertEqual([t["name"] for t in acl_list["result"]["tools"]], ["discover_tools"])

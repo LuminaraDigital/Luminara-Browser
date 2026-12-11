@@ -132,7 +132,7 @@ class LuminaraAgentRuntime:
 
     def close(self) -> None:
         self.mcp_gateway.shutdown()
-        for attr in ("rl_router", "search_cache"):
+        for attr in ("rl_router", "search_cache", "cognitive_memory", "wap_replay"):
             if (svc := getattr(self, attr, None)) is not None and hasattr(svc, "close"):
                 svc.close()
         self.shared_tabs.close()

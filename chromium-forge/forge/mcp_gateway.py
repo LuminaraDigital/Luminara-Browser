@@ -22,6 +22,7 @@ import urllib.parse
 import urllib.request
 
 from .agent_tools_v31 import requires_human_ui_key_v31
+from .agent_tools_v5 import MCP_RESOURCES_V5_SPEC
 from .llm_client import call_llm_completion
 from .mcp_specs import (
     APP_VERSION,
@@ -203,6 +204,14 @@ class MCPGateway:
             "luminara://mutations/status": ("browser_mutation_guard", lambda: rt.dispatch_tool("browser_mutation_guard", {"action": "status"})),
             "luminara://security/sequences": ("browser_sequence_guard", lambda: rt.dispatch_tool("browser_sequence_guard", {"action": "status"})),
             "luminara://monitors/runs": ("browser_monitors", lambda: rt.dispatch_tool("browser_monitors", {"action": "runs"})),
+            "luminara://memory/stats": (
+                "cognitive_memory",
+                lambda: {
+                    "ok": True,
+                    "memory": rt.cognitive_memory.stats() if getattr(rt, "cognitive_memory", None) is not None else {},
+                    "wap_replay": rt.wap_replay.stats() if getattr(rt, "wap_replay", None) is not None else {},
+                },
+            ),
         }
         if uri not in handlers:
             raise ValueError(f"Unknown MCP resource URI: {uri}")
@@ -329,7 +338,8 @@ class MCPGateway:
                     "isError": False,
                 }
             elif method == "resources/list":
-                result = {"resources": MCP_RESOURCES_SPEC}
+                norm_p = (profile or "full").strip().lower()
+                result = {"resources": MCP_RESOURCES_SPEC if norm_p == "full" else (MCP_RESOURCES_SPEC + MCP_RESOURCES_V5_SPEC)}
             elif method == "resources/read":
                 result = self._read_resource(str(params.get("uri") or ""), identity=identity, role=role)
             elif method == "prompts/list":

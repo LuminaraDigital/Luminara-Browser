@@ -10,6 +10,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from .cognitive_memory import CognitiveMemoryStore
 from .perception_refs import fence_untrusted
 from .rl_router import FETCH_TIERS, RLRouter
 from .search_discovery import SearchCandidate, SearchDiscoveryEngine, canonicalize_url, classify_query
@@ -21,6 +22,11 @@ from .search_rank import (
     sign_citation_envelope,
     verify_citation_envelope,
 )
+from .wap_replay import WAPReplayEngine, compile_teach_trace, resolve_wap_step
+
+MCP_RESOURCES_V5_SPEC: list[dict[str, str]] = [
+    {"uri": "luminara://memory/stats", "name": "Cognitive Temporal Memory & WAP Replay Stats", "mimeType": "application/json"},
+]
 
 MCP_TOOLS_V5_SPEC: list[dict[str, Any]] = [
     {
@@ -104,13 +110,21 @@ MCP_TOOLS_V5_SPEC: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["store_snippet", "recall", "clean_memory", "summarize_trace"], "default": "recall"},
+                "action": {"type": "string", "enum": ["store_snippet", "recall", "clean_memory", "summarize_trace", "stats"], "default": "recall"},
                 "workspace_id": {"type": "string", "default": "default"},
                 "query": {"type": "string"},
                 "content": {"type": "string"},
                 "subject": {"type": "string"},
                 "predicate": {"type": "string"},
+                "source_url": {"type": "string"},
                 "as_of_ms": {"type": "integer"},
+                "now_ms": {"type": "integer"},
+                "limit": {"type": "integer", "default": 8},
+                "reinforce": {"type": "boolean"},
+                "min_retention": {"type": "number", "default": 0.15},
+                "steps": {"type": "array"},
+                "store": {"type": "boolean", "default": True},
+                "observed_at_ms": {"type": "integer"},
                 "agent_id": {"type": "string", "default": "mcp-agent"},
             },
             "required": ["action"],
@@ -317,9 +331,11 @@ def _run_web_fetch(runtime: Any, args: dict[str, Any], *, agent_id: str) -> dict
 
 
 def mount_v5_services(runtime: Any) -> None:
-    """Mount Phase 3 search discovery, RL-routed fetch, and pooled highlight services on runtime."""
+    """Mount Phase 3-5 search, RL, cognitive memory, and WAP replay services on runtime."""
     runtime.rl_router = RLRouter(runtime.outputs_dir / "rl_router.sqlite3")
     runtime.search_cache = SearchCacheStore(runtime.outputs_dir / "search_cache.sqlite3")
+    runtime.cognitive_memory = CognitiveMemoryStore(runtime.outputs_dir / "cognitive_memory.sqlite3", desensitizer=runtime.desensitizer)
+    runtime.wap_replay = WAPReplayEngine(runtime.outputs_dir / "wap_playbooks.sqlite3")
     runtime.search_discovery = SearchDiscoveryEngine(
         search_tabs_fn=lambda q, limit=8: _live_tab_candidates(runtime, q, limit),
         search_knowledge_fn=lambda q, limit=8: runtime.knowledge.search_knowledge(q, limit=limit),
@@ -333,6 +349,37 @@ def mount_v5_services(runtime: Any) -> None:
     )
     runtime.search_service = lambda q, a, agent_id="mcp-agent": _run_web_search(runtime, q, a, agent_id=agent_id)
     runtime.fetch_service = lambda a, agent_id="mcp-agent": _run_web_fetch(runtime, a, agent_id=agent_id)
+    runtime.wap_service = lambda a: _run_wap_playbook_action(runtime, a)
+
+
+def _run_wap_playbook_action(runtime: Any, args: dict[str, Any]) -> dict[str, Any]:
+    """Compile Teach traces, save CAS-versioned WAP playbooks, or resolve/replay steps."""
+    engine: WAPReplayEngine = runtime.wap_replay
+    act = str(args.get("action") or "stats").strip().lower()
+    min_conf = float(args["min_confidence"]) if args.get("min_confidence") is not None else 0.60
+    if act == "compile":
+        pb = compile_teach_trace(
+            str(args.get("name") or "wap-playbook"),
+            str(args.get("origin") or ""),
+            list(args.get("steps") or ()),
+            playbook_id=args.get("playbook_id"),
+        )
+        return {"ok": True, **engine.save_playbook(pb, expected_revision=args.get("expected_revision"))}
+    if act == "resolve_step":
+        return resolve_wap_step(
+            dict(args.get("step") or {}),
+            list(args.get("candidates") or ()),
+            str(args.get("current_origin") or ""),
+            min_confidence=min_conf,
+        )
+    if act == "replay":
+        return engine.replay_playbook(
+            str(args.get("playbook_id") or ""),
+            list(args.get("page_candidates_by_step") or ()),
+            str(args.get("current_origin") or ""),
+            min_confidence=min_conf,
+        )
+    return {"ok": True, **engine.stats()}
 
 
 def dispatch_v5_tool(runtime: Any, name: str, args: dict[str, Any], agent_id: str) -> dict[str, Any] | None:

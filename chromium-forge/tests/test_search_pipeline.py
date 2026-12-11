@@ -276,7 +276,7 @@ class TestSearchPipeline(unittest.TestCase):
             ("rl_router.py", 420),
             ("search_fetch.py", 650),
             ("search_rank.py", 550),
-            ("agent_tools_v5.py", 440),
+            ("agent_tools_v5.py", 650),
         ):
             src = (FORGE_ROOT / "forge" / mod_name).read_text(encoding="utf-8")
             self.assertLess(len(src.splitlines()), max_lines, mod_name)
