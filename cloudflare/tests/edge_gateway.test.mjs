@@ -183,8 +183,12 @@ test("1. Discovery endpoints & fail-closed OAuth secret check", async () => {
   const health = await (await worker.fetch(new Request(`${ORIGIN}/api/health`), env)).json();
   assert.equal(health.status, "ok");
   assert.equal(health.version, "5.0.0");
+  assert.equal(health.suite_mcp_endpoint, "https://luminarasuite.com/api/mcp");
+  assert.equal(health.lsi_url, "https://luminarasi.app");
   assert.equal((await (await worker.fetch(new Request(`${ORIGIN}/api/mcp-spec`), env)).json()).protocolVersion, "2025-06-18");
-  assert.equal((await (await worker.fetch(new Request(`${ORIGIN}/.well-known/agent.json`), env)).json()).slug, "luminara-browser");
+  const agentCard = await (await worker.fetch(new Request(`${ORIGIN}/.well-known/agent.json`), env)).json();
+  assert.equal(agentCard.slug, "luminara-browser");
+  assert.equal(agentCard.suite_mcp_endpoint, "https://luminarasuite.com/api/mcp");
   const agentYmlRes = await worker.fetch(new Request(`${ORIGIN}/.well-known/agent.yml`), env);
   assert.match(await agentYmlRes.text(), /protocol:\s*acp-1\.0/);
 
@@ -500,4 +504,6 @@ test("9. Dual-DO coexistence: BrowserNodeRelay mesh and v5 McpSessionDO preserve
   const okMesh = await worker.fetch(new Request(`${ORIGIN}/mesh/pair/start`, { method: "POST", headers: { "X-Luminara-Mesh-Secret": "mesh-test-secret" } }), boundEnv);
   assert.equal(okMesh.status, 200);
   assert.equal((await okMesh.json()).code, "123456");
+  const relaySrc = fs.readFileSync(path.join(SRC_DIR, "browserNodeRelay.js"), "utf-8");
+  assert.ok(relaySrc.includes("resume_from_takeover"), "browserNodeRelay.js must forward viewer resume_from_takeover");
 });

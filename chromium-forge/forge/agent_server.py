@@ -31,12 +31,25 @@ from .agent_native import (
 )
 from .agent_team_hub import TeamHub, handle_team_get, handle_team_post
 from .mesh_bridge import get_mesh_status
-from .suite_bridge import suite_health, suite_mcp_call, suite_probe_crawl
+from .suite_bridge import (
+    DEFAULT_LSI_URL,
+    DEFAULT_SUITE_URL,
+    is_trusted_suite_url,
+    lsi_mcp_call,
+    lsi_mcp_list_tools,
+    stack_status,
+    suite_device_login_poll,
+    suite_device_login_start,
+    suite_health,
+    suite_mcp_call,
+    suite_mcp_list_tools,
+    suite_probe_crawl,
+)
 from .agent_tools_100x import _int_opt, dispatch_100x_tool
 from .agent_tools_core import dispatch_core_tool
 from .agent_tools_flow import dispatch_flow_tool, run_scheduled_task
 from .agent_tools_v31 import dispatch_v31_tool, requires_human_ui_key_v31
-from .agent_tools_v5 import dispatch_v5_tool, mount_v5_services
+from .agent_tools_v5 import dispatch_v5_tool, mount_v5_services, resolve_suite_api_key
 from .cdp_client import CDPBridge, CDPError
 from .compat_api import handle_compat_get, handle_compat_post
 from .http_base import LoopbackHTTPServer, LoopbackJSONHandler, atomic_write_private, ensure_local_ui_key, safe_join
@@ -453,6 +466,36 @@ def create_agent_http_server(
                     self.send_json(res, status=200 if res.get("ok") else 502)
                     return
 
+                if path == "/api/agent/suite/tools":
+                    ui_ok = self._has_valid_ui_key((self.headers.get("X-Luminara-UI-Key") or "").strip())
+                    if not ui_ok:
+                        self.send_json({"error": "Listing Suite MCP tools requires human UI authorization (X-Luminara-UI-Key)"}, status=403)
+                        return
+                    api_key = resolve_suite_api_key(runtime)
+                    res = suite_mcp_list_tools(api_key=api_key) if api_key else {"ok": False, "status": 400, "error": "Luminara Suite API key not configured"}
+                    self.send_json(runtime.redactor.redact_payload(res), status=200 if res.get("ok") else max(400, res.get("status", 502)))
+                    return
+
+                if path == "/api/agent/lsi/tools":
+                    res = lsi_mcp_list_tools()
+                    self.send_json(runtime.redactor.redact_payload(res), status=200 if res.get("ok") else max(400, res.get("status", 502)))
+                    return
+
+                if path == "/api/agent/stack/status":
+                    probe_ai = (qs.get("probe_ai") or ["0"])[0] == "1"
+                    ui_ok = self._has_valid_ui_key((self.headers.get("X-Luminara-UI-Key") or "").strip())
+                    if probe_ai and not ui_ok:
+                        self.send_json({"error": "Metered AI probe requires human UI authorization (X-Luminara-UI-Key)"}, status=403)
+                        return
+                    res = stack_status(
+                        api_key=resolve_suite_api_key(runtime),
+                        hub_url=os.environ.get("LUMINARA_MESH_HUB_URL", "https://browser.luminarasuite.com"),
+                        distill_url=os.environ.get("LUMINARA_DISTILL_URL", ""),
+                        probe_ai=probe_ai,
+                    )
+                    self.send_json(runtime.redactor.redact_payload(res), status=200)
+                    return
+
                 if path == "/api/agent/receipts":
                     limit = max(1, min(200, int((qs.get("limit") or ["40"])[0])))
                     self.send_json(runtime.redactor.redact_payload({"receipts": runtime.ledger.recent(limit)}))
@@ -608,9 +651,55 @@ def create_agent_http_server(
                     tool = str(body.get("tool") or "").strip()
                     if not tool:
                         raise ValueError("tool is required")
-                    api_key = str(body.get("api_key") or os.environ.get("LUMINARA_SUITE_API_KEY") or "").strip()
-                    res = suite_mcp_call(tool, body.get("arguments") or {}, api_key=api_key)
-                    self.send_json(res, status=200 if res.get("ok") else res.get("status", 502))
+                    explicit_key = str(body.get("api_key") or "").strip()
+                    ui_ok = self._has_valid_ui_key((self.headers.get("X-Luminara-UI-Key") or "").strip())
+                    if not explicit_key and not ui_ok:
+                        self.send_json({"error": "Using stored Suite key requires human UI authorization (X-Luminara-UI-Key)"}, status=403)
+                        return
+                    surl = str(body.get("suite_url") or "").strip()
+                    if surl and not explicit_key and not is_trusted_suite_url(surl):
+                        self.send_json({"error": "Stored Suite API key cannot be sent to an untrusted suite_url"}, status=403)
+                        return
+                    api_key = resolve_suite_api_key(runtime, explicit_key)
+                    res = suite_mcp_call(tool, body.get("arguments") or {}, api_key=api_key, suite_url=surl)
+                    self.send_json(runtime.redactor.redact_payload(res), status=200 if res.get("ok") else max(400, res.get("status", 502)))
+                    return
+
+                if req_path == "/api/agent/suite/device-login/start":
+                    if not self._has_valid_ui_key((self.headers.get("X-Luminara-UI-Key") or "").strip()):
+                        self.send_json({"error": "Device login requires human UI authorization (X-Luminara-UI-Key)"}, status=403)
+                        return
+                    surl = str(body.get("suite_url") or "").strip()
+                    res = suite_device_login_start(
+                        suite_url=surl,
+                        client_name=str(body.get("client_name") or "Luminara Browser"),
+                        scope=str(body.get("scope") or "mcp:free inference:free"),
+                    )
+                    self.send_json(runtime.redactor.redact_payload(res), status=200 if res.get("ok") else max(400, res.get("status", 502)))
+                    return
+
+                if req_path == "/api/agent/suite/device-login/poll":
+                    if not self._has_valid_ui_key((self.headers.get("X-Luminara-UI-Key") or "").strip()):
+                        self.send_json({"error": "Device login poll requires human UI authorization (X-Luminara-UI-Key)"}, status=403)
+                        return
+                    surl = str(body.get("suite_url") or "").strip()
+                    res = suite_device_login_poll(str(body.get("device_code") or ""), suite_url=surl)
+                    if res.get("ok") and res.get("access_token"):
+                        tok = str(res["access_token"])
+                        runtime.redactor.register_secret(tok)
+                        saved = runtime.team_hub.llm_config.save_config({"provider": "luminara", "api_key": tok})
+                        safe = {k: v for k, v in res.items() if k != "access_token"}
+                        self.send_json(runtime.redactor.redact_payload({**safe, "saved": True, "llm_config": saved}))
+                        return
+                    self.send_json(runtime.redactor.redact_payload(res), status=200 if res.get("state") in ("authorization_pending", "slow_down") else max(400, res.get("status", 502)))
+                    return
+
+                if req_path == "/api/agent/lsi/call":
+                    tool = str(body.get("tool") or "").strip()
+                    if not tool:
+                        raise ValueError("tool is required")
+                    res = lsi_mcp_call(tool, body.get("arguments") or {})
+                    self.send_json(runtime.redactor.redact_payload(res), status=200 if res.get("ok") else max(400, res.get("status", 502)))
                     return
 
                 runtime.server_port = self.server.server_port

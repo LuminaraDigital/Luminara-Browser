@@ -36,7 +36,7 @@ from .extractor import (
     synthesize_generative_ui,
 )
 from .http_base import atomic_write_private, safe_join
-from .llm_client import call_llm_completion
+from .llm_client import call_llm_completion, luminara_env_config
 from .luminara_automation import PlaybookMemory, TrajectoryCompressor
 from .luminara_security import DEFAULT_REDACTOR, LuminaraRedactor
 from .perception_refs import SETTLE_PROBE_JS, wait_settled
@@ -374,7 +374,7 @@ _URL_TOKEN_RE = re.compile(r"(https?://[^\s'\"<>]+|file:///[^\s'\"<>]+)", re.IGN
 
 
 class MultiLLMPlannerRouter:
-    """Cascading Multi-LLM Router: In-App Config -> Gemini -> Anthropic -> OpenAI/Ollama -> Deterministic Heuristic."""
+    """Cascading Multi-LLM Router: In-App Config -> Luminara -> Gemini -> Anthropic -> OpenAI/Ollama -> Deterministic Heuristic."""
 
     def __init__(
         self,
@@ -406,6 +406,9 @@ class MultiLLMPlannerRouter:
             cfg = self.llm_config_getter()
         except Exception:  # noqa: BLE001
             return None
+        return self._provider_from_config(cfg)
+
+    def _provider_from_config(self, cfg: Any) -> tuple[str, Callable[[str], dict[str, Any]]] | None:
         if not isinstance(cfg, dict) or not cfg.get("configured"):
             return None
         prov = str(cfg.get("provider") or "").strip().lower()
@@ -416,7 +419,7 @@ class MultiLLMPlannerRouter:
             return ("gemini", lambda p, k=api_key, m=model, b=base_url: self._call_gemini(k, p, model=m, base_url=b))
         if prov == "anthropic" and api_key:
             return ("anthropic", lambda p, k=api_key, m=model, b=base_url: self._call_anthropic(k, p, model=m, base_url=b))
-        if prov in ("openai", "openrouter", "ollama", "custom"):
+        if prov in ("luminara", "openai", "openrouter", "ollama", "custom"):
             if (prov == "ollama") or base_url or api_key:
                 return (
                     prov,
@@ -430,7 +433,7 @@ class MultiLLMPlannerRouter:
                             json_mode=True,
                             temperature=0.0,
                             max_tokens=300,
-                            timeout=20.0 if pr == "ollama" else 12.0,
+                            timeout=20.0 if pr in ("luminara", "ollama") else 12.0,
                         )
                     ),
                 )
@@ -455,6 +458,10 @@ class MultiLLMPlannerRouter:
 
         explicit_local_ollama = configured is not None and configured[0] == "ollama"
         if self.use_env_providers and not explicit_local_ollama:
+            suite = self._provider_from_config(luminara_env_config())
+            if suite is not None:
+                providers.append(suite)
+
             gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
             if gemini_key:
                 providers.append(("gemini", lambda p: self._call_gemini(gemini_key, p)))

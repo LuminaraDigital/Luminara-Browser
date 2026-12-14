@@ -16,7 +16,7 @@ import urllib.request
 from .cdp_client import CDPError, is_internal_browser_url
 from .extractor import build_dom_snapshot_js, extract_structured_page, synthesize_generative_ui
 from .http_base import atomic_write_private
-from .llm_client import PROVIDER_DEFAULTS, SUPPORTED_LLM_PROVIDERS, call_llm_completion, probe_ollama, validate_llm_base_url
+from .llm_client import PROVIDER_DEFAULTS, SUPPORTED_LLM_PROVIDERS, call_llm_completion, luminara_env_config, probe_ollama, validate_llm_base_url
 from .luminara_crypto import CryptoError, aead_open, aead_seal
 from .luminara_security import DEFAULT_REDACTOR, LuminaraRedactor
 from .perception_refs import fence_untrusted
@@ -230,6 +230,8 @@ class TeamHub:
         if cfg.get("configured"):
             return cfg
         if getattr(self.runtime.goals.router, "use_env_providers", True):
+            if suite_cfg := luminara_env_config():
+                return suite_cfg
             if gkey := os.environ.get("GEMINI_API_KEY", "").strip():
                 return {"provider": "gemini", "model": "gemini-2.5-flash", "base_url": PROVIDER_DEFAULTS["gemini"][0], "api_key": gkey, "configured": True}
             if akey := os.environ.get("ANTHROPIC_API_KEY", "").strip():
@@ -286,7 +288,7 @@ class TeamHub:
             lines.append(f"**{bot['name']} ({bot['role']})** is ready to help with: *{message[:140]}*.")
         if err_hint:
             lines.append(f"\nCouldn't reach your configured AI provider right now ({err_hint}), so here is a local summary instead.")
-        lines.append("\nTo unlock full AI responses, open **Settings -> AI Provider** and connect **local Ollama** or paste an API key (OpenRouter, Gemini, Anthropic, or OpenAI) in 1 click.")
+        lines.append("\nTo unlock full AI responses, open **Settings -> AI Provider** and connect **local Ollama** or paste an API key (Luminara AI, OpenRouter, Gemini, Anthropic, or OpenAI) in 1 click.")
         steps = [f"Review {ctx['title'] or 'the active tab'}", "Connect Ollama or an API key in Settings -> AI Provider", f"Run '{message[:80]}' with {bot['name']}"] if mode == "plan" else []
         return "\n".join(lines), steps
 

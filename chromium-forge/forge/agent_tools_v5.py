@@ -26,6 +26,17 @@ from .search_rank import (
 )
 from .swarm_research import SwarmResearchEngine, build_local_webset, evaluate_typed_decisions, verify_claim_bridge
 from .wap_replay import WAPReplayEngine, compile_teach_trace, resolve_wap_step
+from .llm_client import luminara_env_config
+from .suite_bridge import (
+    DEFAULT_LSI_URL,
+    DEFAULT_SUITE_URL,
+    is_trusted_suite_url,
+    lsi_mcp_call,
+    lsi_mcp_list_tools,
+    suite_mcp_call,
+    suite_mcp_list_tools,
+    suite_probe_crawl,
+)
 
 MCP_RESOURCES_V5_SPEC: list[dict[str, str]] = [
     {"uri": "luminara://memory/stats", "name": "Cognitive Temporal Memory & WAP Replay Stats", "mimeType": "application/json"},
@@ -131,6 +142,47 @@ MCP_TOOLS_V5_SPEC: list[dict[str, Any]] = [
                 "agent_id": {"type": "string", "default": "mcp-agent"},
             },
             "required": ["action"],
+        },
+    },
+    {
+        "name": "suite_visibility_check",
+        "description": "Run Luminara Suite live visibility probe-crawl (/api/visibility/probe-crawl) for a public URL.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "url": {"type": "string"},
+                "suite_url": {"type": "string", "default": DEFAULT_SUITE_URL},
+                "agent_id": {"type": "string", "default": "mcp-agent"},
+            },
+            "required": ["url"],
+        },
+    },
+    {
+        "name": "suite_mcp_invoke",
+        "description": "Invoke or list Luminara Suite MCP tools via POST /api/mcp using the operator's saved Suite API key.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "tool": {"type": "string"},
+                "arguments": {"type": "object"},
+                "list_only": {"type": "boolean", "default": False},
+                "suite_url": {"type": "string", "default": DEFAULT_SUITE_URL},
+                "agent_id": {"type": "string", "default": "mcp-agent"},
+            },
+        },
+    },
+    {
+        "name": "lsi_mcp_invoke",
+        "description": "Invoke or list LSI real-estate MCP tools via POST /mcp (writes return input_required Approval Cards; Suite keys never sent).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "tool": {"type": "string"},
+                "arguments": {"type": "object"},
+                "list_only": {"type": "boolean", "default": False},
+                "lsi_url": {"type": "string", "default": DEFAULT_LSI_URL},
+                "agent_id": {"type": "string", "default": "mcp-agent"},
+            },
         },
     },
 ]
@@ -546,4 +598,51 @@ def dispatch_v5_tool(runtime: Any, name: str, args: dict[str, Any], agent_id: st
             return {"ok": True, "action": "recall", "hits": hits, "backend": "knowledge_fts"}
         return {"ok": False, "action": act, "status": "COGNITIVE_MEMORY_UNMOUNTED"}
 
+    if name == "suite_visibility_check":
+        target = str(args.get("url") or "").strip()
+        if not target:
+            raise ValueError("suite_visibility_check requires a non-empty 'url'")
+        surl = str(args.get("suite_url") or "").strip()
+        res = suite_probe_crawl(target, suite_url=surl)
+        rec = runtime.ledger.record(agent_id, "suite_visibility_check", target, {"ok": res.get("ok")}, summary=f"suite_visibility_check: {target}")
+        return {**res, "receipt": rec}
+
+    if name == "suite_mcp_invoke":
+        surl = str(args.get("suite_url") or "").strip()
+        explicit_key = str(args.get("api_key") or "").strip()
+        if surl and not explicit_key and not is_trusted_suite_url(surl):
+            raise PermissionError("Stored Suite API key cannot be sent to an untrusted suite_url")
+        api_key = resolve_suite_api_key(runtime, explicit_key)
+        if args.get("list_only") or not str(args.get("tool") or "").strip():
+            res = suite_mcp_list_tools(api_key=api_key, suite_url=surl)
+        else:
+            tname = str(args["tool"]).strip()
+            targs = args.get("arguments") if isinstance(args.get("arguments"), dict) else {}
+            res = suite_mcp_call(tname, targs, api_key=api_key, suite_url=surl)
+        rec = runtime.ledger.record(agent_id, "suite_mcp_invoke", str(args.get("tool") or "list"), {"ok": res.get("ok")}, summary=f"suite_mcp_invoke: {args.get('tool') or 'tools/list'}")
+        return {**res, "receipt": rec}
+
+    if name == "lsi_mcp_invoke":
+        lurl = str(args.get("lsi_url") or "").strip()
+        if args.get("list_only") or not str(args.get("tool") or "").strip():
+            res = lsi_mcp_list_tools(lsi_url=lurl)
+        else:
+            tname = str(args["tool"]).strip()
+            targs = args.get("arguments") if isinstance(args.get("arguments"), dict) else {}
+            res = lsi_mcp_call(tname, targs, lsi_url=lurl)
+        rec = runtime.ledger.record(agent_id, "lsi_mcp_invoke", str(args.get("tool") or "list"), {"ok": res.get("ok"), "approval_required": bool(res.get("approval_required"))}, summary=f"lsi_mcp_invoke: {args.get('tool') or 'tools/list'}")
+        return {**res, "receipt": rec}
+
     return None
+
+
+def resolve_suite_api_key(runtime: Any, explicit: str = "") -> str:
+    if explicit.strip():
+        return explicit.strip()
+    llm_cfg = getattr(getattr(runtime, "team_hub", None), "llm_config", None)
+    if callable(getattr(llm_cfg, "get_runtime_config", None)):
+        cfg = llm_cfg.get_runtime_config()
+        if isinstance(cfg, dict) and cfg.get("provider") == "luminara" and str(cfg.get("api_key") or "").strip():
+            return str(cfg["api_key"]).strip()
+    env_cfg = luminara_env_config()
+    return str(env_cfg["api_key"]).strip() if env_cfg else ""

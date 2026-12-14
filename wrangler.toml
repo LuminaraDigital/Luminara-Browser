@@ -30,11 +30,13 @@ PORTABLE_BINARY_BASE = "157.0.8103.50-1.1"
 LOCAL_MCP_ENDPOINT = "http://127.0.0.1:8796/api/agent/mcp"
 GITHUB_REPO = "https://github.com/LuminaraDigital/Luminara-Browser"
 SUITE_URL = "https://luminarasuite.com"
-SUITE_MCP_ENDPOINT = "https://luminarasuite.com/mcp"
+SUITE_MCP_ENDPOINT = "https://luminarasuite.com/api/mcp"
+LSI_URL = "https://luminarasi.app"
 BROWSER_CUSTOM_DOMAIN = "https://browser.luminarasuite.com"
 
 # Production OAuth 2.1 HMAC signing secret (REQUIRED: set via `npx wrangler secret put LUMINARA_OAUTH_SECRET`).
 # Fail-closed by default (503) if omitted. Set `LUMINARA_ALLOW_EPHEMERAL_OAUTH = "1"` ONLY for local/dev fallback.
+# Production Browser Mesh shared secret (REQUIRED for /mesh/pair/start & service callers: `npx wrangler secret put LUMINARA_MESH_SECRET`).
 
 [[durable_objects.bindings]]
 name = "MCP_SESSIONS"

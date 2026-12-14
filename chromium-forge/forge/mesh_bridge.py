@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import socket
 import ssl
@@ -19,15 +20,16 @@ import struct
 import threading
 import time
 from typing import Any
-import urllib.error
 import urllib.parse
-import urllib.request
 
 from .luminara_security import LuminaraRedactor, atomic_write_private
+from .suite_bridge import http_json_no_redirect
 
 ENCODING = "utf-8"
 _WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 SPILL_THRESHOLD_BYTES = 64 * 1024
+RENDERED_AUDIT_INLINE_BYTES = 256 * 1024
+_SPILL_ID_RE = re.compile(r"^spill_[0-9a-f]{12}$")
 DEFAULT_MESH_HUB_URL = "https://browser.luminarasuite.com"
 
 BOT_SCREEN_ROSTER: tuple[dict[str, str], ...] = (
@@ -42,34 +44,6 @@ BOT_SCREEN_ROSTER: tuple[dict[str, str], ...] = (
 
 def passport_path_for(forge_root: Path) -> Path:
     return forge_root / "outputs" / "mesh_node_passport.json"
-
-
-def _http_json(
-    url: str,
-    *,
-    method: str = "GET",
-    payload: dict[str, Any] | None = None,
-    headers: dict[str, str] | None = None,
-    timeout: float = 20.0,
-) -> tuple[int, dict[str, Any]]:
-    body_bytes = json.dumps(payload).encode(ENCODING) if payload is not None else None
-    req_headers = {"Accept": "application/json", "User-Agent": "LuminaraBrowserMesh/4.1"}
-    if body_bytes is not None:
-        req_headers["Content-Type"] = "application/json"
-    if headers:
-        req_headers.update(headers)
-    req = urllib.request.Request(url, data=body_bytes, method=method, headers=req_headers)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read().decode(ENCODING, errors="replace")
-            return resp.status, (json.loads(raw) if raw.strip() else {})
-    except urllib.error.HTTPError as exc:
-        raw = exc.read().decode(ENCODING, errors="replace")
-        try:
-            parsed = json.loads(raw) if raw.strip() else {"error": raw}
-        except json.JSONDecodeError:
-            parsed = {"error": raw or str(exc)}
-        return exc.code, parsed
 
 
 class StdlibWebSocketClient:
@@ -277,19 +251,20 @@ def pair_mesh_node(
     if not clean_code.isdigit() or len(clean_code) != 6:
         raise ValueError("Pairing code must be a 6-digit number")
     base = hub_url.rstrip("/")
-    status, data = _http_json(
+    status, data = http_json_no_redirect(
         f"{base}/mesh/pair/claim",
         method="POST",
         payload={
             "code": clean_code,
             "nodeName": node_name,
-            "version": "4.1.0",
+            "version": "5.0.0",
             "capabilities": [
                 "session_open",
                 "session_observe",
                 "session_act",
                 "session_close",
                 "rendered_audit",
+                "fetch_spill",
                 "extract",
                 "repair",
                 "batch",
@@ -344,7 +319,7 @@ def get_mesh_status(forge_root: Path, *, hub_url: str | None = None) -> dict[str
         return {"ok": True, "paired": False, "online": False, "hub_url": hub_url or DEFAULT_MESH_HUB_URL}
     base = (hub_url or passport.get("hub_url") or DEFAULT_MESH_HUB_URL).rstrip("/")
     node_id = str(passport["node_id"])
-    status, remote = _http_json(
+    status, remote = http_json_no_redirect(
         f"{base}/mesh/node/{urllib.parse.quote(node_id)}/status",
         headers={"Authorization": f"Bearer {passport['node_token']}"},
         timeout=10.0,
@@ -378,6 +353,7 @@ class MeshNodeDispatcher:
         self.ui_key = ui_key
         self.sessions: dict[str, dict[str, Any]] = {}
         self.takeover_active = False
+        self.active_bot_id = "oracle"
 
     def _agent_call(self, method: str, path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
         hdrs: dict[str, str] = {}
@@ -385,14 +361,14 @@ class MeshNodeDispatcher:
             hdrs["Authorization"] = f"Bearer {self.agent_token}"
         if self.ui_key:
             hdrs["X-Luminara-UI-Key"] = self.ui_key
-        status, data = _http_json(f"{self.agent_url}{path}", method=method, payload=payload, headers=hdrs, timeout=30.0)
+        status, data = http_json_no_redirect(f"{self.agent_url}{path}", method=method, payload=payload, headers=hdrs, timeout=30.0)
         if status >= 400:
             raise RuntimeError(str(data.get("error") or f"Local agent HTTP {status}"))
         return data
 
-    def _spill_if_large(self, payload: dict[str, Any]) -> dict[str, Any]:
+    def _spill_if_large(self, payload: dict[str, Any], *, max_inline_bytes: int = SPILL_THRESHOLD_BYTES) -> dict[str, Any]:
         raw = json.dumps(payload, ensure_ascii=False).encode(ENCODING)
-        if len(raw) <= SPILL_THRESHOLD_BYTES:
+        if len(raw) <= max_inline_bytes:
             return payload
         spill_dir = self.forge_root / "outputs" / "mesh_spill"
         spill_dir.mkdir(parents=True, exist_ok=True)
@@ -417,6 +393,7 @@ class MeshNodeDispatcher:
         outcome: str = "completed",
         summary: str = "",
         receipt_id: str | None = None,
+        max_inline_bytes: int = SPILL_THRESHOLD_BYTES,
     ) -> dict[str, Any]:
         out = dict(payload)
         out["report"] = {
@@ -424,7 +401,7 @@ class MeshNodeDispatcher:
             "summary": summary or ("Completed" if outcome == "completed" else outcome),
             "receipt_id": receipt_id or out.get("receipt_id"),
         }
-        return self._spill_if_large(out)
+        return self._spill_if_large(out, max_inline_bytes=max_inline_bytes)
 
     @staticmethod
     def _build_observe_payload(obs: dict[str, Any], snap: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -483,8 +460,9 @@ class MeshNodeDispatcher:
                 snap = None
         return self._build_observe_payload(obs, snap)
 
-    def capture_active_frame(self, target_id: str | None = None) -> dict[str, Any] | None:
-        qs = f"?format=jpeg&quality=55" + (f"&target_id={urllib.parse.quote(target_id)}" if target_id else "")
+    def capture_active_frame(self, target_id: str | None = None, *, quality: int = 55) -> dict[str, Any] | None:
+        q = max(25, min(85, int(quality)))
+        qs = f"?format=jpeg&quality={q}" + (f"&target_id={urllib.parse.quote(target_id)}" if target_id else "")
         shot = self._agent_call("GET", f"/api/agent/screenshot{qs}")
         b64 = shot.get("data_base64")
         if not b64:
@@ -572,10 +550,11 @@ class MeshNodeDispatcher:
             url = str(params.get("url") or "").strip()
             if not url.startswith(("http://", "https://")):
                 raise ValueError("rendered_audit requires an http(s) URL")
+            include_shot = params.get("include_screenshot", True) is not False
             target_id, receipt_id = self._open_and_navigate(url)
             try:
                 observe_obj = self._observe_target(target_id, include_text=True)
-                shot = self.capture_active_frame(target_id)
+                shot = self.capture_active_frame(target_id, quality=45) if include_shot else None
                 return self._with_report(
                     {
                         "ok": True,
@@ -590,6 +569,7 @@ class MeshNodeDispatcher:
                     },
                     summary=f"Rendered audit measured {url}",
                     receipt_id=receipt_id,
+                    max_inline_bytes=RENDERED_AUDIT_INLINE_BYTES,
                 )
             finally:
                 if target_id and not params.get("keep_open"):
@@ -598,9 +578,18 @@ class MeshNodeDispatcher:
                     except Exception:
                         pass
 
+        if method == "fetch_spill":
+            spill_id = str(params.get("spill_id") or "").strip()
+            if not _SPILL_ID_RE.match(spill_id):
+                raise ValueError("Invalid spill_id")
+            spill_file = self.forge_root / "outputs" / "mesh_spill" / f"{spill_id}.json"
+            if not spill_file.is_file():
+                return {"ok": False, "error": f"Spill artifact not found: {spill_id}", "code": "SPILL_NOT_FOUND"}
+            return json.loads(spill_file.read_text(encoding=ENCODING))
+
         if method == "bot_screens":
             tabs = self._agent_call("GET", "/api/agent/tabs")
-            return self._with_report({"ok": True, "bots": list(BOT_SCREEN_ROSTER), "sessions": self.sessions, "tabs": tabs})
+            return self._with_report({"ok": True, "bots": list(BOT_SCREEN_ROSTER), "active_bot_id": self.active_bot_id, "sessions": self.sessions, "tabs": tabs})
 
         if method == "takeover":
             res = self._agent_call("POST", "/api/agent/desktop/takeover", {})
@@ -615,13 +604,31 @@ class MeshNodeDispatcher:
             frame = self.capture_active_frame(params.get("target_id"))
             return self._with_report({"ok": frame is not None, **(frame or {"error": "No active tab"})})
 
+        if method == "repair":
+            cleaned = {k: v for k, v in params.items() if k not in ("projectId", "repair")}
+            cleaned["mode"] = "repair"
+            res = self._agent_call("POST", "/api/agent/v1/assist", cleaned)
+            return self._with_report({"ok": bool(res.get("ok", True)), **res}, receipt_id=res.get("receipt_id"))
+
+        if method == "extract":
+            cleaned = {k: v for k, v in params.items() if k not in ("projectId", "repair")}
+            res = self._agent_call("POST", "/api/agent/v1/extract", cleaned)
+            return self._with_report({"ok": bool(res.get("ok", True)), **res}, receipt_id=res.get("receipt_id"))
+
+        if method == "scrape":
+            if "schema" in params and "mode" not in params:
+                cleaned = {k: v for k, v in params.items() if k != "projectId"}
+                res = self._agent_call("POST", "/api/agent/v1/extract", cleaned)
+            else:
+                drop = {"projectId"} if "mode" in params else {"projectId", "schema", "recipe"}
+                cleaned = {k: v for k, v in params.items() if k not in drop}
+                res = self._agent_call("POST", "/api/agent/v1/scrape", cleaned)
+            return self._with_report({"ok": bool(res.get("ok", True)), **res}, receipt_id=res.get("receipt_id"))
+
         direct_post = {
             "connect": "/api/agent/v1/connect",
             "observe": "/api/agent/v1/observe",
             "act": "/api/agent/v1/act",
-            "extract": "/api/agent/v1/extract",
-            "repair": "/api/agent/v1/repair",
-            "scrape": "/api/agent/v1/scrape",
             "assist": "/api/agent/v1/assist",
             "approve_mutation": "/api/agent/mutations",
         }
@@ -630,6 +637,36 @@ class MeshNodeDispatcher:
             return self._with_report({"ok": bool(res.get("ok", True)), **res}, receipt_id=res.get("receipt_id"))
 
         raise ValueError(f"Unsupported mesh RPC method: {method}")
+
+
+def _handle_viewer_message(dispatcher: MeshNodeDispatcher, ws: Any, msg: dict[str, Any]) -> None:
+    """Dispatch viewer WebSocket control messages cleanly onto the local Forge dispatcher."""
+    mtype = str(msg.get("type") or "")
+    try:
+        if mtype == "takeover":
+            dispatcher.dispatch("takeover", {})
+            ws.send_json({"type": "bot_event", "event": "takeover", "takeover": True})
+        elif mtype == "resume_from_takeover":
+            dispatcher.dispatch("resume_from_takeover", {})
+            ws.send_json({"type": "bot_event", "event": "resume_from_takeover", "takeover": False})
+        elif mtype == "approve_mutation":
+            raw_payload = msg.get("params") if isinstance(msg.get("params"), dict) else {k: v for k, v in msg.items() if k != "type"}
+            payload = {**raw_payload, "action": str(raw_payload.get("action") or "approve")}
+            res = dispatcher.dispatch("approve_mutation", payload)
+            ws.send_json({"type": "bot_event", "event": "approve_mutation", "ok": bool(res.get("ok", True)), "result": res})
+        elif mtype == "select_bot":
+            bot_id = str(msg.get("botId") or msg.get("bot_id") or "").strip()
+            valid = {b["id"] for b in BOT_SCREEN_ROSTER}
+            if bot_id in valid:
+                dispatcher.active_bot_id = bot_id
+                ws.send_json({"type": "bot_event", "event": "select_bot", "botId": bot_id})
+        elif mtype == "input" and not dispatcher.takeover_active:
+            act_params = {k: msg[k] for k in ("target_id", "action", "ref", "selector", "text", "url") if k in msg}
+            if act_params.get("action"):
+                res = dispatcher.dispatch("act", act_params)
+                ws.send_json({"type": "bot_event", "event": "input", "ok": bool(res.get("ok", True))})
+    except Exception as exc:  # noqa: BLE001
+        ws.send_json({"type": "bot_event", "event": mtype, "ok": False, "error": str(exc)[:200]})
 
 
 def run_mesh_node(
@@ -683,9 +720,8 @@ def run_mesh_node(
                         mtype = msg.get("type")
                         if mtype == "viewer_state":
                             viewers = int(msg.get("viewers", 0) or 0)
-                        elif mtype == "takeover":
-                            dispatcher.takeover_active = True
-                            ws.send_json({"type": "bot_event", "event": "takeover", "takeover": True})
+                        elif mtype in ("takeover", "resume_from_takeover", "approve_mutation", "select_bot", "input"):
+                            _handle_viewer_message(dispatcher, ws, msg)
                         elif mtype == "rpc_request":
                             req_id = msg.get("reqId")
                             try:

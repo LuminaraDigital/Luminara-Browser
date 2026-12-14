@@ -15,7 +15,7 @@ from concurrent.futures import Future, ThreadPoolExecutor, wait
 import hashlib, inspect, math, re, time
 from typing import Any
 
-from .llm_client import call_llm_completion
+from .llm_client import call_llm_completion, luminara_env_config
 from .protocol_security import ContextDesensitizer
 from .search_rank import build_pooled_highlights, score_domain_trust, scrub_search_text, sign_citation_envelope, verify_citation_envelope
 from .tool_discovery import tokenize_identifiers
@@ -483,7 +483,10 @@ class SwarmResearchEngine:
                 except Exception:  # noqa: BLE001
                     pass
             llm_cfg = getattr(getattr(self.runtime, "team_hub", None), "llm_config", None)
-            if callable(getattr(llm_cfg, "get_runtime_config", None)) and isinstance(cfg := llm_cfg.get_runtime_config(), dict) and cfg.get("configured"):
+            cfg = llm_cfg.get_runtime_config() if callable(getattr(llm_cfg, "get_runtime_config", None)) else {}
+            if not (isinstance(cfg, dict) and cfg.get("configured")):
+                cfg = luminara_env_config() or {}
+            if isinstance(cfg, dict) and cfg.get("configured"):
                 try:
                     if reply := call_llm_completion(str(cfg["provider"]), api_key=str(cfg.get("api_key") or ""), model=str(cfg.get("model") or ""), base_url=str(cfg.get("base_url") or ""), user_prompt=usr_p, system_prompt=sys_p, max_tokens=max_tok, timeout=min(20.0, max(0.5, remaining_wall))):
                         return reply, "local_llm", max(16, len(reply) // 4)

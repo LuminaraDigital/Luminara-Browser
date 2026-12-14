@@ -57,8 +57,12 @@ _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
         "[REDACTED:API_KEY]",
     ),
     (
-        re.compile(r"\b((?:rk_live_|rk_test_|whsec_)[A-Za-z0-9_\-]{16,})\b"),
+        re.compile(r"\b((?:rk_live_|rk_test_|whsec_|lm_live_|lm_dev_)[A-Za-z0-9_\-]{16,})\b"),
         "[REDACTED:API_KEY]",
+    ),
+    (
+        re.compile(r"\b(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b"),
+        "[REDACTED:JWT]",
     ),
     (
         re.compile(r"\b((?:AKIA|ASIA)[0-9A-Z]{16})\b"),
@@ -75,10 +79,6 @@ _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (
         re.compile(r"\b(xox[baprs]-[0-9A-Za-z\-]{16,})\b"),
         "[REDACTED:SLACK_TOKEN]",
-    ),
-    (
-        re.compile(r"\b(eyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,})\b"),
-        "[REDACTED:JWT]",
     ),
     (
         re.compile(r"\b(lum2\.[A-Za-z0-9._\-]{20,})\b"),
