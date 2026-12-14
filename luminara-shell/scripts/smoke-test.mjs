@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -66,7 +67,7 @@ console.log("[smoke] 3/5 Running unit tests on privacy-shield, mutation-firewall
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "luminara-v4-smoke-"));
 const electronStubPath = path.join(tmpDir, "electron-stub.cjs");
 fs.writeFileSync(electronStubPath, "module.exports = { session: { fromPartition: () => ({}) } };", "utf8");
-const modulesToTest = ["privacy-shield", "mutation-firewall", "store", "bot-brain", "session-guards", "llm-client"];
+const modulesToTest = ["privacy-shield", "mutation-firewall", "store", "bot-brain", "session-guards", "llm-client", "stack-bridge"];
 await Promise.all(
   modulesToTest.map((name) =>
     build({
@@ -86,11 +87,18 @@ const firewallMod = require(path.join(tmpDir, "mutation-firewall.cjs"));
 const storeMod = require(path.join(tmpDir, "store.cjs"));
 const brainMod = require(path.join(tmpDir, "bot-brain.cjs"));
 const guardsMod = require(path.join(tmpDir, "session-guards.cjs"));
-const { permittedResolution } = require(path.join(tmpDir, "llm-client.cjs"));
+const stackMod = require(path.join(tmpDir, "stack-bridge.cjs"));
+const { callLlmProvider, detectOllamaModels, permittedResolution } = require(path.join(tmpDir, "llm-client.cjs"));
 assert.equal(permittedResolution("localhost", "::1"), true);
+assert.equal(permittedResolution("127.0.0.1", "127.0.0.1"), true);
 assert.equal(permittedResolution("example.org", "192.168.1.10"), false);
 assert.equal(permittedResolution("example.org", "::ffff:127.0.0.1"), false);
 assert.equal(permittedResolution("example.org", "1.1.1.1"), true);
+assert.equal(
+  await callLlmProvider({ provider: "luminara", model: "", baseUrl: "", ollamaHost: "", apiKey: "", systemPrompt: "", history: [], userMessage: "hi", signal: AbortSignal.timeout(1000) }),
+  null,
+  "Luminara AI without a key must ask for setup, not call the network"
+);
 
 // Unit Test A: Privacy Shield v3 (first-party preservation, GET/mainFrame-only stripping, redirect-loop break)
 assert.ok(shieldMod.TRACKER_DOMAINS.length >= 80, "Expected 80+ tracker domains");
@@ -374,7 +382,77 @@ const fakeShell = { id: 1, mainFrame: fakeFrame };
 assert.equal(guardsMod.isTrustedShellSender({ sender: { id: 1 }, senderFrame: fakeFrame }, fakeShell, "file:///c:/Luminara/dist/renderer/index.html"), true);
 assert.equal(guardsMod.isTrustedShellSender({ sender: { id: 1 }, senderFrame: { url: "https://evil.example/" } }, fakeShell, "file:///c:/Luminara/dist/renderer/index.html"), false);
 assert.equal(guardsMod.isTrustedShellSender({ sender: { id: 2 }, senderFrame: fakeFrame }, fakeShell, "file:///C:/Luminara/dist/renderer/index.html"), false);
+const scrubbedJwt = brainMod.sanitizeRecordedStep({
+  action: "input",
+  label: "Notes",
+  selector: "#notes",
+  valuePreview: "lm_live_a1b2c3d4e5f6g7h8 eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJvcmdfMSJ9.sigpart123456"
+});
+assert.equal(scrubbedJwt.valuePreview.includes("lm_live_"), false);
+assert.equal(scrubbedJwt.valuePreview.includes("eyJhbGciOiJIUzI1NiJ9"), false);
 console.log("[smoke]   BotBrain + Security Guards PASS (SSRF block, localhost routing, step redaction, permissions)");
+
+// Unit Test E: Stack Bridge (fetchStackStatus, RFC 8628 Device Login, Ollama luminara-* sort, 422 Firewall error)
+const stackSeen = [];
+const pollSeq = [
+  { code: 400, body: { error: "authorization_pending" } },
+  { code: 400, body: { error: "slow_down", interval: 9 } },
+  { code: 200, body: { access_token: "lm_live_device_approved_123456" } }
+];
+const mockSrv = http.createServer((req, res) => {
+  stackSeen.push({ path: req.url, auth: req.headers.authorization || "" });
+  const send = (code, obj) => {
+    res.writeHead(code, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(obj));
+  };
+  if (req.url === "/api/health" || req.url === "/api/v1/health") return send(200, { ok: true });
+  if (req.url === "/api/tags") {
+    return send(200, { models: [{ name: "llama3.2" }, { name: "luminara-code:latest" }, { name: "luminara-mini:v5" }] });
+  }
+  if (req.url === "/api/oauth/device/code") {
+    return send(200, { device_code: "lm_dev_code_99", user_code: "WXYZ-1234", verification_uri: "https://luminarasuite.com/device", interval: 4 });
+  }
+  if (req.url === "/api/oauth/device/token") {
+    const next = pollSeq.shift() || { code: 400, body: { error: "expired_token" } };
+    return send(next.code, next.body);
+  }
+  if (req.url === "/api/providers/luminara/v1/chat/completions") {
+    return send(422, { error: { code: "TOOL_FIREWALL_BLOCKED", reason: "Confirm external action" } });
+  }
+  return send(404, { error: "not found" });
+});
+await new Promise((resolve) => mockSrv.listen(0, "127.0.0.1", resolve));
+try {
+  const port = mockSrv.address().port;
+  const base = `http://127.0.0.1:${port}`;
+  const ollama = await detectOllamaModels(base);
+  assert.equal(ollama.available, true);
+  assert.deepEqual(ollama.models, ["luminara-code:latest", "luminara-mini:v5", "llama3.2"]);
+
+  const st = await stackMod.fetchStackStatus({ apiKey: "lm_live_secret_key_99", ollamaHost: base, suiteUrl: base, lsiUrl: base, hubUrl: base });
+  assert.equal(st.ok, true);
+  assert.deepEqual(st.links.local_ollama.luminaraModels, ["luminara-code:latest", "luminara-mini:v5"]);
+  assert.equal(stackSeen.filter((s) => s.path.includes("health")).every((s) => s.auth === ""), true);
+
+  const started = await stackMod.startSuiteDeviceLogin(base);
+  assert.equal(started.ok, true);
+  assert.equal(started.userCode, "WXYZ-1234");
+  assert.equal((await stackMod.pollSuiteDeviceLogin("lm_dev_code_99", base)).result.state, "authorization_pending");
+  const slowed = await stackMod.pollSuiteDeviceLogin("lm_dev_code_99", base);
+  assert.equal(slowed.result.state, "slow_down");
+  assert.equal(slowed.result.interval, 9);
+  const approved = await stackMod.pollSuiteDeviceLogin("lm_dev_code_99", base);
+  assert.equal(approved.result.state, "approved");
+  assert.equal(approved.accessToken, "lm_live_device_approved_123456");
+
+  await assert.rejects(
+    () => callLlmProvider({ provider: "luminara", model: "luminara-code", baseUrl: `${base}/api/providers/luminara/v1`, ollamaHost: base, apiKey: "lm_live_secret_key_99", systemPrompt: "sys", history: [], userMessage: "hi", signal: AbortSignal.timeout(3000) }),
+    /TOOL_FIREWALL_BLOCKED/
+  );
+  console.log("[smoke]   StackBridge PASS (health, RFC 8628 device flow, Ollama sort, 422 firewall parse)");
+} finally {
+  await new Promise((resolve) => mockSrv.close(resolve));
+}
 
 // 4. Boot REAL Electron binary unless LUMINARA_SMOKE_UNIT_ONLY=1
 if (UNIT_ONLY) {

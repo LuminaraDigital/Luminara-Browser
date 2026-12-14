@@ -1,0 +1,82 @@
+.stack-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.stack-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.stack-card button:focus-visible {
+  outline: 2px solid var(--accent-brand);
+  outline-offset: 2px;
+}
+
+.stack-pill-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 6px;
+}
+
+.stack-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline);
+  background: var(--bg-rail);
+  color: var(--ink-primary);
+  font-size: 11px;
+}
+
+.stack-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--status-danger);
+}
+
+.stack-dot.ready {
+  background: var(--accent-brand);
+}
+
+.stack-dot.warn {
+  background: var(--status-warn);
+}
+
+.stack-device-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--accent-brand);
+  background: var(--bg-elevated);
+}
+
+.stack-device-code {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+
+.stack-skeleton {
+  height: 44px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline);
+  background: var(--bg-elevated);
+}
+
+@media (max-width: 360px) {
+  .stack-pill-grid {
+    grid-template-columns: 1fr;
+  }
+}

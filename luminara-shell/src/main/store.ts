@@ -116,7 +116,7 @@ const DEFAULT_CONFIG: StoredConfig = {
 
 const ENC_V1_PREFIX = "enc:v1:";
 const REDACT_SECRET_RE =
-  /(sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|ghp_[A-Za-z0-9]{16,}|Bearer\s+[A-Za-z0-9._-]{10,})/g;
+  /(sk-[A-Za-z0-9_-]{12,}|lm_(?:live|dev)_[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|ghp_[A-Za-z0-9]{16,}|Bearer\s+[A-Za-z0-9._-]{10,})/g;
 
 export class LocalStore {
   private readonly configPath: string;
