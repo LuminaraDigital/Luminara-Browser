@@ -28,6 +28,7 @@ _INBOX_ACTIONS_BY_KIND: dict[str, frozenset[str]] = {
     "mutation": frozenset({"deny", "allow_once", "allow_site"}),
     "handoff": frozenset({"resume", "deny"}),
     "sequence": frozenset({"clear"}),
+    "consequential": frozenset({"approve", "deny"}),
 }
 _BOT_ALIASES: dict[str, str] = {"team": "team-research", "research-team": "team-research"}
 
@@ -349,13 +350,18 @@ class TeamHub:
             origins = [str(o) for o in (b.get("origins") or []) if o]
             dom = (_host(origins[-1]) if origins else "") or "security-guard"
             items.append({"id": f"seq:{rid}", "kind": "sequence", "title": str(b.get("title") or f"Security rule {b.get('rule_id', '')} paused automation"), "domain": dom, "method": "BLOCK", "bot": str(b.get("agent_id") or "Agent"), "why": f"{b.get('severity', 'HIGH')} safety rule {b.get('rule_id', '')} latched until you review and clear it.", "diff_preview": " -> ".join(origins)[:360] or str(b.get("case_id") or ""), "created_at": int(b.get("ts_ms") or 0), "raw_id": rid})
+        goal_agents = getattr(self.runtime, "goal_agents", None)
+        if goal_agents is not None:
+            for card in goal_agents.pending_cards():
+                kind_name = str(card.get("kind") or "send")
+                items.append({"id": f"{kind_name}:{card['card_id']}", "kind": "consequential", "title": str(card.get("title") or "Approval needed"), "domain": "goal-agent", "method": kind_name.upper(), "bot": str(card.get("bot_id") or "pi"), "why": f"{kind_name} cannot run until you approve it.", "diff_preview": str(card.get("title") or "")[:360], "created_at": 0, "raw_id": str(card["card_id"])})
         items.sort(key=lambda it: it["created_at"], reverse=True)
         return self.runtime.redactor.redact_payload({"ok": True, "count": len(items), "items": items})
 
     def act_inbox(self, body: dict[str, Any]) -> dict[str, Any]:
         action, item_id = str(body.get("action") or "").strip().lower(), str(body.get("id") or "").strip()
         kind, raw_id = str(body.get("kind") or "").strip().lower(), str(body.get("raw_id") or "").strip()
-        for pfx, kname in (("mut:", "mutation"), ("handoff:", "handoff"), ("seq:", "sequence")):
+        for pfx, kname in (("mut:", "mutation"), ("handoff:", "handoff"), ("seq:", "sequence"), ("send:", "consequential"), ("spend:", "consequential")):
             if item_id.startswith(pfx):
                 kind, raw_id = kind or kname, raw_id or item_id[len(pfx):]
                 break
@@ -364,6 +370,12 @@ class TeamHub:
             raise ValueError(f"Unsupported or missing inbox kind {kind!r}; expected one of {sorted(_INBOX_ACTIONS_BY_KIND)}")
         if action not in _INBOX_ACTIONS_BY_KIND[kind]:
             raise ValueError(f"Unsupported inbox action {action!r} for kind {kind!r}; expected one of {sorted(_INBOX_ACTIONS_BY_KIND[kind])}")
+        if kind == "consequential":
+            if not raw_id:
+                raise ValueError("Inbox consequential action requires a card id")
+            res = self.runtime.goal_agents.approve(raw_id) if action == "approve" else self.runtime.goal_agents.deny(raw_id)
+            rec = self.runtime.ledger.record("human-user", f"inbox_{action}", "", {"card_id": raw_id}, summary=f"Inbox {action} on {raw_id}")
+            return self.runtime.redactor.redact_payload({"ok": True, "action": action, "kind": "consequential", "result": res, "receipt": rec})
         if kind == "sequence":
             agent = str(body.get("agent_id") or "").strip() or None
             if raw_id and not agent:
@@ -450,7 +462,7 @@ class TeamHub:
             if isinstance(body.get("steps"), list):
                 collected.extend(s for s in body["steps"] if isinstance(s, dict))
             if not collected:
-                return {"ok": False, "action": "stop", "recording": False, "saved": False, "step_count": 0, "error": "No steps were recorded — click or fill at least one element before stopping Teach Mode."}, 400
+                return {"ok": False, "action": "stop", "recording": False, "saved": False, "step_count": 0, "error": "No steps were recorded: click or fill at least one element before stopping Teach Mode."}, 400
             slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")[:36] or "workflow"
             pid = f"pb_teach_{slug}_{hashlib.sha256(f'{name}:{url}'.encode(ENCODING)).hexdigest()[:6]}"
             pb = self.runtime.playbooks.put_playbook(pid, domain=url or "local", goal=name, steps=collected[:40], increment_success=True)
@@ -516,7 +528,7 @@ def _sequence_block_response(runtime: Any, path: str, body: dict[str, Any]) -> t
     if (latched := runtime.sequence_guard.active_daemon_block()) is None:
         return None
     rec = runtime.ledger.record(str(body.get("agent_id") or "luminara-team"), "sequence_block", str(body.get("target_id") or ""), {"blocked_route": path, "status": "PAUSED_SEQUENCE_BLOCK"}, status="BLOCKED", summary=f"SequenceGuard latched block rejected {path} (PAUSED_SEQUENCE_BLOCK)")
-    return runtime.redactor.redact_payload({"ok": False, "blocked": True, "status": "PAUSED_SEQUENCE_BLOCK", "error": "Action paused by Sequence Guard — review and clear in Needs You / Inbox.", "findings": [latched], "receipt": rec}), 423
+    return runtime.redactor.redact_payload({"ok": False, "blocked": True, "status": "PAUSED_SEQUENCE_BLOCK", "error": "Action paused by Sequence Guard: review and clear in Needs You / Inbox.", "findings": [latched], "receipt": rec}), 423
 
 
 def handle_team_get(runtime: Any, path: str, qs: dict[str, list[str]]) -> tuple[dict[str, Any], int] | None:

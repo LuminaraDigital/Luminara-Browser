@@ -30,6 +30,7 @@ from .agent_native import (
     native_http_error,
 )
 from .agent_team_hub import TeamHub, handle_team_get, handle_team_post
+from .goal_agents import GoalAgentService, handle_goal_agent_get, handle_goal_agent_post
 from .mesh_bridge import get_mesh_status
 from .suite_bridge import suite_health, suite_mcp_call, suite_probe_crawl
 from .agent_tools_100x import _int_opt, dispatch_100x_tool
@@ -112,6 +113,7 @@ class LuminaraAgentRuntime:
         )
         self.scheduler = ScheduleRunner(self.schedules, lambda task: run_scheduled_task(self, task), on_tick=lambda: self.monitors_eval.run_due_monitors())
         self.team_hub = TeamHub(self)
+        self.goal_agents = GoalAgentService(self.ledger)
         self.shared_tabs = SharedTabs(self)
         self.repairs = RepairCalls()
         self.batch_jobs = BatchJobs(self.outputs_dir / "batch_jobs")
@@ -486,6 +488,10 @@ def create_agent_http_server(
                 if team_get is not None:
                     self.send_json(team_get[0], status=team_get[1])
                     return
+                goal_get = handle_goal_agent_get(runtime, norm_get, qs)
+                if goal_get is not None:
+                    self.send_json(goal_get[0], status=goal_get[1])
+                    return
 
                 self.send_json({"error": "Not found"}, status=404)
             except CDPError as exc:
@@ -622,6 +628,10 @@ def create_agent_http_server(
                 team_post = handle_team_post(runtime, req_path, body, has_ui_key=ui_ok)
                 if team_post is not None:
                     self.send_json(team_post[0], status=team_post[1])
+                    return
+                goal_post = handle_goal_agent_post(runtime, req_path, body, has_ui_key=ui_ok)
+                if goal_post is not None:
+                    self.send_json(goal_post[0], status=goal_post[1])
                     return
 
                 route_map = {
