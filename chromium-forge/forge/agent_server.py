@@ -670,6 +670,9 @@ def create_agent_http_server(
                         self.send_json({"error": "Device login requires human UI authorization (X-Luminara-UI-Key)"}, status=403)
                         return
                     surl = str(body.get("suite_url") or "").strip()
+                    if surl and not is_trusted_suite_url(surl):
+                        self.send_json({"error": "Device login cannot use an untrusted suite_url"}, status=403)
+                        return
                     res = suite_device_login_start(
                         suite_url=surl,
                         client_name=str(body.get("client_name") or "Luminara Browser"),
@@ -683,6 +686,9 @@ def create_agent_http_server(
                         self.send_json({"error": "Device login poll requires human UI authorization (X-Luminara-UI-Key)"}, status=403)
                         return
                     surl = str(body.get("suite_url") or "").strip()
+                    if surl and not is_trusted_suite_url(surl):
+                        self.send_json({"error": "Device login cannot use an untrusted suite_url"}, status=403)
+                        return
                     res = suite_device_login_poll(str(body.get("device_code") or ""), suite_url=surl)
                     if res.get("ok") and res.get("access_token"):
                         tok = str(res["access_token"])

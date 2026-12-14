@@ -295,6 +295,10 @@ assert.equal(restored.getPublicSettings().rememberPages, true);
 fs.renameSync(`${configFile}.tmp`, `${configFile}.held`);
 restored.updateSettings({ clearMemories: true });
 assert.equal(new storeMod.LocalStore(storeDirEnc, testCipher).getMemories().length, 0);
+restored.recordMemory("work", "https://example.org/jwt", "JWT", "auth eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJvcmdfMSJ9.sigpart123456");
+assert.equal(restored.getMemories()[0].snippet.includes("eyJhbGciOiJIUzI1NiJ9"), false);
+assert.equal(restored.getMemories()[0].snippet.includes("[redacted]"), true);
+restored.updateSettings({ clearMemories: true });
 const unreadableDir = path.join(tmpDir, "userdata-unreadable");
 fs.mkdirSync(unreadableDir);
 const unreadableState = path.join(unreadableDir, "luminara-v4-state.json");
@@ -417,7 +421,7 @@ const mockSrv = http.createServer((req, res) => {
     return send(next.code, next.body);
   }
   if (req.url === "/api/providers/luminara/v1/chat/completions") {
-    return send(422, { error: { code: "TOOL_FIREWALL_BLOCKED", reason: "Confirm external action" } });
+    return send(422, { error: { code: "TOOL_FIREWALL_BLOCKED", reason: "Confirm external action lm_live_secret_key_99 Bearer tok_secret_value123" } });
   }
   return send(404, { error: "not found" });
 });
@@ -447,7 +451,13 @@ try {
 
   await assert.rejects(
     () => callLlmProvider({ provider: "luminara", model: "luminara-code", baseUrl: `${base}/api/providers/luminara/v1`, ollamaHost: base, apiKey: "lm_live_secret_key_99", systemPrompt: "sys", history: [], userMessage: "hi", signal: AbortSignal.timeout(3000) }),
-    /TOOL_FIREWALL_BLOCKED/
+    (err) => {
+      assert.match(err.message, /TOOL_FIREWALL_BLOCKED/);
+      assert.equal(err.message.includes("lm_live_secret_key_99"), false);
+      assert.equal(err.message.includes("tok_secret_value123"), false);
+      assert.equal(err.message.includes("[REDACTED]"), true);
+      return true;
+    }
   );
   console.log("[smoke]   StackBridge PASS (health, RFC 8628 device flow, Ollama sort, 422 firewall parse)");
 } finally {

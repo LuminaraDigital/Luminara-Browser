@@ -2,6 +2,7 @@
 
 ## v5.0.0 - Luminara Search & Protocol OS (Unreleased)
 
+- Integrate bidirectional 4-app Luminara Stack (`Luminara-Browser`, `LSI`, `luminara-code-distill`, `Luminara-Search-Oracle-Agent - Mobile`): align Suite MCP to `POST /api/mcp` vs LSI MCP `POST /mcp`, isolate Suite credentials from LSI, wire RFC 8628 Suite Device Login (`forge suite-login`, daemon routes, and `luminara-shell` `LuminaraStackCard`), add `forge stack-status` + `/api/agent/stack/status`, add `suite_visibility_check` / `suite_mcp_invoke` / `lsi_mcp_invoke` MCP tools with UI-key and trusted-origin pinning, prioritize `luminara-*` local Ollama models, surface typed `ToolFirewallBlockedError` (`422` + `X-Luminara-Confirm-Token`), expand `lm_live_`/`lm_dev_`/JWT redaction, and align `mesh_bridge.py` + `BrowserNodeRelay` (`repair`, param stripping, `rendered_audit` `256 KiB` spill + `fetch_spill`, `include_screenshot`, `resume_from_takeover`, `select_bot`).
 - Add Protocol Security Firewall (`forge/protocol_security.py`): tool-poisoning scanner, SHA-256 anti-rug-pull pinning, origin-namespace isolation, `ContextDesensitizer`, and `IdentityToolACL`.
 - Add W3C WebMCP (`document.modelContext` + `navigator.modelContext`, `waitForToolsUntil`, `AbortSignal`) and RFC-style `agents.json` + OpenAPI-to-MCP compiler (`forge/webmcp.py`, `forge/agents_json.py`).
 - Add KV-cache-safe Adaptive Tool Discovery (`forge/tool_discovery.py`) with BoR selectivity bit controller (`[discover_tools, web_search]` frozen 2-tool prefix), Hybrid RRF + collision dampening, and Prerequisite DAG resolver.

@@ -260,6 +260,16 @@ class LuminaraStackTests(unittest.TestCase):
                     rt.dispatch_tool("suite_mcp_invoke", {"tool": "get_project_history", "suite_url": "https://evil.example"})
                 with self.assertRaises((ValueError, CDPError)):
                     rt.dispatch_tool("suite_visibility_check", {"url": "https://example.com", "suite_url": "http://169.254.169.254"})
+                untrusted_login_req = urllib.request.Request(
+                    f"{d_base}/api/agent/suite/device-login/start",
+                    data=json.dumps({"suite_url": "https://evil.example"}).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-Luminara-UI-Key": rt.local_ui_key},
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as cm_untrusted:
+                    urllib.request.urlopen(untrusted_login_req, timeout=5.0)
+                self.assertEqual(cm_untrusted.exception.code, 403)
+                cm_untrusted.exception.close()
 
                 # MCP tools work with explicit base url
                 vis = rt.dispatch_tool("suite_visibility_check", {"url": "https://example.com", "suite_url": self.base})

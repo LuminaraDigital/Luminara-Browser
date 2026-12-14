@@ -96,6 +96,7 @@ async function readErrorSnippet(res: Response): Promise<string> {
       const reason = String(
         errObj?.reason ?? errObj?.message ?? parsed.reason ?? (typeof parsed.error === "string" ? parsed.error : "")
       )
+        .replace(SECRET_REDACT_RE, "[REDACTED]")
         .replace(/\s+/g, " ")
         .trim();
       if (code || reason) {
@@ -104,7 +105,7 @@ async function readErrorSnippet(res: Response): Promise<string> {
     } catch {
       // Non-JSON upstream error body; fall back to clean text snippet.
     }
-    const txt = raw.replace(/\s+/g, " ").trim();
+    const txt = raw.replace(SECRET_REDACT_RE, "[REDACTED]").replace(/\s+/g, " ").trim();
     return txt ? `: ${txt.slice(0, 180)}` : "";
   } catch {
     return "";

@@ -224,6 +224,13 @@ class MeshAndSuiteBridgeTests(unittest.TestCase):
                 self.assertEqual(scr["path"], "/api/agent/v1/extract")
                 self.assertNotIn("projectId", scr["received"])
 
+                # HTTP RPC select_bot switches active bot cleanly and rejects unknown bot IDs
+                sb = disp.dispatch("select_bot", {"bot_id": "vision"})
+                self.assertEqual(sb["botId"], "vision")
+                self.assertEqual(disp.active_bot_id, "vision")
+                with self.assertRaises(ValueError):
+                    disp.dispatch("select_bot", {"bot_id": "nonexistent-bot"})
+
                 # Verify Hob Inline & Spill (> 64 KiB) + fetch_spill recovery
                 large = disp._with_report({"ok": True, "blob": "X" * 70000}, summary="Large payload")
                 self.assertTrue(large["spilled"])

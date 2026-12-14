@@ -625,6 +625,13 @@ class MeshNodeDispatcher:
                 res = self._agent_call("POST", "/api/agent/v1/scrape", cleaned)
             return self._with_report({"ok": bool(res.get("ok", True)), **res}, receipt_id=res.get("receipt_id"))
 
+        if method == "select_bot":
+            bot_id = str(params.get("botId") or params.get("bot_id") or "").strip()
+            if bot_id not in {b["id"] for b in BOT_SCREEN_ROSTER}:
+                raise ValueError(f"Unknown botId: {bot_id!r}")
+            self.active_bot_id = bot_id
+            return self._with_report({"ok": True, "botId": bot_id, "bots": list(BOT_SCREEN_ROSTER)})
+
         direct_post = {
             "connect": "/api/agent/v1/connect",
             "observe": "/api/agent/v1/observe",
