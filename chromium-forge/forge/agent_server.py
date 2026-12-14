@@ -31,6 +31,7 @@ from .agent_native import (
 )
 from .agent_team_hub import TeamHub, handle_team_get, handle_team_post
 from .goal_agents import GoalAgentService, handle_goal_agent_get, handle_goal_agent_post
+from .brand_profiles import active_brand_summary
 from .mesh_bridge import get_mesh_status
 from .suite_bridge import suite_health, suite_mcp_call, suite_probe_crawl
 from .agent_tools_100x import _int_opt, dispatch_100x_tool
@@ -381,6 +382,7 @@ def create_agent_http_server(
                                 "ok": True,
                                 "browser": "Luminara Browser",
                                 "version": APP_VERSION,
+                                "brand_profile": active_brand_summary(runtime.forge_root),
                                 "cdp_connected": connected,
                                 "cdp_port": runtime.cdp.port,
                                 "cdp_mux": runtime.cdp.mux.stats(),

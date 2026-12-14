@@ -1,0 +1,10 @@
+{
+  "profile_id": "suite",
+  "display_name": "Luminara Suite Browser",
+  "slug": "luminara-suite",
+  "product": "Luminara Suite",
+  "accent": "#2E7CF6",
+  "start_url": "https://luminarasuite.com/browser",
+  "api_base_env": "LUMINARA_API_BASE",
+  "allowed_tools": ["search", "contents", "findSimilar", "crawl", "extract", "websets"]
+}

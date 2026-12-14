@@ -251,6 +251,11 @@ def main(argv: list[str] | None = None) -> int:
     p_sstat.add_argument("--suite-url", default=DEFAULT_SUITE_URL)
     p_sstat.add_argument("--probe-url", default=None)
 
+    p_brand = sub.add_parser("brand-profile", parents=[sub_common], help="List or apply a runtime brand profile without rebuilding Chromium")
+    p_brand.add_argument("--list", action="store_true")
+    p_brand.add_argument("--show", default="")
+    p_brand.add_argument("--write-fork", default="")
+
     p_scall = sub.add_parser("suite-call", parents=[sub_common], help="Invoke a Luminara Suite MCP tool (POST /mcp)")
     p_scall.add_argument("--suite-url", default=DEFAULT_SUITE_URL)
     p_scall.add_argument("--api-key", default=os.environ.get("LUMINARA_SUITE_API_KEY", ""))
@@ -259,6 +264,9 @@ def main(argv: list[str] | None = None) -> int:
     p_scall.add_argument("--list-tools", action="store_true")
 
     args = parser.parse_args(argv)
+    if args.command == "brand-profile":
+        from .brand_profiles import run_brand_command
+        return run_brand_command(args)
     if args.command == "shell-bridge":
         from .shell_bridge import main as run_shell_bridge
         run_shell_bridge(args.recipe_dir)

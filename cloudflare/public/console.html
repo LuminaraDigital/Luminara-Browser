@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Luminara hosted search</title>
+  <style>
+    :root { color-scheme: light dark; --bg: #faf9f6; --ink: #1c1e24; --muted: #4b505c; --line: #e4e2db; --accent: #117a5e; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #141519; --ink: #f6f5f0; --muted: #b5bac6; --line: #2c303a; --accent: #3cd0a3; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 16px/1.5 "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); padding: 16px; }
+    main { max-width: 40rem; margin: 0 auto; display: grid; gap: 12px; }
+    h1 { font-size: 1.4rem; line-height: 1.2; margin: 0; }
+    p { margin: 0; color: var(--muted); }
+    label { display: grid; gap: 6px; font-size: 0.85rem; }
+    input, button { font: inherit; min-height: 44px; border-radius: 10px; }
+    input { border: 1px solid var(--line); padding: 8px 12px; background: transparent; color: inherit; width: 100%; }
+    button { border: 0; background: var(--accent); color: #fff; padding: 8px 14px; }
+    #results { display: grid; gap: 10px; }
+    article { border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+    a { color: var(--accent); }
+    #status { min-height: 1.4em; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Hosted search</h1>
+    <p>Use this page from a phone or any desktop. The key stays in this browser tab and is sent only to this site.</p>
+    <form id="searchForm">
+      <label>API key
+        <input id="apiKey" name="apiKey" type="password" autocomplete="off" required />
+      </label>
+      <label>Query
+        <input id="query" name="query" type="search" required />
+      </label>
+      <button type="submit">Search</button>
+    </form>
+    <div id="status" role="status"></div>
+    <div id="results"></div>
+  </main>
+  <script src="/console.js" defer></script>
+</body>
+</html>
