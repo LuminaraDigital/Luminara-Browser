@@ -436,6 +436,7 @@ def mount_v5_services(runtime: Any) -> None:
         cdp=runtime.cdp,
         webmcp_bridge=runtime.webmcp,
         agents_json_client=runtime.agents_json,
+        enforce_robots=True,
     )
     runtime.swarm_research = SwarmResearchEngine(runtime)
     runtime.search_service = lambda q, a, agent_id="mcp-agent": _run_web_search(runtime, q, a, agent_id=agent_id)

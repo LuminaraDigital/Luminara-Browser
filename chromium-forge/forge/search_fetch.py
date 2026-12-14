@@ -287,6 +287,7 @@ class EscalatingFetcher:
         cdp_fetch_fn: Callable[[str, float], dict[str, Any] | None] | None = None,
         wayback_fetch_fn: Callable[[str, float], dict[str, Any] | None] | None = None,
         per_url_timeout_s: float = 8.0, max_html_bytes: int = _MAX_HTML_BYTES,
+        enforce_robots: bool = False,
     ) -> None:
         self.router = router if router is not None else RLRouter()
         self.cache = cache if cache is not None else SearchCacheStore()
@@ -294,6 +295,33 @@ class EscalatingFetcher:
         self.http_get, self.cdp_fetch_fn, self.wayback_fetch_fn = http_get, cdp_fetch_fn, wayback_fetch_fn
         self.per_url_timeout_s = max(0.5, float(per_url_timeout_s))
         self.max_html_bytes = max(1024, min(_MAX_HTML_BYTES, int(max_html_bytes)))
+        self.enforce_robots = bool(enforce_robots)
+        self.robots_log: list[dict[str, Any]] = []
+        self._host_fetch_at: dict[str, float] = {}
+
+    def _apply_robots(self, checked_url: str) -> dict[str, Any] | None:
+        """Enforce robots.txt before a network fetch. Fail closed when the policy cannot be read."""
+        from .robots_policy import evaluate_robots_fetch
+
+        parsed = urllib.parse.urlsplit(checked_url)
+        robots_url = f"{parsed.scheme}://{parsed.netloc}/robots.txt"
+        try:
+            raw = self.http_get(robots_url, min(5.0, self.per_url_timeout_s)) if self.http_get is not None else _pinned_http_get(robots_url, min(5.0, self.per_url_timeout_s), max_bytes=65536)
+            decision = evaluate_robots_fetch(checked_url, raw)
+        except (SSRFBlockedError, OSError, TimeoutError, ValueError) as exc:
+            decision = evaluate_robots_fetch(checked_url, exc)
+        self.robots_log.append(decision["log"])
+        if not decision["allowed"]:
+            return {"ok": False, "url": checked_url, "requested_url": checked_url, "status": decision["status"], "http_status": 403, "robots": decision, "tiers_tried": []}
+        delay = float(decision.get("crawl_delay_s") or 0)
+        host = str(decision["log"].get("host") or "")
+        now = time.monotonic()
+        last = self._host_fetch_at.get(host, 0.0)
+        if delay and last and (now - last) < delay:
+            return {"ok": False, "url": checked_url, "requested_url": checked_url, "status": "ROBOTS_CRAWL_DELAY", "http_status": 429, "robots": decision, "tiers_tried": []}
+        if host:
+            self._host_fetch_at[host] = now
+        return None
 
     def _find_matching_tab(self, url: str) -> dict[str, Any] | None:
         if self.cdp is None or not callable(getattr(self.cdp, "list_tabs", None)):
@@ -460,6 +488,10 @@ class EscalatingFetcher:
                 raise
             return _ssrf_refusal(url, exc)
         domain = _domain_of(checked_url)
+        if self.enforce_robots:
+            blocked = self._apply_robots(checked_url)
+            if blocked is not None:
+                return blocked
         cached = self.cache.get(checked_url, content_kind=content_kind, max_age_hours=max_age_hours, snapshot_as_of=snapshot_as_of)
         tab = self._find_matching_tab(checked_url)
         has_cache, has_live, has_agents = cached is not None, tab is not None, self.agents_json_client is not None

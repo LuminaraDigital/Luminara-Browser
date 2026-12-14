@@ -2,6 +2,7 @@
 
 ## v5.0.0 - Luminara Search & Protocol OS (Unreleased)
 
+- Add a hosted edge API (`/v1/search`, `/v1/contents`, `/v1/findSimilar`, `/v1/crawl`, `/v1/extract`, `/v1/websets`, plus `/v1/exa/*` aliases) with hashed per-tenant keys, quotas, signed citations, SSRF checks, robots.txt decisions, and per-host rate limits. The same tools are on the remote MCP gateway. A staging Wrangler file has no production route.
 - Add Protocol Security Firewall (`forge/protocol_security.py`): tool-poisoning scanner, SHA-256 anti-rug-pull pinning, origin-namespace isolation, `ContextDesensitizer`, and `IdentityToolACL`.
 - Add W3C WebMCP (`document.modelContext` + `navigator.modelContext`, `waitForToolsUntil`, `AbortSignal`) and RFC-style `agents.json` + OpenAPI-to-MCP compiler (`forge/webmcp.py`, `forge/agents_json.py`).
 - Add KV-cache-safe Adaptive Tool Discovery (`forge/tool_discovery.py`) with BoR selectivity bit controller (`[discover_tools, web_search]` frozen 2-tool prefix), Hybrid RRF + collision dampening, and Prerequisite DAG resolver.
