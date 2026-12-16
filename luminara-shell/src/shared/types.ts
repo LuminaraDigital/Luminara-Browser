@@ -1,3 +1,5 @@
+export const HOME_SCENES = ["Drift", "Fjord", "Ember", "Plain"] as const;
+export type HomeScene = typeof HOME_SCENES[number];
 export type ThemeMode = "light" | "dark" | "system";
 export type SearchEngine = "duckduckgo" | "kagi" | "brave" | "google";
 export type LlmProvider =
@@ -9,7 +11,7 @@ export type LlmProvider =
   | "openai"
   | "custom";
 
-export type StageMode = "home" | "web" | "lens" | "inbox" | "routines";
+export type StageMode = "home" | "web" | "lens" | "inbox" | "routines" | "machine";
 export type BotMode = "execute" | "plan";
 export const MAX_CHAT_SOURCES = 6;
 export type ApprovalDecision = "deny" | "allow-once" | "always-site";
@@ -63,6 +65,14 @@ export interface BotProfile {
 
 export interface WorkReceipt {
   sourceTitles?: string[];
+  sourceCheck?: {
+    schema: "luminara.chat-sources/v1";
+    preparedAt: string;
+    omitted: number;
+    sources: { marker: string; context: string; referenced: boolean }[];
+    unmatched: string[];
+    matchingExcerpts?: string[][];
+  };
   durationMs: number;
   tabsRead: number;
   provider: string;
@@ -102,6 +112,9 @@ export interface ApprovalCard {
 }
 
 export interface LiveLensRow {
+  captured: boolean;
+  prices: string[];
+  ratings: string[];
   tabId: string;
   title: string;
   domain: string;
@@ -116,6 +129,7 @@ export interface LiveLensRow {
 }
 
 export interface LiveLensTable {
+  saved?: boolean;
   spaceId: string;
   generatedAt: number;
   rows: LiveLensRow[];
@@ -171,6 +185,7 @@ export interface SettingsPublic {
   drawerOpen: boolean;
   railCollapsed: boolean;
   theme: ThemeMode;
+  homeScene: HomeScene;
   searchEngine: SearchEngine;
   provider: LlmProvider;
   model: string;
@@ -190,6 +205,7 @@ export interface SettingsUpdate {
   drawerOpen?: boolean;
   railCollapsed?: boolean;
   theme?: ThemeMode;
+  homeScene?: HomeScene;
   searchEngine?: SearchEngine;
   provider?: LlmProvider;
   model?: string;
@@ -285,11 +301,19 @@ export interface LuminaraShellApi {
   resolveApproval: (id: string, decision: ApprovalDecision) => Promise<ShellSnapshot>;
   revokeFirewallOrigin: (origin: string) => Promise<ShellSnapshot>;
   triggerDemoApproval: () => Promise<ApprovalCard>;
+  captureCouncil: (spaceId: string, ids: string[]) => Promise<import("./council").Evidence[]>;
+  reviewCouncil: (req: import("./council").CouncilRequest) => Promise<import("./council").Review>;
+  stopCouncil: (id: string) => Promise<void>;
   sendBotMessage: (req: ChatRequest) => Promise<ChatMessage>;
   abortBotMessage: (requestId: string) => Promise<void>;
   openBotWorktree: (botId: string, spaceId: string, urls: string[]) => Promise<TabRecord[]>;
   takeWheel: () => Promise<void>;
   buildLiveLens: (spaceId: string) => Promise<LiveLensTable>;
+  lensHistory: (spaceId: string, action: "list" | "save" | "delete", timestamp?: number) => Promise<LiveLensTable[]>;
+  machine: (action: import("./machine").MachineAction, value?: string) => Promise<import("./machine").MachineState>;
+  machineInput: (inputs: import("./machine").MachineInput[]) => Promise<void>;
+  machineFrame: (last: string) => Promise<import("./machine").MachineFrame | null>;
+  onMachine: (cb: (state: import("./machine").MachineState) => void) => () => void;
   toggleTeachMode: (tabId: string) => Promise<{ recording: boolean; steps: RecordedStep[] }>;
   saveWebSkill: (name: string, description: string) => Promise<WebSkill | null>;
   replayWebSkill: (skillId: string, tabId: string) => Promise<{ ok: boolean; message: string }>;

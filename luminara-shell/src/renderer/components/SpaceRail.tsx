@@ -3,6 +3,7 @@ import type { BotProfile, Space, StageMode, TabRecord, ThemeMode } from "../../s
 import {
   ClockIcon,
   CloseIcon,
+  GloveboxIcon,
   HomeIcon,
   InboxIcon,
   PanelLeftIcon,
@@ -43,6 +44,13 @@ interface SpaceRailProps {
   onOpenSettings: () => void;
 }
 
+const DOCK_VIEWS = [
+  { mode: "home", label: "Home", short: "Home", Icon: HomeIcon },
+  { mode: "inbox", label: "Inbox", short: "Inbox", Icon: InboxIcon },
+  { mode: "routines", label: "Routines & Skills", short: "Routines", Icon: ClockIcon },
+  { mode: "lens", label: "Live Lens", short: "Lens", Icon: TableIcon },
+  { mode: "machine", label: "Machine", short: "Machine", Icon: GloveboxIcon }
+] as const;
 const SPACE_ACCENTS = ["#16A095", "#2E7CF6", "#7C4DFF", "#C47F17", "#199473"];
 
 export function SpaceRail(props: SpaceRailProps): React.JSX.Element {
@@ -62,6 +70,29 @@ export function SpaceRail(props: SpaceRailProps): React.JSX.Element {
     setCreatingSpace(false);
     setAccentIdx((i) => i + 1);
   };
+
+  const dock = (
+    <nav className="rail-dock" aria-label="Primary views">
+      {DOCK_VIEWS.map(({ mode, label, short, Icon }) => {
+        const pending = mode === "inbox" ? props.pendingApprovalCount : 0;
+        const description = pending ? `${label} (${pending} pending)` : label;
+        return (
+          <button
+            key={mode}
+            type="button"
+            title={description}
+            aria-label={description}
+            aria-current={props.stageMode === mode ? "page" : undefined}
+            onClick={() => props.onSelectStage(mode)}
+          >
+            <span className="dock-symbol"><Icon size={17} /></span>
+            {!props.collapsed && <span>{short}</span>}
+            {pending > 0 && <span className="rail-badge">{pending > 99 ? "99+" : pending}</span>}
+          </button>
+        );
+      })}
+    </nav>
+  );
 
   if (props.collapsed) {
     return (
@@ -90,43 +121,29 @@ export function SpaceRail(props: SpaceRailProps): React.JSX.Element {
         >
           <SearchIcon size={16} />
         </button>
-        <button
-          type="button"
-          className="rail-icon-btn"
-          title="Home"
-          aria-label="Home"
-          onClick={() => props.onSelectStage("home")}
-        >
-          <HomeIcon size={16} />
-        </button>
-        <button
-          type="button"
-          className="rail-icon-btn"
-          title={`Inbox (${props.pendingApprovalCount})`}
-          aria-label="Inbox"
-          onClick={() => props.onSelectStage("inbox")}
-        >
-          <InboxIcon size={16} color={props.pendingApprovalCount > 0 ? "var(--status-warn)" : undefined} />
-        </button>
-        <button
-          type="button"
-          className="rail-icon-btn"
-          title="Routines"
-          aria-label="Routines"
-          onClick={() => props.onSelectStage("routines")}
-        >
-          <ClockIcon size={16} />
-        </button>
-        <button
-          type="button"
-          className="rail-icon-btn"
-          title="Live Lens"
-          aria-label="Live Lens"
-          onClick={() => props.onSelectStage("lens")}
-        >
-          <TableIcon size={16} />
-        </button>
-        <div style={{ flex: 1 }} />
+        {dock}
+        <nav className="rail-tab-strip" aria-label="Tabs in this Space">
+          {spaceTabs.map((tab, index) => {
+            const title = tab.title || tab.url || "New tab";
+            const label = title + (tab.hibernated ? " (hibernated)" : "");
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                title={label}
+                aria-label={label}
+                aria-current={props.stageMode === "web" && props.activeTabId === tab.id ? "page" : undefined}
+                onClick={() => props.onActivateTab(tab.id)}
+              >
+                {tab.hibernated ? <SnowflakeIcon size={15} /> :
+                  tab.faviconUrl && !brokenFavicons[tab.id] ? (
+                    <img src={tab.faviconUrl} alt="" width={17} height={17}
+                      onError={() => setBrokenFavicons((prev) => ({ ...prev, [tab.id]: true }))} />
+                  ) : Array.from(title.trim())[0]?.toUpperCase() || index + 1}
+              </button>
+            );
+          })}
+        </nav>
         <button
           type="button"
           className="rail-icon-btn"
@@ -177,51 +194,7 @@ export function SpaceRail(props: SpaceRailProps): React.JSX.Element {
         </span>
       </button>
 
-      <nav className="rail-nav-group" aria-label="Primary views">
-        <button
-          type="button"
-          className={`rail-item ${props.stageMode === "home" ? "active" : ""}`}
-          onClick={() => props.onSelectStage("home")}
-        >
-          <span className="rail-item-main">
-            <HomeIcon size={15} />
-            <span className="rail-item-label">Home</span>
-          </span>
-        </button>
-        <button
-          type="button"
-          className={`rail-item ${props.stageMode === "inbox" ? "active" : ""}`}
-          onClick={() => props.onSelectStage("inbox")}
-        >
-          <span className="rail-item-main">
-            <InboxIcon size={15} />
-            <span className="rail-item-label">Inbox</span>
-          </span>
-          {props.pendingApprovalCount > 0 && (
-            <span className="rail-badge">{props.pendingApprovalCount}</span>
-          )}
-        </button>
-        <button
-          type="button"
-          className={`rail-item ${props.stageMode === "routines" ? "active" : ""}`}
-          onClick={() => props.onSelectStage("routines")}
-        >
-          <span className="rail-item-main">
-            <ClockIcon size={15} />
-            <span className="rail-item-label">Routines & Skills</span>
-          </span>
-        </button>
-        <button
-          type="button"
-          className={`rail-item ${props.stageMode === "lens" ? "active" : ""}`}
-          onClick={() => props.onSelectStage("lens")}
-        >
-          <span className="rail-item-main">
-            <TableIcon size={15} />
-            <span className="rail-item-label">Live Lens</span>
-          </span>
-        </button>
-      </nav>
+      {dock}
 
       <div className="rail-scroll">
         <section>

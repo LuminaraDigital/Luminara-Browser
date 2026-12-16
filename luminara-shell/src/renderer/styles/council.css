@@ -1,0 +1,35 @@
+.drawer-messages:has(.council) > .council ~ *,
+.team-drawer:has(.council) .drawer-composer { display: none !important; }
+.council {
+  display: grid;
+  gap: 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr);
+  flex: none;
+}
+.council label { display: block; padding: 3px 0; }
+.council summary { cursor: pointer; font-weight: 600; }
+.council input:not([type=checkbox]), .council textarea, .council select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  background: var(--bg-surface);
+  color: inherit;
+  font: inherit;
+  padding: 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+}
+.council article, .council details {
+  background: var(--bg-surface);
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  padding: 10px;
+}
+.council article { margin-top: 10px; }
+.council p { margin: 6px 0; white-space: pre-wrap; }
+.council blockquote { border-left: 2px solid var(--bot-tint); padding-left: 8px; margin: 8px 0; }
+.council .review { border-top: 1px solid var(--hairline); padding: 10px 0; margin-top: 8px; }
+.council button:disabled { opacity: .55; cursor: default; }

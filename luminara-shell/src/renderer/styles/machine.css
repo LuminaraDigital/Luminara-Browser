@@ -1,0 +1,99 @@
+/* The perimeter shows time remaining. The guest keeps its native aspect ratio. */
+:root { --machine-glass: #20282a; --machine-glass-raised: #2b3537; --machine-ink: #f1f4f0; --machine-ink-2: #b9c4bf; --machine-line: #7d8c87; --machine-seal: #3cd0a3; --machine-seal-low: #f2b649; }
+
+.machine { container-type: inline-size; height: 100%; display: flex; flex-direction: column; gap: 16px; padding: 24px; overflow-y: auto; }
+.machine h1 { font-size: 1.25rem; font-weight: 600; line-height: 1.25; letter-spacing: -0.02em; }
+.machine-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px 24px; }
+.machine-head p { margin-top: 4px; max-width: 34em; color: var(--ink-secondary); }
+.machine-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.machine-left { margin-right: 8px; color: var(--ink-secondary); font-size: 12px; }
+.machine-left .mono { font-size: 14px; color: var(--ink-primary); }
+.machine[data-low="true"] .machine-left .mono { color: var(--status-warn); }
+.machine-error { padding: 10px 14px; border-radius: var(--radius-control); background: color-mix(in srgb, var(--status-danger) 10%, var(--bg-surface)); color: var(--status-danger); }
+
+.machine-body { flex: 1; min-height: 340px; display: grid; grid-template-columns: minmax(0, 1fr) 264px; gap: 24px; }
+.machine-chamber { position: relative; width: 100%; min-height: 0; grid-template: minmax(0,1fr) / minmax(0,1fr); min-width: 0; display: grid; place-items: center; padding: 10px; border-radius: var(--radius-shell); overflow: hidden; background: var(--machine-glass); color: var(--machine-ink); }
+.machine-chamber .btn-primary { background: var(--machine-seal); color: #081c15; }
+.machine-chamber .btn-ghost { background: var(--machine-glass-raised); color: var(--machine-ink); border-color: var(--machine-line); }
+.machine-chamber :focus-visible { outline-color: var(--machine-ink); }
+.machine-skeleton { flex: 1; opacity: 0.5; }
+
+.machine-seal { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+.machine-seal rect { width: calc(100% - 3px); height: calc(100% - 3px); fill: none; stroke-width: 3; }
+.machine-seal-track { stroke: color-mix(in srgb, var(--machine-line) 45%, var(--machine-glass)); }
+.machine[data-phase="idle"] .machine-seal-track, .machine[data-phase="elsewhere"] .machine-seal-track { stroke: #ffffff24; }
+.machine-seal-life { stroke: var(--machine-seal); stroke-dasharray: 1000; transition: stroke-dashoffset 900ms var(--ease-out), stroke 200ms; }
+.machine[data-phase="running"] .machine-seal-life { transition: stroke-dashoffset 1s linear, stroke 200ms; }
+.machine[data-low="true"] .machine-seal-life { stroke: var(--machine-seal-low); }
+
+/* Closing: the shutter drops once, so the screen visibly ends before the receipt appears. */
+.machine-shutter { position: absolute; inset: 3px; border-radius: 17px; background: var(--machine-glass-raised); pointer-events: none; clip-path: inset(0 0 100% 0); z-index: 1; }
+.machine[data-phase="closing"] .machine-shutter { clip-path: inset(0); transition: clip-path 280ms cubic-bezier(0.4, 0, 1, 1); }
+.machine[data-phase="closing"] .machine-wait { z-index: 2; }
+
+.machine-screen { width: 100%; height: 100%; min-height: 0; display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0, 1fr) auto; place-items: center; gap: 8px; }
+.machine-screen > * { grid-column: 1; }
+.machine-viewport { grid-row: 1; width: 100%; height: 100%; container-type: size; display: grid; place-items: center; }
+.machine-screen canvas { grid-row: 1; width: 100%; height: auto; min-width: 0; max-width: 100%; max-height: 100%; min-height: 0; border-radius: 3px; outline-offset: 2px; cursor: default; touch-action: none; opacity: 0; transition: opacity 300ms var(--ease-out); }
+.machine-screen canvas[data-drawn="true"] { opacity: 1; }
+.machine-screen .machine-wait { grid-row: 1; z-index: 1; }
+.machine-keys { grid-row: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; padding: 0 10px 6px; font-size: 12px; text-align: center; color: var(--machine-ink-2); }
+.machine-wait { color: var(--machine-ink-2); }
+
+.machine-bench, .machine-note, .machine-receipt { width: 100%; max-width: 520px; padding: 24px 14px; display: flex; flex-direction: column; gap: 20px; }
+.machine-bench { max-width: 660px; align-items: center; gap: clamp(16px, 4cqi, 36px); padding: 16px; }
+.machine-bench .machine-actions { justify-content: center; gap: 16px; }
+.machine-ports { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(12px, 4cqi, 40px); }
+.machine-port { min-width: 0; min-height: 144px; padding: 20px; display: flex; flex-direction: column; align-items: start; justify-content: center; text-align: left; border-radius: 18px; color: #c4d7db; font-size: 12px; line-height: 1.5; background: #0a1724cc; backdrop-filter: blur(18px); border: 1px solid #d5f3ff4a; transition: transform .2s, border-color .2s, background .2s; }
+.machine-port-name { color: #99ebd1; font-weight: 600; text-transform: uppercase; letter-spacing: .12em; font-size: 11px; margin-bottom: 12px; }
+.machine-port-name::before { content: "+"; font-size: 16px; margin-right: 8px; }
+.machine-port[data-filled="true"] .machine-port-name::before { content: "✓"; }
+.machine-port[data-filled="true"] { border-color: #77f5c994; background: #0d2b32e0; }
+.machine-port:hover:not(:disabled) { transform: translateY(-3px); border-color: #93eacb; }
+.machine[data-phase="idle"] .machine-chamber { background: linear-gradient(#09162466, #05131ee8), url("./fjord.webp") center/cover; overflow: auto; grid-template-rows: minmax(min-content, 1fr); }
+.machine-spec, .machine-mode { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 12px; color: #e0ecf3; font-size: 13px; }
+.machine-spec { padding: 9px 16px; border-radius: 18px; background: #04101dd9; }
+.machine-spec b { color: #8df2c9; }
+.machine-mode { cursor: pointer; accent-color: var(--machine-seal); }
+.machine-guide { padding: 16px; border: 1px solid var(--hairline); border-radius: 16px; background: linear-gradient(135deg,#48cfaa17,transparent); }
+.machine-guide p + p { margin-top: 10px; }
+.machine-side { overflow-y: auto; }
+.machine-head p { overflow-wrap: anywhere; }
+.machine[data-wide=true] .machine-body { grid-template-columns: minmax(0,1fr); }
+.machine[data-wide=true] .machine-side { display: none; }
+.machine-keys span { margin-right: 8px; }
+.machine-keys .btn-ghost { padding: 4px 10px; border-color: #ffffff38; }
+.machine[data-phase=running] .machine-chamber { background: #080e15; }
+.machine-screen canvas:focus { outline: 1px solid var(--machine-seal); }
+@media (prefers-reduced-motion: reduce) { .machine * { transition: none !important; animation: none !important; } }
+@container (max-width: 480px) { .machine-ports { grid-template-columns: 1fr; } .machine-port { min-height: 100px; padding: 12px; } }
+.machine-port strong { max-width: 100%; margin: 4px 0 6px; font-size: clamp(14px, 2.1cqi, 18px); line-height: 1.25; letter-spacing: -0.01em; text-wrap: balance; font-weight: 600; color: var(--machine-ink); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.machine-start { padding: 10px 18px; font-size: 14px; }
+.machine-clear { padding: 8px 0; font-size: 12px; color: var(--machine-ink-2); text-decoration: underline; text-underline-offset: 3px; }
+.machine-note h2, .machine-receipt h2 { font-size: 1.25rem; font-weight: 600; line-height: 1.25; letter-spacing: -0.02em; }
+.machine-note { gap: 12px; align-items: flex-start; }
+.machine-note p { color: var(--machine-ink-2); }
+.machine-note code { max-width: 100%; padding: 10px 12px; border-radius: var(--radius-control); background: var(--machine-glass-raised); font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; user-select: all; }
+.machine-receipt dl { margin: 0; }
+.machine-receipt dl > div { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 12px; padding: 9px 0; border-top: 1px solid color-mix(in srgb, var(--machine-line) 55%, transparent); }
+.machine-receipt dt { color: var(--machine-ink-2); }
+.machine-receipt dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
+.machine-side { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 24px; }
+.machine-side h2 { margin-bottom: 8px; font-size: 14px; font-weight: 600; }
+.machine-side p { font-size: 13px; color: var(--ink-secondary); }
+.machine-waiting, .machine-history ol { margin: 0; padding: 0; list-style: none; }
+.machine-waiting li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--hairline); }
+.machine-waiting li > span { min-width: 0; display: flex; flex-direction: column; font-size: 13px; overflow-wrap: anywhere; }
+.machine-waiting small { font-size: 12px; color: var(--ink-muted); }
+.machine-history { min-height: 0; display: flex; flex-direction: column; }
+.machine-history ol { min-height: 0; overflow-y: auto; }
+.machine-history li { display: grid; gap: 1px; padding: 8px 0; border-top: 1px solid var(--hairline); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; animation: machine-step 180ms var(--ease-out); }
+.machine-history time { font-size: 12px; color: var(--ink-muted); }
+.machine-history [data-tone="warn"] { color: var(--status-warn); }
+@keyframes machine-step { from { opacity: 0; transform: translateY(6px); } }
+
+@container (max-width: 700px) {
+  .machine-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(340px, 1fr) auto; }
+  .machine-history ol { max-height: 180px; }
+}

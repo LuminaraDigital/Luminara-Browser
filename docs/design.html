@@ -36,6 +36,13 @@
       --bot-remy: #16A095;
       --bot-dana: #2E7CF6;
       --bot-pi: #7C4DFF;
+      --machine-glass: #20282A;
+      --machine-glass-raised: #2B3537;
+      --machine-ink: #F1F4F0;
+      --machine-ink-2: #B9C4BF;
+      --machine-line: #7D8C87;
+      --machine-seal: #3CD0A3;
+      --machine-seal-low: #F2B649;
       --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 14px 34px -16px rgba(0, 0, 0, 0.55);
       --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
     }
@@ -182,6 +189,38 @@
             <button class="btn" type="button">Always for site</button>
           </div>
         </article>
+      </div>
+    </section>
+
+    <section aria-label="Machine chamber">
+      <h2>Machine Chamber (New Pattern)</h2>
+      <p>A glovebox for files you do not trust. The outline is the seal: dashed while open, unbroken once sealed, then shorter as time runs out.</p>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:16px;margin-top:16px;">
+        <figure>
+          <svg viewBox="0 0 320 240" role="img" aria-label="Open chamber with a dashed seal, one filled port and one empty port" style="width:100%;display:block;">
+            <rect x="2" y="2" width="316" height="236" rx="20" fill="var(--machine-glass)" stroke="var(--machine-line)" stroke-width="3" stroke-dasharray="10 10"/>
+            <circle cx="98" cy="120" r="56" fill="var(--machine-glass-raised)" stroke="var(--machine-ink-2)"/><circle cx="98" cy="120" r="49" fill="none" stroke="var(--machine-ink-2)"/>
+            <circle cx="222" cy="120" r="56" fill="var(--machine-glass-raised)" stroke="var(--machine-line)"/><circle cx="222" cy="120" r="49" fill="#171D1F"/>
+            <text x="98" y="125" text-anchor="middle" fill="var(--machine-ink)" font-size="14" font-weight="600">System</text>
+            <text x="222" y="125" text-anchor="middle" fill="var(--machine-ink)" font-size="14" font-weight="600">File</text>
+          </svg>
+          <figcaption>Open</figcaption>
+        </figure>
+        <figure>
+          <svg viewBox="0 0 320 240" role="img" aria-label="Sealed chamber with an unbroken green outline" style="width:100%;display:block;">
+            <rect x="2" y="2" width="316" height="236" rx="20" fill="var(--machine-glass)" stroke="var(--machine-seal)" stroke-width="3"/>
+            <text x="160" y="125" text-anchor="middle" fill="var(--machine-ink)" font-size="14" font-weight="600">Closes in 30:00</text>
+          </svg>
+          <figcaption>Sealed</figcaption>
+        </figure>
+        <figure>
+          <svg viewBox="0 0 320 240" role="img" aria-label="Chamber with a short amber line showing little time left" style="width:100%;display:block;">
+            <rect x="2" y="2" width="316" height="236" rx="20" fill="var(--machine-glass)" stroke="color-mix(in srgb, var(--machine-line) 45%, var(--machine-glass))" stroke-width="3"/>
+            <rect x="2" y="2" width="316" height="236" rx="20" fill="none" stroke="var(--machine-seal-low)" stroke-width="3" pathLength="1000" stroke-dasharray="124 876"/>
+            <text x="160" y="125" text-anchor="middle" fill="var(--machine-ink)" font-size="14" font-weight="600">Closes in 3:43</text>
+          </svg>
+          <figcaption>Last five minutes</figcaption>
+        </figure>
       </div>
     </section>
 

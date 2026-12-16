@@ -51,6 +51,22 @@ export const HomeIcon = (p: IconProps) => (
   </Svg>
 );
 
+export const GloveboxIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="3" />
+    <circle cx="8.5" cy="14.5" r="2" />
+    <circle cx="15.5" cy="14.5" r="2" />
+    <path d="M7 8h10" />
+  </Svg>
+);
+
+export const FolderIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M6 3h8l4 4v14H6V3Z" />
+    <path d="M14 3v4h4" />
+  </Svg>
+);
+
 export const InboxIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M4 13h4l2 3h4l2-3h4" />

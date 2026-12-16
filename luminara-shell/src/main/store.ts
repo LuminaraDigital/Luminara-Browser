@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { HOME_SCENES, type HomeScene } from "../shared/types";
+import { LensHistory } from "./lens-history";
 import { isMemoryList, isProfileState } from "./profile-validation";
 import { SECRET_REDACT_RE } from "./llm-client";
 import type {
@@ -26,6 +28,7 @@ interface StoredConfig {
   drawerOpen: boolean;
   railCollapsed: boolean;
   theme: ThemeMode;
+  homeScene: HomeScene;
   searchEngine: SearchEngine;
   provider: LlmProvider;
   model: string;
@@ -103,6 +106,7 @@ const DEFAULT_CONFIG: StoredConfig = {
   drawerOpen: false,
   railCollapsed: false,
   theme: "system",
+  homeScene: "Drift",
   searchEngine: "duckduckgo",
   provider: "ollama",
   model: "",
@@ -119,6 +123,7 @@ const ENC_V1_PREFIX = "enc:v1:";
 const REDACT_SECRET_RE = SECRET_REDACT_RE;
 
 export class LocalStore {
+  readonly lensHistory: LensHistory;
   private readonly configPath: string;
   private readonly statePath: string;
   private readonly cipher: SecretCipher;
@@ -130,6 +135,7 @@ export class LocalStore {
   private readonly unreadableFiles = new Set<string>();
 
   constructor(userDataDir: string, cipher: SecretCipher) {
+    this.lensHistory = new LensHistory(userDataDir, cipher);
     fs.mkdirSync(userDataDir, { recursive: true });
     this.configPath = path.join(userDataDir, "luminara-v4-config.json");
     this.statePath = path.join(userDataDir, "luminara-v4-state.json");
@@ -176,6 +182,7 @@ export class LocalStore {
       drawerOpen: this.config.drawerOpen,
       railCollapsed: this.config.railCollapsed,
       theme: this.config.theme,
+      homeScene: HOME_SCENES.includes(this.config.homeScene) ? this.config.homeScene : "Drift",
       searchEngine: this.config.searchEngine,
       provider: this.config.provider,
       model: this.config.model,
@@ -231,6 +238,10 @@ export class LocalStore {
     if (typeof patch.rememberPages === 'boolean') this.config.rememberPages = patch.rememberPages;
     if (typeof patch.drawerOpen === 'boolean') this.config.drawerOpen = patch.drawerOpen;
     if (typeof patch.railCollapsed === 'boolean') this.config.railCollapsed = patch.railCollapsed;
+    if (patch.homeScene !== undefined) {
+      if (!HOME_SCENES.includes(patch.homeScene)) throw new Error("Unknown background.");
+      this.config.homeScene = patch.homeScene;
+    }
     if (patch.theme !== undefined) this.config.theme = patch.theme;
     if (patch.searchEngine !== undefined) this.config.searchEngine = patch.searchEngine;
     if (patch.provider !== undefined) this.config.provider = patch.provider;

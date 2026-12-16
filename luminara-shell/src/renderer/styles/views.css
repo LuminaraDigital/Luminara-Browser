@@ -15,14 +15,6 @@
   padding: 28px 24px 40px;
 }
 
-.home-container {
-  max-width: 780px;
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-}
-
 .stage-wide {
   max-width: 1040px;
   margin: 0 auto;
@@ -45,31 +37,6 @@
   letter-spacing: -0.02em;
 }
 
-.intent-shell {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: var(--radius-shell);
-  background: var(--bg-surface);
-  border: 1px solid var(--hairline);
-  box-shadow: var(--shadow-card), var(--specular-top);
-}
-
-.intent-shell:focus-within {
-  border-color: var(--accent-brand);
-}
-
-.intent-input {
-  flex: 1;
-  min-width: 0;
-  border: none;
-  outline: none;
-  background: transparent;
-  font-size: 15px;
-  color: var(--ink-primary);
-}
-
 .studio-card {
   background: var(--bg-surface);
   border: 1px solid var(--hairline);
@@ -82,23 +49,6 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
   gap: 12px;
-}
-
-.speed-tile {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  padding: 14px;
-  border-radius: var(--radius-card);
-  background: var(--bg-surface);
-  border: 1px solid var(--hairline);
-  text-align: left;
-  box-shadow: var(--shadow-card), var(--specular-top);
-}
-
-.speed-tile:hover {
-  border-color: var(--border-control);
 }
 
 .approval-card {

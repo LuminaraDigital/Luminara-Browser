@@ -35,6 +35,13 @@ colors:
   hairline_dark: "#2C303A"
   border_control_light: "#8C8980"
   border_control_dark: "#676E82"
+  machine_glass: "#20282A"
+  machine_glass_raised: "#2B3537"
+  machine_ink: "#F1F4F0"
+  machine_ink_2: "#B9C4BF"
+  machine_line: "#7D8C87"
+  machine_seal: "#3CD0A3"
+  machine_seal_low: "#F2B649"
 
 typography:
   display:
@@ -119,6 +126,12 @@ components:
     typography: "{typography.body}"
     rounded: "{rounded.shell}"
     padding: "10px"
+  machine-chamber:
+    backgroundColor: "{colors.machine_glass}"
+    textColor: "{colors.machine_ink}"
+    typography: "{typography.body}"
+    rounded: "{rounded.shell}"
+    padding: "10px"
 ---
 
 # Luminara Browser v4 Design System
@@ -148,6 +161,13 @@ Enforce the **Concentric Radius Law** ($R_{\text{outer}} = R_{\text{inner}} + \t
 
 ## Components
 Every interactive control ships default, hover (`translateY(-1px)`), active (`scale(0.97)`), `:focus-visible` (`2px` accent ring, `2px` offset), disabled, and loading (`STOP` `AbortController`) states. AI outputs render as clean conversational cards with collapsible `Work receipt` pills (`duration · source · shield`) plus Copy/Regenerate actions. Risky mutations pause on a uniform **Approval Card** (warm `var(--warn)` left accent) showing plain-English intent, expandable *"Why am I asked?"* policy trace, scrubbed diff, and `Deny | Allow once (primary) | Always for site`.
+
+### Machine chamber (New Pattern)
+The disposable machine is a laboratory glovebox: one dark chamber that looks the same in light and dark themes, because what is inside is not part of the app. Its `machine_*` tokens are used nowhere else.
+- **Seal:** the `3px` chamber outline is dashed `machine_line` while open, unbroken `machine_seal` once running, and shortens with the time left. It turns `machine_seal_low` in the last five minutes. The countdown always appears as text too, so colour and length are never the only signal.
+- **Ports:** two circular buttons, one for the system and one for the file. Empty ports are recessed; filled ports are raised with a double ring. Circles are reserved for this use.
+- **Receipt:** closing drops a shutter, then shows plain facts about the run. With reduced motion the receipt simply replaces the screen.
+- Contrast on the chamber: `machine_ink_2` on an empty port `9.51:1`; `machine_line` `4.27:1` on glass and `3.58:1` on raised glass, so it is for lines only, never text.
 
 ## Do's and Don'ts
 - **Do** start instantly (`<50ms`) with a crisp `<1 KB` SVG mark and zero blocking splash overlays.

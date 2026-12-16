@@ -19,7 +19,7 @@
 
 .stack-pill-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(195px, 100%), 1fr));
   gap: 6px;
 }
 
@@ -69,7 +69,7 @@
 }
 
 .stack-skeleton {
-  height: 44px;
+  height: 108px;
   border-radius: 8px;
   border: 1px solid var(--hairline);
   background: var(--bg-elevated);

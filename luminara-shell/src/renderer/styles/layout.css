@@ -88,10 +88,97 @@
   color: var(--ink-primary);
 }
 
-.rail-nav-group {
+.rail-dock {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.3fr 1fr 1.3fr;
+  flex: none;
+  padding: 4px;
+  border: 1px solid color-mix(in srgb, var(--accent-brand) 12%, var(--hairline));
+  border-radius: 17px;
+  background: linear-gradient(150deg, var(--bg-surface), var(--wash));
+  box-shadow: var(--specular-top), var(--shadow-card);
+}
+
+.rail-dock button, .rail-tab-strip button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 4px;
+  padding: 0;
+  height: 50px;
+  border-radius: 12px;
+  font-size: 10px;
+  line-height: 1.2;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.space-rail :is(.rail-dock, .rail-tab-strip) button {
+  transform: none;
+  outline-offset: 0;
+}
+
+.rail-dock button:is(:hover, :focus-visible), .rail-tab-strip button:hover {
+  background: var(--halo);
+  color: var(--ink-primary);
+}
+
+.rail-dock button[aria-current] {
+  background: var(--accent-brand);
+  color: var(--accent-brand-ink);
+  box-shadow: inset 0 1px 0 #ffffff38, 0 3px 7px var(--halo);
+}
+
+.dock-symbol {
+  display: flex;
+  transition: transform 180ms var(--ease-out);
+}
+
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  .rail-dock button:is(:hover, :focus-visible) .dock-symbol {
+    transform: translateY(-1px) scale(1.22);
+  }
+  .rail-dock button:has(+ button:hover) .dock-symbol,
+  .rail-dock button:hover + button .dock-symbol {
+    transform: scale(1.08);
+  }
+}
+
+.collapsed .rail-dock {
+  grid-template-columns: 34px;
+  padding: 3px;
+  border-radius: 15px;
+}
+
+.collapsed .rail-dock button, .rail-tab-strip button {
+  height: 36px;
+  width: 34px;
+  flex: none;
+}
+
+.rail-tab-strip {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  align-items: center;
+  width: 100%;
+  gap: 4px;
+  padding: 3px 0;
+  scrollbar-width: thin;
+}
+
+.rail-tab-strip button {
+  font-size: 13px;
+  background: var(--bg-surface);
+  outline-offset: -2px;
+}
+
+.rail-tab-strip button[aria-current] {
+  color: var(--accent-brand);
+  box-shadow: inset 3px 0 var(--accent-brand), var(--shadow-card);
 }
 
 .rail-item {
@@ -136,13 +223,28 @@
 }
 
 .rail-badge {
-  padding: 1px 6px;
+  pointer-events: none;
+  position: absolute;
+  right: -3px;
+  top: -3px;
+  min-width: 15px;
+  padding: 2px 3px;
+  box-shadow: 0 0 0 1px var(--bg-surface);
   border-radius: var(--radius-pill);
   font-size: 10.5px;
   font-weight: 600;
   background: var(--status-warn);
   color: var(--warn-ink);
   font-family: var(--font-mono);
+}
+
+.collapsed .rail-dock button:has(.rail-badge) {
+  height: 46px;
+}
+
+.collapsed .rail-badge {
+  position: static;
+  font-size: 9px;
 }
 
 .rail-scroll {
@@ -268,155 +370,4 @@
   display: flex;
   flex-direction: column;
   background: var(--bg-canvas);
-}
-
-.topbar {
-  height: 48px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 10px;
-  border-bottom: 1px solid var(--hairline);
-  background: var(--bg-canvas);
-  -webkit-app-region: drag;
-}
-
-.topbar-group {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  -webkit-app-region: no-drag;
-}
-
-.omnibox-form {
-  flex: 1;
-  min-width: 140px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 34px;
-  padding: 0 10px;
-  border-radius: var(--radius-shell);
-  background: var(--bg-surface);
-  border: 1px solid var(--hairline);
-  box-shadow: var(--specular-top);
-  -webkit-app-region: no-drag;
-}
-
-.omnibox-form:focus-within {
-  border-color: var(--accent-brand);
-}
-
-.omnibox-input {
-  flex: 1;
-  min-width: 0;
-  border: none;
-  outline: none;
-  background: transparent;
-  font-size: 12.5px;
-  color: var(--ink-primary);
-}
-
-.topbar-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 30px;
-  padding: 0 10px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--hairline);
-  background: var(--bg-surface);
-  color: var(--ink-secondary);
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-  -webkit-app-region: no-drag;
-}
-
-.topbar-pill:hover {
-  border-color: var(--border-control);
-  color: var(--ink-primary);
-}
-
-.topbar-pill.active {
-  border-color: var(--accent-brand);
-  color: var(--accent-brand);
-  background: color-mix(in srgb, var(--accent-brand) 10%, var(--bg-surface));
-}
-
-.topbar-pill.warn {
-  border-color: color-mix(in srgb, var(--status-warn) 55%, transparent);
-  color: var(--status-warn);
-}
-
-.win-controls {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  margin-left: 4px;
-  -webkit-app-region: no-drag;
-}
-
-.win-btn {
-  width: 30px;
-  height: 28px;
-  border-radius: 7px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--ink-secondary);
-}
-
-.win-btn:hover {
-  background: var(--bg-elevated);
-  color: var(--ink-primary);
-}
-
-.win-btn.close:hover {
-  background: var(--status-danger);
-  color: var(--danger-ink);
-}
-
-@container (max-width: 740px) {
-  .topbar {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    height: auto;
-    padding-block: 4px;
-    row-gap: 4px;
-  }
-  .topbar-navigation { grid-area: 1 / 1; }
-  .omnibox-form { grid-area: 1 / 2 / 2 / 4; min-width: 0; }
-  .topbar-actions { grid-area: 2 / 1 / 3 / 3; }
-  .win-controls { grid-area: 2 / 3; }
-  .topbar-actions .topbar-pill { padding-inline: 7px; }
-  .topbar-action-label { display: none; }
-}
-
-.context-strip {
-  height: 36px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 0 14px;
-  border-bottom: 1px solid var(--hairline);
-  background: var(--bg-rail);
-  font-size: 12px;
-}
-
-.copresence-bar {
-  height: 36px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0 14px;
-  border-top: 1px solid var(--hairline);
-  background:
-    linear-gradient(90deg, color-mix(in srgb, var(--bot-tint) 14%, var(--bg-rail)), var(--bg-rail));
-  font-size: 12px;
 }

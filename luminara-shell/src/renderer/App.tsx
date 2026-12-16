@@ -43,7 +43,7 @@ export function App(): React.JSX.Element {
   const omniboxRef = useRef<HTMLInputElement | null>(null);
 
   const openOnboarding = useCallback(() => setSettingsOpen(true), []);
-  const { snapshot, toast, showToast, lensTable, lensLoading, lensError, refreshLiveLens } =
+  const { snapshot, toast, showToast, lensTable, baseline, setBaseline, lensLoading, lensError, refreshLiveLens } =
     useShellState(openOnboarding);
   const chat = useTeamChat(snapshot?.activeSpaceId ?? '');
   const drawerOpen = snapshot?.settings.drawerOpen ?? false;
@@ -306,17 +306,18 @@ export function App(): React.JSX.Element {
               allowlistedOrigins={snapshot.allowlistedOrigins}
               firewallAlwaysOn={snapshot.settings.firewallAlwaysOn}
               lensTable={lensTable}
+              baseline={baseline} onBaseline={setBaseline}
               lensLoading={lensLoading}
               lensError={lensError}
               routines={snapshot.routines}
               skills={snapshot.skills}
               coPresenceActive={snapshot.coPresence.active}
               onReplaySplash={() => setSplashVisible(true)}
-              onUniversalIntent={(input) =>
-                /^(ask|compare|research|summarize|summarise|explain|plan)\b/i.test(input)
-                  ? sendBotChat(input)
-                  : void openUrlInActiveSpace(input)
-              }
+              agent={{ name: selectedBot.name, busy: chat.isBotLoading(selectedBot.id), mode: botMode }}
+              onAgentMode={setBotMode}
+              onAsk={sendBotChat}
+              homeSettings={snapshot.settings}
+              onSettings={() => setSettingsOpen(true)}
               onOpenUrl={(url) => void openUrlInActiveSpace(url)}
               onActivateTab={(id) => {
                 void window.luminaraShell.activateTab(id);
@@ -357,7 +358,7 @@ export function App(): React.JSX.Element {
       </main>
 
       {drawerOpen && (
-        <TeamDrawer
+        <TeamDrawer spaceId={snapshot.activeSpaceId}
           bots={snapshot.bots}
           selectedBot={selectedBot}
           onSelectBot={setSelectedBotId}
@@ -414,7 +415,7 @@ export function App(): React.JSX.Element {
         onOpenUrl={(input, spaceId) => void openUrlInActiveSpace(input, spaceId)}
         onAskTeam={(prompt) => sendBotChat(prompt)}
         onRunAction={(action) => {
-          if (action === "lens" || action === "inbox" || action === "routines") openStage(action);
+          if (action === "lens" || action === "inbox" || action === "routines" || action === "machine") openStage(action);
           else if (action === "settings") setSettingsOpen(true);
           else if (action === "theme") void handleCycleTheme();
           else if (action === "split") void handleToggleSplit();

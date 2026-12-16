@@ -1,3 +1,6 @@
+import { sourceHost } from "../recall";
+import { CouncilPanel } from "./CouncilPanel";
+import { triggerDownload } from "../download";
 import React, { useEffect, useRef, useState } from "react";
 import type {
   ApprovalCard,
@@ -6,12 +9,14 @@ import type {
   BotProfile,
   ChatMessage,
   SettingsPublic,
-  TabRecord
+  TabRecord,
+  WorkReceipt
 } from "../../shared/types";
 import { CloseIcon, SendIcon, SettingsIcon, SparklesIcon, StopIcon } from "./Icons";
 import { MAX_CHAT_SOURCES } from "../../shared/types";
 
 interface TeamDrawerProps {
+  spaceId: string;
   bots: BotProfile[];
   selectedBot: BotProfile;
   onSelectBot: (botId: string) => void;
@@ -38,6 +43,7 @@ interface TeamDrawerProps {
 }
 
 export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
+  const [council, showCouncil] = useState(false);
   const { draft, onDraftChange } = props;
   const [sources, setSources] = useState<string[]>(props.activeTab ? [props.activeTab.id] : []);
   const selectedSources = props.sourceTabs.filter(tab => sources.includes(tab.id));
@@ -45,8 +51,8 @@ export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [props.messages.length, props.loading]);
+    if (!council) scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+  }, [props.messages.length, props.loading, council]);
 
   const submitDraft = () => {
     const text = draft.trim();
@@ -129,12 +135,16 @@ export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
             type="button"
             className="pill"
             onClick={() => props.onSend("Summarise the selected pages with key takeaways and caveats.", selectedSources.map(tab => tab.id))}
-            disabled={props.loading}
+            disabled={props.loading || council}
           >
             Summarize
           </button>
           <button type="button" className="pill" onClick={props.onQuickCompare}>
             Compare open tabs
+          </button>
+          <button type="button" className="pill" disabled={props.loading && !council} aria-pressed={council}
+            onClick={() => { showCouncil(!council); scrollRef.current?.scrollTo(0, 0); }}>
+            {council ? "Back to chat" : "Model Council"}
           </button>
           <button type="button" className="pill" onClick={props.onQuickWorktree}>
             Parallel research
@@ -187,6 +197,8 @@ export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
           </div>
         ))}
 
+        {council && <CouncilPanel key={props.spaceId} space={props.spaceId} tabs={props.sourceTabs}
+          selected={selectedSources.map(t => t.id)} settings={props.settings} draft={draft} />}
         {props.messages.length === 0 ? (
           <div className="studio-card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
@@ -250,6 +262,7 @@ export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
                 <div>
                   <button
                     type="button"
+                    aria-expanded={!!openReceipts[msg.id]}
                     className="pill mono"
                     style={{ fontSize: 10.5, color: "var(--ink-muted)" }}
                     onClick={() =>
@@ -261,6 +274,15 @@ export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
                       {msg.receipt.tabsRead === 1 ? "" : "s"} · {msg.receipt.trackersBlocked} shielded
                     </span>
                   </button>
+                  {msg.receipt.sourceCheck && (
+                    <div style={{ fontSize: 12, overflowWrap: "anywhere" }}>
+                      {msg.receipt.sourceCheck.omitted > 0 && <div>{msg.receipt.sourceCheck.omitted} selected sources skipped (unavailable or over limit)</div>}
+                      {msg.receipt.sourceCheck.unmatched.length > 0 && <div>Unmatched references · {msg.receipt.sourceCheck.unmatched.join(" ")}</div>}
+                      {msg.receipt.sourceCheck.matchingExcerpts?.map(group => (
+                        <div key={group[0]}>Identical excerpts · {group.join(" ")}</div>
+                      ))}
+                    </div>
+                  )}
                   {openReceipts[msg.id] && (
                     <div
                       className="mono"
@@ -275,7 +297,9 @@ export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
                       }}
                     >
                       Engine: {msg.receipt.provider} ({msg.receipt.model}) · Mode: {msg.receipt.mode} · WebMCP tools: {msg.receipt.webMcpToolsFound}
-                      <div>Sources: {msg.receipt.sourceTitles?.join(', ') || 'None'}</div>
+                      {msg.receipt.sourceCheck
+                        ? <SourceCheck check={msg.receipt.sourceCheck} answer={msg.content} />
+                        : <div>Sources: {msg.receipt.sourceTitles?.join(', ') || 'None'}</div>}
                     </div>
                   )}
                 </div>
@@ -286,7 +310,7 @@ export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
 
         {props.loading && (
           <div className="chat-bubble" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-            <span style={{ color: "var(--ink-secondary)" }}>
+            <span role="status" className="agent-progress">
               {props.selectedBot.name} is working…
             </span>
             <button type="button" className="btn-danger" style={{ padding: "4px 9px" }} onClick={props.onAbort}>
@@ -312,7 +336,7 @@ export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
               <input type="checkbox" checked={sources.includes(tab.id)}
                 disabled={!sources.includes(tab.id) && selectedSources.length >= MAX_CHAT_SOURCES}
                 onChange={e => setSources(e.target.checked ? [...sources, tab.id] : sources.filter(id => id !== tab.id))} />
-              {tab.title}
+              {tab.title || "Untitled"} <small>· {sourceHost(tab.url)}</small>
             </label>
           ))}
           </div>
@@ -365,5 +389,29 @@ export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
         </div>
       </div>
     </aside>
+  );
+}
+
+function SourceCheck({ check, answer }: { check: NonNullable<WorkReceipt["sourceCheck"]>; answer: string }) {
+  return (
+    <div style={{ overflowWrap: "anywhere", marginTop: 6 }}>
+      <div>Page context · {new Date(check.preparedAt).toLocaleString()}</div>
+      <p>Markers link to inputs. Check each claim against the text.</p>
+      {!!check.matchingExcerpts?.length && (
+        <p>Only the first 700 characters were compared. Shared menus can match even when the articles differ.</p>
+      )}
+      {check.sources.map(source => (
+        <details key={source.marker}>
+          <summary style={{ cursor: "pointer", paddingBlock: 4 }}>
+            {source.marker} {source.referenced ? "Referenced" : "No marker"} · {source.context.split("\n")[0]}
+          </summary>
+          <div style={{ whiteSpace: "pre-wrap", userSelect: "text" }}>{source.context}</div>
+        </details>
+      ))}
+      <p>Export includes the answer and page text. Review before sharing.</p>
+      <button type="button" className="pill" onClick={() =>
+        triggerDownload("luminara-sources.json", JSON.stringify({ ...check, answer }, null, 2), "application/json")
+      }>Export sources and answer</button>
+    </div>
   );
 }
