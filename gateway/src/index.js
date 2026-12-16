@@ -11,7 +11,7 @@ import {
   validateInput,
 } from "./catalog.js";
 import { applyBatchDecision, applyDecision, createPaidApproval, usageFor } from "./approvals.js";
-import { callProvider } from "./provider.js";
+import { answerExcerpt, executeTool, healthReport } from "./routing.js";
 import { createQuote } from "./quote.js";
 import { buildReceipt, evidenceFromResult } from "./receipt.js";
 import { createLogger, redactText, secretValues } from "./redact.js";
@@ -102,6 +102,9 @@ async function handle(request, env, secrets, log) {
   }
   if (request.method === "GET" && parts.length === 3 && parts[0] === "gw" && parts[1] === "v1" && parts[2] === "usage") {
     return usage(url, auth.app, env, secrets, clock);
+  }
+  if (request.method === "GET" && parts.length === 3 && parts[0] === "gw" && parts[1] === "v1" && parts[2] === "health") {
+    return providerHealth(auth.app, env, secrets, log);
   }
   return json(404, { error: { code: "not_found", message: "No such gateway route." } }, secrets);
 }
@@ -218,6 +221,25 @@ async function runTool(id, app, tools, rawBody, env, secrets, log, clock) {
     throw err;
   }
 
+  const cachedFirst = await executeTool({
+    db: env.DB,
+    env,
+    tool,
+    tools,
+    input,
+    app,
+    tenantId,
+    inputSha: inputsSha,
+    clock,
+    secrets,
+    cacheOnly: true,
+  });
+  if (cachedFirst.cached) {
+    return finishRouted({
+      env, app, tool, input, runId, idempotencyKey, prevReceiptId, clock, secrets, log, routed: cachedFirst,
+    });
+  }
+
   if (needsApprovalStop(tool, env)) {
     const outcome = await createPaidApproval({
       db: env.DB,
@@ -252,43 +274,79 @@ async function runTool(id, app, tools, rawBody, env, secrets, log, clock) {
     return json(403, payload, secrets);
   }
 
-  const provider = await callProvider(env, tool, input, secrets);
-  log.info({
-    event: "provider_call",
+  const routed = await executeTool({
+    db: env.DB,
+    env,
+    tool,
+    tools,
+    input,
     app,
-    tool_id: tool.id,
-    run_id: runId,
-    called: provider.called === true,
-    ok: provider.ok === true,
-    status: provider.status ?? null,
+    tenantId,
+    inputSha: inputsSha,
+    clock,
+    secrets,
   });
-  const outcome = provider.ok ? "done" : "failed";
-  const evidence = provider.ok ? evidenceFromResult(provider.body) : [];
+  if (!routed.ok && routed.pricier && routed.pricier.allowlisted === true && isListed(routed.pricier)) {
+    const outcome = await createPaidApproval({
+      db: env.DB,
+      env,
+      app,
+      tenantId,
+      actorId,
+      tool: routed.pricier,
+      input,
+      runId,
+      idempotencyKey,
+      batchId,
+      prevReceiptId,
+      clock,
+      log,
+      extra: { attempts: routed.attempts, fallback_from: tool.id },
+    });
+    return json(outcome.status, outcome.body, secrets);
+  }
+  return finishRouted({
+    env, app, tool, input, runId, idempotencyKey, prevReceiptId, clock, secrets, log, routed,
+  });
+}
+
+async function finishRouted(ctx) {
+  const { env, app, tool, input, runId, idempotencyKey, prevReceiptId, clock, secrets, log, routed } = ctx;
+  const answered = routed.answered;
+  const evidence = [];
+  if (answered) {
+    evidence.push({
+      source_url: answered.docs_url,
+      excerpt: answerExcerpt(answered, routed.cached === true),
+    });
+  }
+  if (routed.ok && routed.body) evidence.push(...evidenceFromResult(routed.body));
   const receipt = await buildReceipt({
     app,
     actionKind: "other",
-    outcome,
+    outcome: routed.ok ? "done" : "failed",
     input,
     evidence,
     prevReceiptId,
     nowUnix: clock,
     secret: env.LUMINARA_GATEWAY_SIGNING_SECRET,
   });
-  const status = provider.ok ? 200 : provider.code === "provider_not_configured" ? 503 : 502;
-  const payload = provider.ok
-    ? {
-      run: { id: runId, tool_id: tool.id, status: "done", idempotency_key: idempotencyKey },
-      result: provider.body,
-      receipt,
-    }
+  const status = routed.ok ? 200 : 502;
+  const run = {
+    id: runId,
+    tool_id: tool.id,
+    status: routed.ok ? "done" : "failed",
+    idempotency_key: idempotencyKey,
+    cached: routed.cached === true,
+    answered_by: answered ? answered.id : null,
+  };
+  const payload = routed.ok
+    ? { run, attempts: routed.attempts, evidence, result: routed.body, receipt }
     : {
-      error: {
-        code: provider.code,
-        message: provider.code === "provider_not_configured"
-          ? "The browser provider is not configured."
-          : "The browser provider did not return a successful result.",
-      },
-      run: { id: runId, tool_id: tool.id, status: "failed", idempotency_key: idempotencyKey },
+      error: { code: "provider_failed", message: "The provider did not return a successful result." },
+      run,
+      attempts: routed.attempts,
+      evidence,
       receipt,
     };
   const text = JSON.stringify(payload);
@@ -301,14 +359,28 @@ async function runTool(id, app, tools, rawBody, env, secrets, log, clock) {
   });
   await completeRun(env.DB, {
     id: runId,
-    status: outcome,
-    resultJson: provider.body === undefined ? null : JSON.stringify(provider.body),
+    status: routed.ok ? "done" : "failed",
+    resultJson: routed.body === undefined || routed.body === null ? null : JSON.stringify(routed.body),
     responseJson: text,
     httpStatus: status,
     receiptId: receipt.id,
   });
-  log.info({ event: "receipt_signed", app, run_id: runId, receipt_id: receipt.id, outcome });
+  log.info({
+    event: "receipt_signed",
+    app,
+    run_id: runId,
+    receipt_id: receipt.id,
+    outcome: receipt.outcome,
+    cached: routed.cached === true,
+    answered_by: answered ? answered.id : null,
+  });
   return json(status, payload, secrets);
+}
+
+async function providerHealth(app, env, secrets, log) {
+  const providers = await healthReport(env.DB);
+  log.info({ event: "health_read", app, providers: providers.length });
+  return json(200, { ok: true, providers }, secrets);
 }
 
 function replayOrConflict(existing, inputsSha, secrets, log, app) {

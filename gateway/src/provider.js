@@ -2,7 +2,7 @@
 // request and is never returned to the caller or written to a log line.
 
 export async function callProvider(env, tool, input, secrets) {
-  if (env && env.ENVIRONMENT === "test" && tool && tool.provider === "test") {
+  if (env && env.ENVIRONMENT === "test" && tool && (tool.provider === "test" || String(tool.provider).startsWith("test-"))) {
     return callTestProvider(env, tool);
   }
   if (tool && tool.provider === "luminara-browser") return callBrowser(env, tool, input, secrets);
@@ -16,7 +16,9 @@ function callTestProvider(env, tool) {
   if (Array.isArray(env.TEST_PROVIDER_CALLS)) {
     env.TEST_PROVIDER_CALLS.push({ tool_id: tool.id });
   }
-  if (env.TEST_PROVIDER_MODE === "error") {
+  const modes = env.TEST_PROVIDER_MODES && typeof env.TEST_PROVIDER_MODES === "object" ? env.TEST_PROVIDER_MODES : {};
+  const mode = modes[tool.id] || env.TEST_PROVIDER_MODE;
+  if (mode === "error") {
     return { called: true, ok: false, code: "provider_failed", status: 500, body: { error: "test provider error" }, cost: null };
   }
   const actual = env.TEST_PROVIDER_ACTUAL_COST === undefined || env.TEST_PROVIDER_ACTUAL_COST === ""

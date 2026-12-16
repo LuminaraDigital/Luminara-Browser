@@ -5,136 +5,242 @@
       "id": "browser.search",
       "job": "web.search",
       "description": "Search the public web through Luminara Browser and return cited results.",
-      "apps": ["suite", "lsi", "browser"],
+      "apps": [
+        "suite",
+        "lsi",
+        "browser"
+      ],
       "inputs_schema": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["query"],
+        "required": [
+          "query"
+        ],
         "properties": {
-          "query": { "type": "string", "minLength": 1, "maxLength": 2000 },
-          "num_results": { "type": "integer", "minimum": 1, "maximum": 20 }
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "num_results": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
         }
       },
-      "limits": { "query_max_chars": 2000, "num_results_max": 20 },
+      "limits": {
+        "query_max_chars": 2000,
+        "num_results_max": 20
+      },
       "cost_class": "free",
-      "price": { "amount": 0, "currency": "USD", "verified": false },
+      "price": {
+        "amount": 0,
+        "currency": "USD",
+        "verified": false
+      },
       "docs_url": "https://github.com/LuminaraDigital/Luminara-Browser/blob/main/chromium-forge/forge/compat_api.py",
       "verified_date": "2026-12-16",
       "compliance_tag": "fine",
       "reviewer_note": "Read chromium-forge/forge/compat_api.py on 16 Dec 2026. The local route is POST /v1/exa/search and it requires query. The gateway spec records no third-party fee. Amount 0 was not confirmed on a public price page, so verified is false.",
       "allowlisted": true,
       "provider": "luminara-browser",
-      "upstream": { "method": "POST", "path": "/v1/exa/search" }
+      "upstream": {
+        "method": "POST",
+        "path": "/v1/exa/search"
+      },
+      "cache_ttl_seconds": 120,
+      "fallback": []
     },
     {
       "id": "browser.contents",
       "job": "web.contents",
       "description": "Read public page text through Luminara Browser. Send 1 to 10 urls. Results come back as a list with title, text, and a citation envelope when Browser provides one.",
-      "apps": ["suite", "lsi", "browser"],
+      "apps": [
+        "suite",
+        "lsi",
+        "browser"
+      ],
       "inputs_schema": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["urls"],
+        "required": [
+          "urls"
+        ],
         "properties": {
           "urls": {
             "type": "array",
             "minItems": 1,
             "maxItems": 10,
-            "items": { "type": "string", "minLength": 1 }
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         }
       },
-      "limits": { "urls_min": 1, "urls_max": 10 },
+      "limits": {
+        "urls_min": 1,
+        "urls_max": 10
+      },
       "cost_class": "free",
-      "price": { "amount": 0, "currency": "USD", "verified": false },
+      "price": {
+        "amount": 0,
+        "currency": "USD",
+        "verified": false
+      },
       "docs_url": "https://github.com/LuminaraDigital/Luminara-Browser/blob/main/chromium-forge/forge/compat_api.py",
       "verified_date": "2026-12-16",
       "compliance_tag": "fine",
       "reviewer_note": "Read chromium-forge/forge/compat_api.py on 16 Dec 2026. The local route is POST /v1/exa/contents and it accepts urls or ids. This checkout allows up to 20 urls. The gateway spec's Browser contract says 1 to 10, and this entry uses that stricter limit. Amount 0 is unverified.",
       "allowlisted": true,
       "provider": "luminara-browser",
-      "upstream": { "method": "POST", "path": "/v1/exa/contents" }
+      "upstream": {
+        "method": "POST",
+        "path": "/v1/exa/contents"
+      },
+      "cache_ttl_seconds": 120,
+      "fallback": []
     },
     {
       "id": "browser.crawl",
       "job": "web.crawl",
       "description": "Crawl from a public seed url through Luminara Browser. The route was not found in this checkout, so the tool is visible and not allowlisted.",
-      "apps": ["suite", "lsi", "browser"],
+      "apps": [
+        "suite",
+        "lsi",
+        "browser"
+      ],
       "inputs_schema": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["url"],
+        "required": [
+          "url"
+        ],
         "properties": {
-          "url": { "type": "string", "minLength": 1 }
+          "url": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       },
-      "limits": { "seed_urls": 1 },
+      "limits": {
+        "seed_urls": 1
+      },
       "cost_class": "free",
-      "price": { "amount": 0, "currency": "USD", "verified": false },
+      "price": {
+        "amount": 0,
+        "currency": "USD",
+        "verified": false
+      },
       "docs_url": "https://github.com/LuminaraDigital/Luminara-Browser/blob/main/docs/gateway/behaviour-notes.md",
       "verified_date": "2026-12-16",
       "compliance_tag": "fine",
       "reviewer_note": "No Browser /v1 crawl handler was found in this checkout on 16 Dec 2026. The entry exists so the job is in the catalogue. It is not allowlisted, and run_tool does not call a provider. Amount 0 is unverified.",
       "allowlisted": false,
       "provider": "luminara-browser",
-      "upstream": null
+      "upstream": null,
+      "cache_ttl_seconds": 0,
+      "fallback": []
     },
     {
       "id": "policy.paid.unpriced",
       "job": "data.paid",
       "description": "Policy stand-in for a paid tool whose rate card has not been read. It is not a live provider.",
-      "apps": ["suite", "lsi", "browser"],
+      "apps": [
+        "suite",
+        "lsi",
+        "browser"
+      ],
       "inputs_schema": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "query": { "type": "string", "minLength": 1, "maxLength": 500 }
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
         }
       },
       "limits": {},
       "cost_class": "paid",
-      "price": { "amount": null, "currency": "USD", "verified": false },
+      "price": {
+        "amount": null,
+        "currency": "USD",
+        "verified": false
+      },
       "docs_url": "https://github.com/LuminaraDigital/Luminara-Browser/blob/main/docs/gateway/behaviour-notes.md",
       "verified_date": "2026-12-16",
       "compliance_tag": "risky",
       "reviewer_note": "Recorded so a risky tool can be listed only after a note exists. No provider docs or rate card were read. Price amount is null. run_tool must refuse before any provider call.",
       "allowlisted": false,
       "provider": "none",
-      "upstream": null
+      "upstream": null,
+      "cache_ttl_seconds": 0,
+      "fallback": []
     },
     {
       "id": "policy.risky.unchecked",
       "job": "data.unreviewed",
       "description": "Policy stand-in for a risky tool with no reviewer note. Hidden from search and describe.",
-      "apps": ["suite", "lsi", "browser"],
-      "inputs_schema": { "type": "object", "additionalProperties": false, "properties": {} },
+      "apps": [
+        "suite",
+        "lsi",
+        "browser"
+      ],
+      "inputs_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
       "limits": {},
       "cost_class": "unknown",
-      "price": { "amount": null, "currency": "USD", "verified": false },
+      "price": {
+        "amount": null,
+        "currency": "USD",
+        "verified": false
+      },
       "docs_url": "https://github.com/LuminaraDigital/Luminara-Browser/blob/main/docs/gateway/behaviour-notes.md",
       "verified_date": "2026-12-16",
       "compliance_tag": "risky",
       "reviewer_note": "",
       "allowlisted": false,
       "provider": "none",
-      "upstream": null
+      "upstream": null,
+      "cache_ttl_seconds": 0,
+      "fallback": []
     },
     {
       "id": "policy.proxy_bypass",
       "job": "web.fetch.bypass",
       "description": "Blocked class: scraping with proxies, CAPTCHA solving, or robots overrides. Not a provider integration.",
-      "apps": ["suite", "lsi", "browser"],
-      "inputs_schema": { "type": "object", "additionalProperties": false, "properties": {} },
+      "apps": [
+        "suite",
+        "lsi",
+        "browser"
+      ],
+      "inputs_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
       "limits": {},
       "cost_class": "unknown",
-      "price": { "amount": null, "currency": "USD", "verified": false },
+      "price": {
+        "amount": null,
+        "currency": "USD",
+        "verified": false
+      },
       "docs_url": "https://github.com/LuminaraDigital/Luminara-Browser/blob/main/docs/gateway/behaviour-notes.md",
       "verified_date": "2026-12-16",
       "compliance_tag": "not_allowed",
       "reviewer_note": "Policy block from the gateway guardrails. A reviewer note does not make a not_allowed tool listable.",
       "allowlisted": false,
       "provider": "none",
-      "upstream": null
+      "upstream": null,
+      "cache_ttl_seconds": 0,
+      "fallback": []
     }
   ]
 }

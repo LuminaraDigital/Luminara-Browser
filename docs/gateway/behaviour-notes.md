@@ -46,6 +46,14 @@ A person decides with ApprovalDecision. The user id must not start with `agent_`
 
 The payment method is an adapter. The only adapter built now is `ledger_hold`, which records the hold in D1. A later method can implement the same hold, settle, and release steps without changing the approval card or the receipt.
 
+## Fallback, health, and cache
+
+Each tool can list ordered fallbacks. A failed or open-circuit provider is skipped and the next allowlisted tool for that request is tried. A `not_allowed` tool is never called. A risky tool with no reviewer note is never called. A fallback that costs more than the requested tool is not called. The gateway instead returns a fresh approval card for that pricier tool. The receipt evidence names the tool and provider that answered. When the answer was served from cache, that evidence also says cached.
+
+Provider health is stored in D1: success count, failure count, average latency, and the latest errors. After the configured run of consecutive failures the circuit opens and later calls skip that provider until the open window ends. One probe is then allowed. Success closes the circuit.
+
+The response cache key is the tool id plus the canonical input, stored separately for each app and tenant. Each tool has its own TTL. A hit does not call a provider and is not charged. The caller still gets a signed receipt, and the evidence says cached. Inputs that ask for a proxy, a CAPTCHA solve, or a robots override are refused before any provider or fallback runs.
+
 ## Runs
 
 `run_tool` accepts an idempotency key, a tenant id, and an actor id that starts with `agent_` or `bot_`. The same app, tenant, and key with the same inputs returns the original run, including the same receipt. The same key with different inputs is rejected and does not call a provider again.

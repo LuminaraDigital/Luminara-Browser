@@ -1,6 +1,8 @@
+import { canonicalJson } from "./canonical.js";
+import { sha256Hex } from "./sign.js";
 import { createQuote } from "./quote.js";
 import { buildReceipt } from "./receipt.js";
-import { callProvider } from "./provider.js";
+import { executeTool } from "./routing.js";
 import { completeRun, insertReceipt, isUniqueError } from "./store.js";
 import {
   capsReady,
@@ -82,6 +84,7 @@ export async function createPaidApproval(ctx) {
     run: { id: runId, tool_id: tool.id, status: "pending_approval", idempotency_key: idempotencyKey },
     approval: card,
     quote,
+    ...(ctx.extra || {}),
   };
   await db.prepare(
     `INSERT INTO approvals (
@@ -176,25 +179,40 @@ export async function applyDecision(ctx) {
     return reread(ctx.db, row.id, ctx.app);
   }
   ctx.log.info({ event: "hold_placed", app: row.app, request_id: row.id, adapter: adapter.id });
-  let provider;
+  const input = JSON.parse(row.input_json);
+  const inputSha = await sha256Hex(canonicalJson(input));
+  let routed;
   try {
-    provider = await callProvider(ctx.env, tool, JSON.parse(row.input_json), ctx.secrets);
+    routed = await executeTool({
+      db: ctx.db,
+      env: ctx.env,
+      tool,
+      tools: ctx.tools,
+      input,
+      app: row.app,
+      tenantId: row.tenant_id,
+      inputSha,
+      clock: ctx.clock,
+      secrets: ctx.secrets,
+    });
   } catch {
-    provider = { called: true, ok: false, code: "provider_failed", cost: null };
+    routed = { ok: false, called: true, body: null, cost: null, answered: null, attempts: [], pricier: null };
   }
+  ctx.answered = routed.answered;
+  ctx.attempts = routed.attempts;
   ctx.log.info({
     event: "provider_call",
     app: row.app,
     tool_id: row.tool_id,
     request_id: row.id,
-    called: provider.called === true,
-    ok: provider.ok === true,
-    status: provider.status ?? null,
+    called: routed.called === true,
+    ok: routed.ok === true,
+    answered_by: routed.answered ? routed.answered.id : null,
   });
-  if (!provider.ok) return finishAfterHold(ctx, row, adapter, provider, 0, "failed", "provider_failed", provider.called ? 502 : 503);
-  const actual = toCents(provider.cost && provider.cost.amount);
+  if (!routed.ok) return finishAfterHold(ctx, row, adapter, { body: null, called: routed.called }, 0, "failed", "provider_failed", routed.called ? 502 : 503);
+  const actual = toCents(routed.cost && routed.cost.amount);
   const charged = actual === null ? row.amount_cents : Math.min(Math.max(actual, 0), row.amount_cents);
-  return finishAfterHold(ctx, row, adapter, provider, charged, "done", null, 200);
+  return finishAfterHold(ctx, row, adapter, { body: routed.body, called: true }, charged, "done", null, 200);
 }
 
 export async function applyBatchDecision(ctx) {
@@ -313,7 +331,7 @@ async function buildPaidReceipt(ctx, row, outcome, chargedCents) {
   const quoted = row.amount_cents === null || row.amount_cents === undefined ? "unknown" : String(fromCents(row.amount_cents));
   const evidence = [{
     source_url: card.evidence[0].source_url,
-    excerpt: `quoted ${quoted} ${row.currency} reported ${fromCents(chargedCents)} ${row.currency} verified ${card.cost_estimate ? card.cost_estimate.verified : false}`.slice(0, 500),
+    excerpt: `quoted ${quoted} ${row.currency} reported ${fromCents(chargedCents)} ${row.currency} verified ${card.cost_estimate ? card.cost_estimate.verified : false}${ctx.answered ? ` answered by ${ctx.answered.id} provider ${ctx.answered.provider}` : ""}`.slice(0, 500),
   }];
   return buildReceipt({
     app: row.app,

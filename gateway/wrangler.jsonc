@@ -25,7 +25,9 @@
         "LUMINARA_APPROVAL_TTL_SECONDS": "900",
         "LUMINARA_AUTH_MAX_SKEW_SECONDS": "300",
         "LUMINARA_SIGNING_SCHEME": "v1",
-        "LUMINARA_PAYMENT_ADAPTER": "ledger_hold"
+        "LUMINARA_PAYMENT_ADAPTER": "ledger_hold",
+        "LUMINARA_CIRCUIT_FAILURES": "3",
+        "LUMINARA_CIRCUIT_OPEN_SECONDS": "30"
       },
       "d1_databases": [
         {
