@@ -124,3 +124,6 @@ jobs:
         run: |
           node --test cloudflare/tests/edge_gateway.test.mjs cloudflare/tests/hosted_api.test.mjs
           npx --yes wrangler@4 deploy --dry-run --outdir /tmp/cf-dry-run
+          npx --yes wrangler@4 deploy --config wrangler.staging.toml --dry-run --outdir /tmp/cf-staging-dry-run
+          npx --yes wrangler@4 deploy --config gateway/wrangler.jsonc --env staging --dry-run --outdir /tmp/cf-gw-staging-dry-run
+          npx --yes wrangler@4 deploy --config gateway/wrangler.jsonc --dry-run --outdir /tmp/cf-gw-prod-dry-run

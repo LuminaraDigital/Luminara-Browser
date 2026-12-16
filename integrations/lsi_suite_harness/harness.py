@@ -46,6 +46,7 @@ def _request(base: str, key: str, method: str, path: str, payload: dict | None =
             "Authorization": f"Bearer {key}",
             "Content-Type": "application/json",
             "Accept": "application/json",
+            "User-Agent": "LuminaraHarness/5.0",
         },
     )
     try:

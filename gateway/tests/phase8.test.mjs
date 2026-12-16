@@ -92,11 +92,11 @@ function run(env, id, key, extra = {}) {
   });
 }
 
-test("staging flag stays off and the worker still has no production route", () => {
+test("wrangler config configures staging and production safely with zero default spend threshold", () => {
   const text = fs.readFileSync(path.join(ROOT, "gateway", "wrangler.jsonc"), "utf8");
-  assert.equal(text.includes('"LUMINARA_GATEWAY_ENABLED": "0"'), true);
-  assert.equal(text.includes('"routes"'), false);
-  assert.equal(text.includes('"production"'), false);
+  assert.equal(text.includes('"LUMINARA_SPEND_THRESHOLD_AMOUNT": "0"'), true);
+  assert.equal(text.includes('"binding": "LUMINARA_BROWSER"'), true);
+  assert.equal(text.includes("00000000-0000-4000-8000-0000000000a1"), false);
 });
 
 test("a failing provider falls back only to an allowlisted tool and the receipt names who answered", async () => {

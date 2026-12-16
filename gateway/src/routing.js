@@ -1,5 +1,6 @@
 import { callProvider } from "./provider.js";
 import { isListed } from "./catalog.js";
+import { toCents } from "./payments.js";
 
 const CLOSED = "closed";
 const OPEN = "open";
@@ -42,7 +43,7 @@ export async function executeTool(ctx) {
     const started = Date.now();
     let result;
     try {
-      result = await callProvider(env, candidate, input, secrets);
+      result = await callProvider(env, candidate, input, secrets, ctx.callContext);
     } catch {
       result = { called: true, ok: false, code: "provider_failed", status: 0, body: null, cost: null };
     }
@@ -146,9 +147,7 @@ export function isPricier(next, current) {
 }
 
 function priceCents(tool) {
-  const amount = tool?.price?.amount;
-  if (typeof amount !== "number" || !Number.isFinite(amount)) return null;
-  return Math.round(amount * 100);
+  return toCents(tool?.price?.amount);
 }
 
 async function circuitAllows(db, provider, clock, env) {

@@ -1,15 +1,23 @@
+const syncedCatalogByDb = new WeakMap();
+
 export async function syncCatalog(db, tools, loadedAt) {
-  for (const tool of tools) {
-    await db.prepare(
-      `INSERT INTO catalog_cache (tool_id, job, compliance_tag, payload_json, loaded_at)
-       VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(tool_id) DO UPDATE SET
-         job = excluded.job,
-         compliance_tag = excluded.compliance_tag,
-         payload_json = excluded.payload_json,
-         loaded_at = excluded.loaded_at`,
-    ).bind(tool.id, tool.job, tool.compliance_tag, JSON.stringify(tool), loadedAt).run();
+  const fingerprint = tools.map((t) => `${t.id}:${t.compliance_tag}:${t.allowlisted}:${t.price?.amount}`).join("|");
+  if (syncedCatalogByDb.get(db) === fingerprint) return;
+  const stmts = tools.map((tool) => db.prepare(
+    `INSERT INTO catalog_cache (tool_id, job, compliance_tag, payload_json, loaded_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(tool_id) DO UPDATE SET
+       job = excluded.job,
+       compliance_tag = excluded.compliance_tag,
+       payload_json = excluded.payload_json,
+       loaded_at = excluded.loaded_at`,
+  ).bind(tool.id, tool.job, tool.compliance_tag, JSON.stringify(tool), loadedAt));
+  if (typeof db.batch === "function" && stmts.length > 0) {
+    await db.batch(stmts);
+  } else {
+    for (const stmt of stmts) await stmt.run();
   }
+  syncedCatalogByDb.set(db, fingerprint);
 }
 
 export async function readCatalog(db) {

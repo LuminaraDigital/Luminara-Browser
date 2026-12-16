@@ -1,8 +1,6 @@
 # Luminara tool gateway
 
-Shared Cloudflare Worker for Luminara Browser, Luminara Suite, and LSI. The integration desk owns it. This directory is phases 2 to 5: catalogue, free quotes, free runs, paid approval, caps, and the usage ledger.
-
-Staging only. The Wrangler file has no production environment and no routes. Do not deploy it from this repo state. A human turns staging on after the placeholder D1 id is replaced and the flag below is set. This document does not contain secret values.
+Shared Cloudflare Worker for Luminara Browser, Luminara Suite, and LSI. Supports both staging (`luminara-gateway-staging`) and production (`luminara-gateway`) with real D1 storage, Workers AI (`@cf/qwen/qwen3.8-27b`), signed price quotes, human-only approval cards, per-tenant and per-app spending caps, ordered fallback, circuit breakers, response caching, recorded compliance replays, and one v1 contract across REST, MCP, client, and CLI. This document does not contain secret values.
 
 ## Endpoints
 

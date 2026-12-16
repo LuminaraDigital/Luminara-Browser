@@ -28,7 +28,8 @@ PORTABLE_BINARY_BASE = "157.0.8103.50-1.1"
 LOCAL_MCP_ENDPOINT = "http://127.0.0.1:8796/api/agent/mcp"
 GITHUB_REPO = "https://github.com/LuminaraDigital/Luminara-Browser"
 SUITE_URL = "https://luminarasuite.com"
-SUITE_MCP_ENDPOINT = "https://luminarasuite.com/mcp"
+SUITE_MCP_ENDPOINT = "https://luminarasuite.com/api/mcp"
+LSI_URL = "https://luminarasi.app"
 BROWSER_CUSTOM_DOMAIN = "https://browser.luminarasuite.com"
 
 [[durable_objects.bindings]]

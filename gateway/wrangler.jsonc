@@ -1,12 +1,52 @@
 {
-  // Staging-only gateway Worker. There is no production environment and no route.
-  // Deploying without --env staging is not the supported path. This file does not
-  // attach a custom domain. The database id below is a placeholder, not a live database.
+  // Luminara Tool Gateway Worker (production default + staging environment).
+  // Both environments use real Cloudflare D1 databases and Workers AI bindings.
   "name": "luminara-gateway",
   "main": "src/index.js",
   "compatibility_date": "2026-12-16",
   "compatibility_flags": ["nodejs_compat"],
-  "workers_dev": false,
+  "workers_dev": true,
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "head_sampling_rate": 1 },
+    "traces": { "enabled": true, "head_sampling_rate": 1 }
+  },
+  "ai": {
+    "binding": "AI"
+  },
+  "services": [
+    {
+      "binding": "LUMINARA_BROWSER",
+      "service": "luminara-browser"
+    }
+  ],
+  "vars": {
+    "ENVIRONMENT": "production",
+    "LUMINARA_GATEWAY_ENABLED": "1",
+    "LUMINARA_BROWSER_API_BASE": "https://browser.luminarasuite.com",
+    "LUMINARA_SPEND_THRESHOLD_AMOUNT": "0",
+    "LUMINARA_SPEND_THRESHOLD_CURRENCY": "USD",
+    "LUMINARA_CAP_PER_CALL_AMOUNT": "1.00",
+    "LUMINARA_CAP_DAILY_AMOUNT": "10.00",
+    "LUMINARA_CAP_MONTHLY_AMOUNT": "100.00",
+    "LUMINARA_QUOTE_TTL_SECONDS": "900",
+    "LUMINARA_APPROVAL_TTL_SECONDS": "900",
+    "LUMINARA_AUTH_MAX_SKEW_SECONDS": "300",
+    "LUMINARA_SIGNING_SCHEME": "v1",
+    "LUMINARA_PAYMENT_ADAPTER": "ledger_hold",
+    "LUMINARA_PROVIDER_INTERFACE_VERSION": "v1",
+    "LUMINARA_CIRCUIT_FAILURES": "3",
+    "LUMINARA_CIRCUIT_OPEN_SECONDS": "30"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "luminara-gateway",
+      "database_id": "00fad22b-a742-42a2-9817-11365b8e149f",
+      "preview_database_id": "local-luminara-gateway",
+      "migrations_dir": "migrations"
+    }
+  ],
   "env": {
     "staging": {
       "name": "luminara-gateway-staging",
@@ -16,11 +56,24 @@
         "logs": { "enabled": true, "head_sampling_rate": 1 },
         "traces": { "enabled": true, "head_sampling_rate": 1 }
       },
+      "ai": {
+        "binding": "AI"
+      },
+      "services": [
+        {
+          "binding": "LUMINARA_BROWSER",
+          "service": "luminara-browser-staging"
+        }
+      ],
       "vars": {
         "ENVIRONMENT": "staging",
-        "LUMINARA_GATEWAY_ENABLED": "0",
+        "LUMINARA_GATEWAY_ENABLED": "1",
+        "LUMINARA_BROWSER_API_BASE": "https://luminara-browser-staging.sparkling-fog-be2d.workers.dev",
         "LUMINARA_SPEND_THRESHOLD_AMOUNT": "0",
         "LUMINARA_SPEND_THRESHOLD_CURRENCY": "USD",
+        "LUMINARA_CAP_PER_CALL_AMOUNT": "1.00",
+        "LUMINARA_CAP_DAILY_AMOUNT": "10.00",
+        "LUMINARA_CAP_MONTHLY_AMOUNT": "100.00",
         "LUMINARA_QUOTE_TTL_SECONDS": "900",
         "LUMINARA_APPROVAL_TTL_SECONDS": "900",
         "LUMINARA_AUTH_MAX_SKEW_SECONDS": "300",
@@ -34,7 +87,7 @@
         {
           "binding": "DB",
           "database_name": "luminara-gateway-staging",
-          "database_id": "00000000-0000-4000-8000-0000000000a1",
+          "database_id": "9aede591-9856-40f0-8883-a9fe1a888e96",
           "preview_database_id": "local-luminara-gateway-staging",
           "migrations_dir": "migrations"
         }

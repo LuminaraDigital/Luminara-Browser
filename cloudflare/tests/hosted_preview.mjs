@@ -63,8 +63,18 @@ export function mockPublicFetch(input) {
     if (url.includes("split.example")) return new Response("User-agent: *\nDisallow: /secret\nAllow: /open\n", { status: 200 });
     return new Response("User-agent: *\nDisallow:\n", { status: 200 });
   }
+  if (url.endsWith("/llms.txt")) {
+    if (url.includes("public.example.org")) {
+      return new Response("# Public Example\n> Public research pages.\n", { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+    }
+    return new Response("not found", { status: 404 });
+  }
   if (url.includes("public.example.org/redir")) {
     return new Response(null, { status: 302, headers: { Location: "http://127.0.0.1/admin" } });
+  }
+  if (url.includes("crawl.example/long")) {
+    const body = "Luminara verified crawl segment. ".repeat(120);
+    return new Response(`<html><head><title>Long Page</title></head><body><p>${body}</p></body></html>`, { status: 200 });
   }
   if (url.includes("crawl.example/start")) {
     return new Response('<html><head><title>Seed</title></head><body><a href="/a">A</a><a href="/b">B</a><a href="https://evil.example/x">X</a><a href="http://127.0.0.1/no">N</a></body></html>', { status: 200 });

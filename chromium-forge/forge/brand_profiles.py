@@ -17,6 +17,39 @@ from typing import Any
 from .models import ForkProfile
 
 _REQUIRED = ("profile_id", "display_name", "slug", "product", "accent", "start_url", "allowed_tools")
+_DEFAULT_ALLOWED_TOOLS = ("search", "contents", "findSimilar", "crawl", "extract", "websets")
+_BUILTIN_PROFILES: dict[str, dict[str, Any]] = {
+    "luminara": {
+        "profile_id": "luminara",
+        "display_name": "Luminara Browser",
+        "slug": "luminara-browser",
+        "product": "Luminara Browser",
+        "accent": "#117A5E",
+        "start_url": "https://browser.luminarasuite.com/console.html",
+        "api_base_env": "LUMINARA_API_BASE",
+        "allowed_tools": list(_DEFAULT_ALLOWED_TOOLS),
+    },
+    "lsi": {
+        "profile_id": "lsi",
+        "display_name": "LSI Browser",
+        "slug": "lsi-browser",
+        "product": "LSI",
+        "accent": "#117A5E",
+        "start_url": "https://luminarasi.app",
+        "api_base_env": "LUMINARA_API_BASE",
+        "allowed_tools": list(_DEFAULT_ALLOWED_TOOLS),
+    },
+    "suite": {
+        "profile_id": "suite",
+        "display_name": "Luminara Suite Browser",
+        "slug": "luminara-suite",
+        "product": "Luminara Suite",
+        "accent": "#2E7CF6",
+        "start_url": "https://luminarasuite.com/browser",
+        "api_base_env": "LUMINARA_API_BASE",
+        "allowed_tools": list(_DEFAULT_ALLOWED_TOOLS),
+    },
+}
 
 
 def profiles_dir(forge_root: Path | None = None) -> Path:
@@ -29,7 +62,10 @@ def profiles_dir(forge_root: Path | None = None) -> Path:
 
 def list_brand_profiles(forge_root: Path | None = None) -> list[str]:
     root = profiles_dir(forge_root)
-    return sorted(path.stem for path in root.glob("*.json"))
+    names = set(_BUILTIN_PROFILES.keys())
+    if root.is_dir():
+        names.update(path.stem for path in root.glob("*.json"))
+    return sorted(names)
 
 
 def load_brand_profile(name: str, forge_root: Path | None = None) -> dict[str, Any]:
@@ -37,9 +73,12 @@ def load_brand_profile(name: str, forge_root: Path | None = None) -> dict[str, A
     if not clean or any(char not in "abcdefghijklmnopqrstuvwxyz0123456789-" for char in clean):
         raise ValueError("brand profile id must be a lowercase slug")
     path = profiles_dir(forge_root) / f"{clean}.json"
-    if not path.is_file():
+    if path.is_file():
+        data = json.loads(path.read_text(encoding="utf-8"))
+    elif clean in _BUILTIN_PROFILES:
+        data = json.loads(json.dumps(_BUILTIN_PROFILES[clean]))
+    else:
         raise ValueError(f"Unknown brand profile {clean!r}")
-    data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         raise ValueError("brand profile must be a JSON object")
     missing = [key for key in _REQUIRED if key not in data]

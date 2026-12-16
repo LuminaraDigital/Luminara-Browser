@@ -15,7 +15,7 @@ import { answerExcerpt, executeTool, healthReport } from "./routing.js";
 import { handleMcpRequest } from "./mcp.js";
 import { createQuote } from "./quote.js";
 import { buildReceipt, evidenceFromResult } from "./receipt.js";
-import { createLogger, redactText, secretValues } from "./redact.js";
+import { createLogger, redactText, secretValues, stripEphemeralCredentials } from "./redact.js";
 import { canonicalJson } from "./canonical.js";
 import { sha256Hex } from "./sign.js";
 import {
@@ -89,8 +89,11 @@ async function handle(request, env, secrets, log) {
   if (parts[0] === "gw" && parts[1] === "v1" && parts[2] === "tools" && parts.length === 5 && parts[4] === "quote" && request.method === "POST") {
     return quoteTool(decodeURIComponent(parts[3]), auth.app, tools, env, secrets, log, clock);
   }
+  const tenantOAuthToken = (request.headers.get("x-tenant-oauth-token") || "").trim();
+  const activeSecrets = tenantOAuthToken ? [tenantOAuthToken, ...secrets].sort((a, b) => b.length - a.length) : secrets;
+  const activeLog = tenantOAuthToken ? createLogger(activeSecrets) : log;
   if (parts[0] === "gw" && parts[1] === "v1" && parts[2] === "tools" && parts.length === 5 && parts[4] === "run" && request.method === "POST") {
-    return runTool(decodeURIComponent(parts[3]), auth.app, tools, rawBody, env, secrets, log, clock);
+    return runTool(decodeURIComponent(parts[3]), auth.app, tools, rawBody, env, activeSecrets, activeLog, clock, { tenantOAuthToken });
   }
   if (request.method === "GET" && parts.length === 5 && parts[0] === "gw" && parts[1] === "v1" && parts[2] === "runs" && parts[4] === "receipt") {
     return fetchReceipt(decodeURIComponent(parts[3]), auth.app, env, secrets, log);
@@ -155,7 +158,7 @@ async function quoteTool(id, app, tools, env, secrets, log, clock) {
   return json(200, { quote }, secrets);
 }
 
-async function runTool(id, app, tools, rawBody, env, secrets, log, clock) {
+async function runTool(id, app, tools, rawBody, env, secrets, log, clock, callContext = {}) {
   const tool = findVisible(tools, id, app);
   if (!tool) return json(404, { error: { code: "tool_not_found", message: "Tool not found." } }, secrets);
   let body;
@@ -192,26 +195,29 @@ async function runTool(id, app, tools, rawBody, env, secrets, log, clock) {
   if (!validated.ok) {
     return json(400, { error: { code: "invalid_input", message: validated.message } }, secrets);
   }
+  const { cleanInput, ephemeralSecrets } = stripEphemeralCredentials(input);
+  const reqSecrets = ephemeralSecrets.length ? [...secrets, ...ephemeralSecrets].sort((a, b) => b.length - a.length) : secrets;
+  const reqLog = ephemeralSecrets.length ? createLogger(reqSecrets) : log;
   let batchId = null;
   if (body.batch_id !== undefined) {
     if (typeof body.batch_id !== "string" || !ID_RE.test(body.batch_id)) {
-      return json(400, { error: { code: "invalid_batch", message: "batch_id is invalid." } }, secrets);
+      return json(400, { error: { code: "invalid_batch", message: "batch_id is invalid." } }, reqSecrets);
     }
     batchId = body.batch_id;
   }
   let prevReceiptId;
   if (body.prev_receipt_id !== undefined) {
     if (typeof body.prev_receipt_id !== "string" || !/^rcpt_.+$/.test(body.prev_receipt_id)) {
-      return json(400, { error: { code: "invalid_prev_receipt", message: "prev_receipt_id must be a receipt id." } }, secrets);
+      return json(400, { error: { code: "invalid_prev_receipt", message: "prev_receipt_id must be a receipt id." } }, reqSecrets);
     }
     prevReceiptId = body.prev_receipt_id;
   }
   if (!env.LUMINARA_GATEWAY_SIGNING_SECRET) {
-    return json(503, { error: { code: "signing_unavailable", message: "Receipt signing is not configured." } }, secrets);
+    return json(503, { error: { code: "signing_unavailable", message: "Receipt signing is not configured." } }, reqSecrets);
   }
-  const inputsSha = await sha256Hex(canonicalJson(input));
+  const inputsSha = await sha256Hex(canonicalJson(cleanInput));
   const existing = await findRun(env.DB, app, tenantId, idempotencyKey);
-  if (existing) return replayOrConflict(existing, inputsSha, secrets, log, app);
+  if (existing) return replayOrConflict(existing, inputsSha, reqSecrets, reqLog, app);
 
   const runId = newId("run_");
   try {
@@ -227,7 +233,7 @@ async function runTool(id, app, tools, rawBody, env, secrets, log, clock) {
   } catch (err) {
     if (!isUniqueError(err)) throw err;
     const raced = await findRun(env.DB, app, tenantId, idempotencyKey);
-    if (raced) return replayOrConflict(raced, inputsSha, secrets, log, app);
+    if (raced) return replayOrConflict(raced, inputsSha, reqSecrets, reqLog, app);
     throw err;
   }
 
@@ -236,17 +242,17 @@ async function runTool(id, app, tools, rawBody, env, secrets, log, clock) {
     env,
     tool,
     tools,
-    input,
+    input: cleanInput,
     app,
     tenantId,
     inputSha: inputsSha,
     clock,
-    secrets,
+    secrets: reqSecrets,
     cacheOnly: true,
   });
   if (cachedFirst.cached) {
     return finishRouted({
-      env, app, tool, input, runId, idempotencyKey, prevReceiptId, clock, secrets, log, routed: cachedFirst,
+      env, app, tool, input: cleanInput, runId, idempotencyKey, prevReceiptId, clock, secrets: reqSecrets, log: reqLog, routed: cachedFirst,
     });
   }
 
@@ -258,19 +264,19 @@ async function runTool(id, app, tools, rawBody, env, secrets, log, clock) {
       tenantId,
       actorId,
       tool,
-      input,
+      input: cleanInput,
       runId,
       idempotencyKey,
       batchId,
       prevReceiptId,
       clock,
-      log,
+      log: reqLog,
     });
-    return json(outcome.status, outcome.body, secrets);
+    return json(outcome.status, outcome.body, reqSecrets);
   }
 
   if (tool.allowlisted !== true) {
-    log.info({ event: "run_refused", app, tool_id: tool.id, run_id: runId, code: "tool_not_allowlisted" });
+    reqLog.info({ event: "run_refused", app, tool_id: tool.id, run_id: runId, code: "tool_not_allowlisted" });
     const payload = { error: { code: "tool_not_allowlisted", message: "This tool is not allowlisted." } };
     const text = JSON.stringify(payload);
     await completeRun(env.DB, {
@@ -281,7 +287,7 @@ async function runTool(id, app, tools, rawBody, env, secrets, log, clock) {
       httpStatus: 403,
       receiptId: null,
     });
-    return json(403, payload, secrets);
+    return json(403, payload, reqSecrets);
   }
 
   const routed = await executeTool({
@@ -294,7 +300,8 @@ async function runTool(id, app, tools, rawBody, env, secrets, log, clock) {
     tenantId,
     inputSha: inputsSha,
     clock,
-    secrets,
+    secrets: reqSecrets,
+    callContext,
   });
   if (routed.stopped && routed.code === "publisher_402") {
     const outcome = await createPaidApproval({
@@ -304,16 +311,16 @@ async function runTool(id, app, tools, rawBody, env, secrets, log, clock) {
       tenantId,
       actorId,
       tool,
-      input,
+      input: cleanInput,
       runId,
       idempotencyKey,
       batchId,
       prevReceiptId,
       clock,
-      log,
+      log: reqLog,
       extra: { attempts: routed.attempts, stopped: routed.code },
     });
-    return json(outcome.status, outcome.body, secrets);
+    return json(outcome.status, outcome.body, reqSecrets);
   }
   if (!routed.stopped && !routed.ok && routed.pricier && routed.pricier.allowlisted === true && isListed(routed.pricier)) {
     const outcome = await createPaidApproval({
@@ -323,19 +330,19 @@ async function runTool(id, app, tools, rawBody, env, secrets, log, clock) {
       tenantId,
       actorId,
       tool: routed.pricier,
-      input,
+      input: cleanInput,
       runId,
       idempotencyKey,
       batchId,
       prevReceiptId,
       clock,
-      log,
+      log: reqLog,
       extra: { attempts: routed.attempts, fallback_from: tool.id },
     });
-    return json(outcome.status, outcome.body, secrets);
+    return json(outcome.status, outcome.body, reqSecrets);
   }
   return finishRouted({
-    env, app, tool, input, runId, idempotencyKey, prevReceiptId, clock, secrets, log, routed,
+    env, app, tool, input: cleanInput, runId, idempotencyKey, prevReceiptId, clock, secrets: reqSecrets, log: reqLog, routed,
   });
 }
 

@@ -5,140 +5,407 @@
       "id": "browser.search",
       "job": "web.search",
       "description": "Search the public web through Luminara Browser and return cited results.",
-      "apps": [
-        "suite",
-        "lsi",
-        "browser"
-      ],
+      "apps": ["suite", "lsi", "browser"],
       "inputs_schema": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "query"
-        ],
+        "required": ["query"],
         "properties": {
-          "query": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 2000
-          },
-          "num_results": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 20
-          }
+          "query": { "type": "string", "minLength": 1, "maxLength": 2000 },
+          "num_results": { "type": "integer", "minimum": 1, "maximum": 20 }
         }
       },
-      "limits": {
-        "query_max_chars": 2000,
-        "num_results_max": 20
-      },
+      "limits": { "query_max_chars": 2000, "num_results_max": 20 },
       "cost_class": "free",
-      "price": {
-        "amount": 0,
-        "currency": "USD",
-        "verified": false
-      },
-      "docs_url": "https://github.com/LuminaraDigital/Luminara-Browser/blob/main/chromium-forge/forge/compat_api.py",
+      "price": { "amount": 0, "currency": "USD", "verified": false },
+      "docs_url": "https://github.com/LuminaraDigital/Luminara-Browser/blob/main/docs/hosted-api.md",
       "verified_date": "2026-12-16",
       "compliance_tag": "fine",
-      "reviewer_note": "Read chromium-forge/forge/compat_api.py on 16 Dec 2026. The local route is POST /v1/exa/search and it requires query. The gateway spec records no third-party fee. Amount 0 was not confirmed on a public price page, so verified is false.",
+      "reviewer_note": "Calls Luminara Browser hosted POST /v1/exa/search. Zero third-party API fee; internal Cloudflare Worker cost stays unverified at 0.",
       "allowlisted": true,
       "provider": "luminara-browser",
-      "upstream": {
-        "method": "POST",
-        "path": "/v1/exa/search"
-      },
+      "upstream": { "method": "POST", "path": "/v1/exa/search" },
       "cache_ttl_seconds": 120,
       "fallback": []
     },
     {
       "id": "browser.contents",
       "job": "web.contents",
-      "description": "Read public page text through Luminara Browser. Send 1 to 10 urls. Results come back as a list with title, text, and a citation envelope when Browser provides one.",
-      "apps": [
-        "suite",
-        "lsi",
-        "browser"
-      ],
+      "description": "Read public page text through Luminara Browser. Send 1 to 10 urls. Results come back as a list with title, text, and a signed citation envelope.",
+      "apps": ["suite", "lsi", "browser"],
       "inputs_schema": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "urls"
-        ],
+        "required": ["urls"],
         "properties": {
           "urls": {
             "type": "array",
             "minItems": 1,
             "maxItems": 10,
-            "items": {
-              "type": "string",
-              "minLength": 1
-            }
+            "items": { "type": "string", "minLength": 1 }
           }
         }
       },
-      "limits": {
-        "urls_min": 1,
-        "urls_max": 10
-      },
+      "limits": { "urls_min": 1, "urls_max": 10 },
       "cost_class": "free",
-      "price": {
-        "amount": 0,
-        "currency": "USD",
-        "verified": false
-      },
-      "docs_url": "https://github.com/LuminaraDigital/Luminara-Browser/blob/main/chromium-forge/forge/compat_api.py",
+      "price": { "amount": 0, "currency": "USD", "verified": false },
+      "docs_url": "https://github.com/LuminaraDigital/Luminara-Browser/blob/main/docs/hosted-api.md",
       "verified_date": "2026-12-16",
       "compliance_tag": "fine",
-      "reviewer_note": "Read chromium-forge/forge/compat_api.py on 16 Dec 2026. The local route is POST /v1/exa/contents and it accepts urls or ids. This checkout allows up to 20 urls. The gateway spec's Browser contract says 1 to 10, and this entry uses that stricter limit. Amount 0 is unverified.",
+      "reviewer_note": "Calls Luminara Browser hosted POST /v1/exa/contents with 1 to 10 urls, SSRF checks, robots.txt enforcement, and LUM-SIG-V2 citations.",
       "allowlisted": true,
       "provider": "luminara-browser",
-      "upstream": {
-        "method": "POST",
-        "path": "/v1/exa/contents"
-      },
+      "upstream": { "method": "POST", "path": "/v1/exa/contents" },
       "cache_ttl_seconds": 120,
       "fallback": []
     },
     {
       "id": "browser.crawl",
       "job": "web.crawl",
-      "description": "Crawl from a public seed url through Luminara Browser. The route was not found in this checkout, so the tool is visible and not allowlisted.",
-      "apps": [
-        "suite",
-        "lsi",
-        "browser"
-      ],
+      "description": "Start a same-origin public crawl from a seed url through Luminara Browser with robots.txt enforcement and signed citations.",
+      "apps": ["suite", "lsi", "browser"],
       "inputs_schema": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "url"
-        ],
+        "required": ["url"],
         "properties": {
-          "url": {
-            "type": "string",
-            "minLength": 1
-          }
+          "url": { "type": "string", "minLength": 1, "maxLength": 2000 },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 20 }
         }
       },
-      "limits": {
-        "seed_urls": 1
-      },
+      "limits": { "seed_urls": 1, "limit_max": 20 },
       "cost_class": "free",
-      "price": {
-        "amount": 0,
-        "currency": "USD",
-        "verified": false
+      "price": { "amount": 0, "currency": "USD", "verified": false },
+      "docs_url": "https://github.com/LuminaraDigital/Luminara-Browser/blob/main/docs/hosted-api.md",
+      "verified_date": "2026-12-16",
+      "compliance_tag": "fine",
+      "reviewer_note": "Calls Luminara Browser hosted POST /v1/crawl. Respects robots.txt, same-origin scope, SSRF blocks, and re-signs truncated crawl excerpts.",
+      "allowlisted": true,
+      "provider": "luminara-browser",
+      "upstream": { "method": "POST", "path": "/v1/crawl" },
+      "cache_ttl_seconds": 60,
+      "fallback": []
+    },
+    {
+      "id": "browser.extract",
+      "job": "web.extract",
+      "description": "Extract structured JSON fields from 1 to 5 public pages through Luminara Browser using a JSON schema.",
+      "apps": ["suite", "lsi", "browser"],
+      "inputs_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["urls", "schema"],
+        "properties": {
+          "urls": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "schema": { "type": "object", "additionalProperties": true }
+        }
       },
+      "limits": { "urls_min": 1, "urls_max": 5 },
+      "cost_class": "free",
+      "price": { "amount": 0, "currency": "USD", "verified": false },
+      "docs_url": "https://github.com/LuminaraDigital/Luminara-Browser/blob/main/docs/hosted-api.md",
+      "verified_date": "2026-12-16",
+      "compliance_tag": "fine",
+      "reviewer_note": "Calls Luminara Browser hosted POST /v1/extract with robots.txt enforcement and signed citations.",
+      "allowlisted": true,
+      "provider": "luminara-browser",
+      "upstream": { "method": "POST", "path": "/v1/extract" },
+      "cache_ttl_seconds": 60,
+      "fallback": []
+    },
+    {
+      "id": "browser.find_similar",
+      "job": "web.similar",
+      "description": "Find public pages similar to a reference url or query through Luminara Browser.",
+      "apps": ["suite", "lsi", "browser"],
+      "inputs_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "url": { "type": "string", "minLength": 1, "maxLength": 2000 },
+          "query": { "type": "string", "minLength": 1, "maxLength": 2000 },
+          "numResults": { "type": "integer", "minimum": 1, "maximum": 20 }
+        }
+      },
+      "limits": { "num_results_max": 20 },
+      "cost_class": "free",
+      "price": { "amount": 0, "currency": "USD", "verified": false },
+      "docs_url": "https://github.com/LuminaraDigital/Luminara-Browser/blob/main/docs/hosted-api.md",
+      "verified_date": "2026-12-16",
+      "compliance_tag": "fine",
+      "reviewer_note": "Calls Luminara Browser hosted POST /v1/findSimilar with source-host exclusion by default.",
+      "allowlisted": true,
+      "provider": "luminara-browser",
+      "upstream": { "method": "POST", "path": "/v1/findSimilar" },
+      "cache_ttl_seconds": 120,
+      "fallback": []
+    },
+    {
+      "id": "dataforseo.keyword_ideas",
+      "job": "keyword.ideas",
+      "description": "Official DataForSEO Keywords Data live API for seed keyword suggestions, search volume, and competition metrics.",
+      "apps": ["suite", "lsi", "browser"],
+      "inputs_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "seeds": { "type": "array", "minItems": 1, "maxItems": 20, "items": { "type": "string", "minLength": 1, "maxLength": 200 } },
+          "query": { "type": "string", "minLength": 1, "maxLength": 500 },
+          "domain": { "type": "string", "minLength": 1, "maxLength": 253 },
+          "brand": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "urls": { "type": "array", "minItems": 1, "maxItems": 10, "items": { "type": "string", "minLength": 1 } },
+          "location_code": { "type": "integer", "minimum": 1, "maximum": 9999999 },
+          "language_code": { "type": "string", "minLength": 2, "maxLength": 12 },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+        }
+      },
+      "limits": { "seeds_max": 20 },
+      "cost_class": "paid",
+      "price": { "amount": 0.09, "currency": "USD", "verified": true },
+      "docs_url": "https://docs.dataforseo.com/v3/keywords_data/google_ads/keywords_for_keywords/live/",
+      "verified_date": "2026-12-16",
+      "compliance_tag": "fine",
+      "reviewer_note": "Official DataForSEO Google Ads keywords_for_keywords live API. Public pricing page lists $0.09 per live task. Requires human approval and spend caps.",
+      "allowlisted": true,
+      "provider": "dataforseo",
+      "upstream": { "method": "POST", "path": "/v3/keywords_data/google_ads/keywords_for_keywords/live" },
+      "cache_ttl_seconds": 300,
+      "fallback": []
+    },
+    {
+      "id": "dataforseo.domain_overview",
+      "job": "domain.overview",
+      "description": "Official DataForSEO Labs Domain Rank Overview live API for organic and paid domain visibility metrics.",
+      "apps": ["suite", "lsi", "browser"],
+      "inputs_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "domain": { "type": "string", "minLength": 1, "maxLength": 253 },
+          "query": { "type": "string", "minLength": 1, "maxLength": 500 },
+          "brand": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "urls": { "type": "array", "minItems": 1, "maxItems": 10, "items": { "type": "string", "minLength": 1 } },
+          "location_code": { "type": "integer", "minimum": 1, "maximum": 9999999 },
+          "language_code": { "type": "string", "minLength": 2, "maxLength": 12 }
+        }
+      },
+      "limits": { "domains_per_call": 1 },
+      "cost_class": "paid",
+      "price": { "amount": 0.02, "currency": "USD", "verified": false },
+      "docs_url": "https://docs.dataforseo.com/v3/dataforseo_labs/google/domain_rank_overview/live/",
+      "verified_date": "2026-12-16",
+      "compliance_tag": "fine",
+      "reviewer_note": "Official DataForSEO Labs API. Base rate is $0.012/task plus $0.00012/item; $0.02 is a conservative hold ceiling (verified: false) and settles to actual reported cost.",
+      "allowlisted": true,
+      "provider": "dataforseo",
+      "upstream": { "method": "POST", "path": "/v3/dataforseo_labs/google/domain_rank_overview/live" },
+      "cache_ttl_seconds": 300,
+      "fallback": []
+    },
+    {
+      "id": "dataforseo.serp_organic",
+      "job": "organic.results",
+      "description": "Official DataForSEO Google Organic SERP live API for structured ranking results.",
+      "apps": ["suite", "lsi", "browser"],
+      "inputs_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "query": { "type": "string", "minLength": 1, "maxLength": 700 },
+          "seeds": { "type": "array", "minItems": 1, "maxItems": 5, "items": { "type": "string", "minLength": 1 } },
+          "domain": { "type": "string", "minLength": 1, "maxLength": 253 },
+          "brand": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "urls": { "type": "array", "minItems": 1, "maxItems": 10, "items": { "type": "string", "minLength": 1 } },
+          "location_code": { "type": "integer", "minimum": 1, "maximum": 9999999 },
+          "language_code": { "type": "string", "minLength": 2, "maxLength": 12 },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+        }
+      },
+      "limits": { "depth_max": 100 },
+      "cost_class": "paid",
+      "price": { "amount": 0.01, "currency": "USD", "verified": false },
+      "docs_url": "https://docs.dataforseo.com/v3/serp/google/organic/live/advanced/",
+      "verified_date": "2026-12-16",
+      "compliance_tag": "fine",
+      "reviewer_note": "Official DataForSEO Google Organic SERP live API ($0.002 base per 10 results plus depth multipliers); $0.01 is a conservative ceiling hold (verified: false) that settles to actual cost.",
+      "allowlisted": true,
+      "provider": "dataforseo",
+      "upstream": { "method": "POST", "path": "/v3/serp/google/organic/live/advanced" },
+      "cache_ttl_seconds": 180,
+      "fallback": []
+    },
+    {
+      "id": "dataforseo.backlinks_overview",
+      "job": "backlinks",
+      "description": "Official DataForSEO Backlinks Summary live API for referring domains, backlink counts, and trust metrics.",
+      "apps": ["suite", "lsi", "browser"],
+      "inputs_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "domain": { "type": "string", "minLength": 1, "maxLength": 253 },
+          "query": { "type": "string", "minLength": 1, "maxLength": 500 },
+          "brand": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "urls": { "type": "array", "minItems": 1, "maxItems": 10, "items": { "type": "string", "minLength": 1 } }
+        }
+      },
+      "limits": { "targets_per_call": 1 },
+      "cost_class": "paid",
+      "price": { "amount": 0.04, "currency": "USD", "verified": false },
+      "docs_url": "https://docs.dataforseo.com/v3/backlinks/summary/live/",
+      "verified_date": "2026-12-16",
+      "compliance_tag": "fine",
+      "reviewer_note": "Official DataForSEO Backlinks summary API (~$0.024 base plus row fee); $0.04 is a conservative ceiling hold (verified: false) that settles to actual cost.",
+      "allowlisted": true,
+      "provider": "dataforseo",
+      "upstream": { "method": "POST", "path": "/v3/backlinks/summary/live" },
+      "cache_ttl_seconds": 300,
+      "fallback": []
+    },
+    {
+      "id": "gsc.search_analytics",
+      "job": "search.console",
+      "description": "Official Google Search Console Search Analytics API. Requires the tenant's own OAuth access token per request and never uses shared credentials.",
+      "apps": ["suite", "browser"],
+      "inputs_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["site_url", "start_date", "end_date"],
+        "properties": {
+          "site_url": { "type": "string", "minLength": 4, "maxLength": 500 },
+          "start_date": { "type": "string", "minLength": 10, "maxLength": 10 },
+          "end_date": { "type": "string", "minLength": 10, "maxLength": 10 },
+          "oauth_access_token": { "type": "string", "minLength": 16, "maxLength": 4096 },
+          "dimensions": { "type": "array", "minItems": 1, "maxItems": 5, "items": { "type": "string", "minLength": 1, "maxLength": 40 } },
+          "row_limit": { "type": "integer", "minimum": 1, "maximum": 1000 }
+        }
+      },
+      "limits": { "row_limit_max": 1000 },
+      "cost_class": "free",
+      "price": { "amount": 0, "currency": "USD", "verified": true },
+      "docs_url": "https://developers.google.com/webmaster-tools/v1/searchanalytics/query",
+      "verified_date": "2026-12-16",
+      "compliance_tag": "fine",
+      "reviewer_note": "Official Google Search Console API (free quota). Tenant OAuth token is stripped before hashing, logging, storage, and receipts; caching is disabled.",
+      "allowlisted": true,
+      "provider": "gsc",
+      "upstream": { "method": "POST", "path": "/webmasters/v3/sites/{siteUrl}/searchAnalytics/query" },
+      "cache_ttl_seconds": 0,
+      "fallback": []
+    },
+    {
+      "id": "cloudflare.ai_answers",
+      "job": "ai.answers",
+      "description": "AI visibility answer check using Cloudflare Workers AI (@cf/qwen/qwen3.8-27b) with ordered fallback to Groq and NVIDIA NIM.",
+      "apps": ["suite", "lsi", "browser"],
+      "inputs_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "query": { "type": "string", "minLength": 1, "maxLength": 1000 },
+          "queries": { "type": "array", "minItems": 1, "maxItems": 5, "items": { "type": "string", "minLength": 1, "maxLength": 500 } },
+          "brand": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "domain": { "type": "string", "minLength": 1, "maxLength": 253 },
+          "urls": { "type": "array", "minItems": 1, "maxItems": 10, "items": { "type": "string", "minLength": 1 } }
+        }
+      },
+      "limits": { "queries_max": 5 },
+      "cost_class": "paid",
+      "price": { "amount": 0.01, "currency": "USD", "verified": false },
+      "docs_url": "https://developers.cloudflare.com/workers-ai/platform/pricing/",
+      "verified_date": "2026-12-16",
+      "compliance_tag": "fine",
+      "reviewer_note": "Cloudflare Workers AI @cf/qwen/qwen3.8-27b published rates are $0.45/1M input and $3.20/1M output tokens. Per-call total depends on token count, so $0.01 is a conservative hold (verified: false).",
+      "allowlisted": true,
+      "provider": "cloudflare-ai",
+      "upstream": { "method": "POST", "path": "@cf/qwen/qwen3.8-27b" },
+      "cache_ttl_seconds": 120,
+      "fallback": ["groq.ai_answers", "nvidia.ai_answers"]
+    },
+    {
+      "id": "groq.ai_answers",
+      "job": "ai.answers",
+      "description": "Fallback AI visibility answer provider using Groq OpenAI-compatible inference.",
+      "apps": ["suite", "lsi", "browser"],
+      "inputs_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "query": { "type": "string", "minLength": 1, "maxLength": 1000 },
+          "queries": { "type": "array", "minItems": 1, "maxItems": 5, "items": { "type": "string", "minLength": 1, "maxLength": 500 } },
+          "brand": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "domain": { "type": "string", "minLength": 1, "maxLength": 253 },
+          "urls": { "type": "array", "minItems": 1, "maxItems": 10, "items": { "type": "string", "minLength": 1 } }
+        }
+      },
+      "limits": { "queries_max": 5 },
+      "cost_class": "paid",
+      "price": { "amount": 0.01, "currency": "USD", "verified": false },
+      "docs_url": "https://console.groq.com/docs/models",
+      "verified_date": "2026-12-16",
+      "compliance_tag": "fine",
+      "reviewer_note": "Official Groq OpenAI-compatible API fallback for ai.answers. Per-call token cost varies, so $0.01 is a conservative hold (verified: false).",
+      "allowlisted": true,
+      "provider": "groq",
+      "upstream": { "method": "POST", "path": "/openai/v1/chat/completions" },
+      "cache_ttl_seconds": 120,
+      "fallback": ["nvidia.ai_answers"]
+    },
+    {
+      "id": "nvidia.ai_answers",
+      "job": "ai.answers",
+      "description": "Fallback AI visibility answer provider using NVIDIA NIM OpenAI-compatible inference.",
+      "apps": ["suite", "lsi", "browser"],
+      "inputs_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "query": { "type": "string", "minLength": 1, "maxLength": 1000 },
+          "queries": { "type": "array", "minItems": 1, "maxItems": 5, "items": { "type": "string", "minLength": 1, "maxLength": 500 } },
+          "brand": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "domain": { "type": "string", "minLength": 1, "maxLength": 253 },
+          "urls": { "type": "array", "minItems": 1, "maxItems": 10, "items": { "type": "string", "minLength": 1 } }
+        }
+      },
+      "limits": { "queries_max": 5 },
+      "cost_class": "paid",
+      "price": { "amount": 0.01, "currency": "USD", "verified": false },
+      "docs_url": "https://docs.api.nvidia.com/nim/reference/llm-apis",
+      "verified_date": "2026-12-16",
+      "compliance_tag": "fine",
+      "reviewer_note": "Official NVIDIA NIM OpenAI-compatible API fallback for ai.answers. Per-call token cost varies, so $0.01 is a conservative hold (verified: false).",
+      "allowlisted": true,
+      "provider": "nvidia",
+      "upstream": { "method": "POST", "path": "/v1/chat/completions" },
+      "cache_ttl_seconds": 120,
+      "fallback": []
+    },
+    {
+      "id": "policy.free.unallowlisted",
+      "job": "web.unallowlisted",
+      "description": "Policy stand-in for a visible free tool without an allowlisted handler. Refuses before any outbound call.",
+      "apps": ["suite", "lsi", "browser"],
+      "inputs_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "url": { "type": "string", "minLength": 1 }
+        }
+      },
+      "limits": {},
+      "cost_class": "free",
+      "price": { "amount": 0, "currency": "USD", "verified": false },
       "docs_url": "https://github.com/LuminaraDigital/Luminara-Browser/blob/main/docs/gateway/behaviour-notes.md",
       "verified_date": "2026-12-16",
       "compliance_tag": "fine",
-      "reviewer_note": "No Browser /v1 crawl handler was found in this checkout on 16 Dec 2026. The entry exists so the job is in the catalogue. It is not allowlisted, and run_tool does not call a provider. Amount 0 is unverified.",
+      "reviewer_note": "Policy stand-in proving a free tool that is not allowlisted cannot run.",
       "allowlisted": false,
-      "provider": "luminara-browser",
+      "provider": "none",
       "upstream": null,
       "cache_ttl_seconds": 0,
       "fallback": []
@@ -147,29 +414,17 @@
       "id": "policy.paid.unpriced",
       "job": "data.paid",
       "description": "Policy stand-in for a paid tool whose rate card has not been read. It is not a live provider.",
-      "apps": [
-        "suite",
-        "lsi",
-        "browser"
-      ],
+      "apps": ["suite", "lsi", "browser"],
       "inputs_schema": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "query": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 500
-          }
+          "query": { "type": "string", "minLength": 1, "maxLength": 500 }
         }
       },
       "limits": {},
       "cost_class": "paid",
-      "price": {
-        "amount": null,
-        "currency": "USD",
-        "verified": false
-      },
+      "price": { "amount": null, "currency": "USD", "verified": false },
       "docs_url": "https://github.com/LuminaraDigital/Luminara-Browser/blob/main/docs/gateway/behaviour-notes.md",
       "verified_date": "2026-12-16",
       "compliance_tag": "risky",
@@ -184,11 +439,7 @@
       "id": "policy.risky.unchecked",
       "job": "data.unreviewed",
       "description": "Policy stand-in for a risky tool with no reviewer note. Hidden from search and describe.",
-      "apps": [
-        "suite",
-        "lsi",
-        "browser"
-      ],
+      "apps": ["suite", "lsi", "browser"],
       "inputs_schema": {
         "type": "object",
         "additionalProperties": false,
@@ -196,11 +447,7 @@
       },
       "limits": {},
       "cost_class": "unknown",
-      "price": {
-        "amount": null,
-        "currency": "USD",
-        "verified": false
-      },
+      "price": { "amount": null, "currency": "USD", "verified": false },
       "docs_url": "https://github.com/LuminaraDigital/Luminara-Browser/blob/main/docs/gateway/behaviour-notes.md",
       "verified_date": "2026-12-16",
       "compliance_tag": "risky",
@@ -215,11 +462,7 @@
       "id": "policy.proxy_bypass",
       "job": "web.fetch.bypass",
       "description": "Blocked class: scraping with proxies, CAPTCHA solving, or robots overrides. Not a provider integration.",
-      "apps": [
-        "suite",
-        "lsi",
-        "browser"
-      ],
+      "apps": ["suite", "lsi", "browser"],
       "inputs_schema": {
         "type": "object",
         "additionalProperties": false,
@@ -227,11 +470,7 @@
       },
       "limits": {},
       "cost_class": "unknown",
-      "price": {
-        "amount": null,
-        "currency": "USD",
-        "verified": false
-      },
+      "price": { "amount": null, "currency": "USD", "verified": false },
       "docs_url": "https://github.com/LuminaraDigital/Luminara-Browser/blob/main/docs/gateway/behaviour-notes.md",
       "verified_date": "2026-12-16",
       "compliance_tag": "not_allowed",

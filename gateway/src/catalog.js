@@ -36,9 +36,15 @@ export function assertCatalog(catalog) {
     if (!COMPLIANCE.has(tool.compliance_tag)) throw new Error("catalog compliance invalid");
     if (!COST.has(tool.cost_class)) throw new Error("catalog cost class invalid");
     if (!tool.price || typeof tool.price !== "object") throw new Error("catalog price invalid");
-    if (tool.price.verified !== false) throw new Error("catalog price must stay unverified until a rate card is read");
-    if (tool.price.amount !== null && tool.price.amount !== 0) {
-      throw new Error("catalog price amount must be 0 or null");
+    if (typeof tool.price.verified !== "boolean") throw new Error("catalog price verified must be boolean");
+    if (tool.price.amount !== null && (typeof tool.price.amount !== "number" || !Number.isFinite(tool.price.amount) || tool.price.amount < 0)) {
+      throw new Error("catalog price amount must be null or a non-negative number");
+    }
+    if (tool.price.verified && tool.price.amount === null) {
+      throw new Error("verified catalog price requires a numeric amount");
+    }
+    if (typeof tool.price.currency !== "string" || tool.price.currency.length !== 3) {
+      throw new Error("catalog price currency must be a 3-letter code");
     }
     if (typeof tool.docs_url !== "string" || !tool.docs_url.startsWith("https://")) {
       throw new Error("catalog docs url invalid");

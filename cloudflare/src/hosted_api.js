@@ -157,7 +157,7 @@ async function requireAdmin(request, env) {
   return null;
 }
 
-async function logRobots(env, tenantId, url, decision) {
+async function logRobots(env, tenantId, url, decision, llmsTxt = "absent") {
   const entry = {
     at: new Date().toISOString(),
     tenant_id: tenantId,
@@ -167,6 +167,7 @@ async function logRobots(env, tenantId, url, decision) {
     status: decision.status,
     crawl_delay_s: decision.crawl_delay_s || 0,
     matched_path: decision.matched_path || "",
+    llms_txt: llmsTxt,
   };
   console.log(JSON.stringify({ event: "robots_decision", ...entry }));
   await hostedDo(env, { op: "robots_log_append", tenant_id: tenantId, entry });
@@ -225,6 +226,23 @@ async function fetchPublic(rawUrl, extraOpts) {
   throw new SsrfBlockedError("Exceeded max redirects", rawUrl);
 }
 
+async function probeLlmsTxt(origin, extraOpts) {
+  try {
+    const fetched = await fetchPublic(`${origin}/llms.txt`, extraOpts);
+    if (fetched.response.status !== 200) {
+      await fetched.response.body?.cancel?.().catch(() => {});
+      return fetched.response.status === 404 ? "absent" : "unavailable";
+    }
+    const ct = String(fetched.response.headers.get("Content-Type") || "").toLowerCase();
+    const snippet = (await readCapped(fetched.response, 4096)).trimStart();
+    if (!snippet || ct.includes("text/html") || /^<(?:!doctype|html)\b/i.test(snippet)) return "absent";
+    return "present";
+  } catch (err) {
+    if (err instanceof SsrfBlockedError) return "blocked";
+    return "unavailable";
+  }
+}
+
 async function loadRobots(pageUrl, env, extraOpts) {
   const origin = new URL(pageUrl).origin;
   const cached = await hostedDo(env, { op: "robots_cache_get", origin });
@@ -237,6 +255,7 @@ async function loadRobots(pageUrl, env, extraOpts) {
     if (err instanceof SsrfBlockedError) throw err;
     record = { status: 0, body: "", fetched_at: Date.now() };
   }
+  record.llms_txt = await probeLlmsTxt(origin, extraOpts);
   if (record.status === 200 || record.status === 404 || record.status === 401 || record.status === 403) {
     await hostedDo(env, { op: "robots_cache_put", origin, record });
   }
@@ -248,7 +267,7 @@ async function gateUrl(rawUrl, env, extraOpts, tenantId) {
   const normalized = await assertResolvedPublic(rawUrl, resolve);
   const record = await loadRobots(normalized, env, extraOpts);
   const decision = decisionFromRobots(normalized, record);
-  const entry = await logRobots(env, tenantId, normalized, decision);
+  const entry = await logRobots(env, tenantId, normalized, decision, record.llms_txt || "absent");
   if (!decision.allowed) {
     const err = new Error(decision.status === "ROBOTS_DISALLOWED" ? "Blocked by robots.txt" : "robots.txt could not be applied");
     err.status = 403;
@@ -405,7 +424,11 @@ async function crawlTick(job, env, extraOpts, tenantId) {
     job.seen.push(nextUrl);
     try {
       const doc = await fetchDocument(nextUrl, env, extraOpts, tenantId);
-      const page = { url: doc.finalUrl, title: doc.title, text: doc.text.slice(0, 2000), citation_envelope: doc.citation };
+      const crawledText = doc.text.slice(0, 2000);
+      const citation = doc.text.length > 2000
+        ? await cite(env, doc.finalUrl, `${doc.title}\n${crawledText}`, 0.7)
+        : doc.citation;
+      const page = { url: doc.finalUrl, title: doc.title, text: crawledText, citation_envelope: citation };
       job.pages.push(page);
       produced.push(page);
       for (const link of extractLinks(doc.html, doc.finalUrl)) {

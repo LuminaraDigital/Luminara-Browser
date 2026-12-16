@@ -51,6 +51,12 @@ class TestBrandProfiles(unittest.TestCase):
         from forge.brand_profiles import profiles_dir
 
         self.assertTrue((profiles_dir() / "lsi.json").is_file())
+        self.assertEqual(load_brand_profile("lsi")["start_url"], "https://luminarasi.app")
+        # Non-editable wheel fallback when profiles/ directory is absent on disk
+        with tempfile.TemporaryDirectory() as empty_dir, patch("forge.brand_profiles.profiles_dir", return_value=Path(empty_dir)):
+            self.assertEqual(list_brand_profiles(), ["lsi", "luminara", "suite"])
+            self.assertEqual(load_brand_profile("lsi")["start_url"], "https://luminarasi.app")
+            self.assertEqual(load_brand_profile("luminara")["product"], "Luminara Browser")
 
 
 if __name__ == "__main__":

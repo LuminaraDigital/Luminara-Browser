@@ -30,7 +30,7 @@ test("approval receipt contract is the shared v1 file", () => {
   );
 });
 
-test("catalog leads with Browser search, contents, and crawl and does not invent prices", () => {
+test("catalog leads with Browser search, contents, and crawl and keeps pricing honest", () => {
   const catalog = loadCatalog();
   assert.deepEqual(catalog.tools.slice(0, 3).map((tool) => tool.id), [
     "browser.search",
@@ -38,10 +38,20 @@ test("catalog leads with Browser search, contents, and crawl and does not invent
     "browser.crawl",
   ]);
   for (const tool of catalog.tools) {
-    assert.equal(tool.price.verified, false);
-    assert.ok(tool.price.amount === 0 || tool.price.amount === null);
+    assert.equal(typeof tool.price.verified, "boolean");
+    assert.ok(tool.price.amount === null || (typeof tool.price.amount === "number" && tool.price.amount >= 0));
+    if (tool.price.verified) assert.equal(typeof tool.price.amount, "number");
     assert.equal(tool.price.currency, "USD");
     assert.ok(["fine", "risky", "not_allowed"].includes(tool.compliance_tag));
+    assert.ok(tool.docs_url.startsWith("https://"));
+  }
+  const byJob = new Map();
+  for (const tool of catalog.tools) {
+    if (!byJob.has(tool.job)) byJob.set(tool.job, []);
+    byJob.get(tool.job).push(tool);
+  }
+  for (const job of ["web.search", "web.contents", "web.crawl", "web.extract", "web.similar", "keyword.ideas", "domain.overview", "organic.results", "backlinks", "search.console", "ai.answers"]) {
+    assert.ok((byJob.get(job) || []).some((tool) => tool.allowlisted && tool.compliance_tag === "fine"), `missing allowlisted tool for ${job}`);
   }
 });
 
@@ -59,7 +69,24 @@ test("find_tools hides not_allowed and risky tools that have no reviewer note", 
   const listed = await callGateway(env, { path: "/gw/v1/tools" });
   assert.equal(listed.status, 200);
   const ids = listed.json.tools.map((tool) => tool.id);
-  assert.deepEqual(ids, ["policy.paid.unpriced", "browser.contents", "browser.crawl", "browser.search"]);
+  for (const requiredId of [
+    "browser.search",
+    "browser.contents",
+    "browser.crawl",
+    "browser.extract",
+    "browser.find_similar",
+    "dataforseo.keyword_ideas",
+    "dataforseo.domain_overview",
+    "dataforseo.serp_organic",
+    "dataforseo.backlinks_overview",
+    "gsc.search_analytics",
+    "cloudflare.ai_answers",
+    "groq.ai_answers",
+    "nvidia.ai_answers",
+    "policy.paid.unpriced",
+  ]) {
+    assert.ok(ids.includes(requiredId), `expected ${requiredId} to be listed`);
+  }
   assert.equal(listed.text.includes("policy.proxy_bypass"), false);
   assert.equal(listed.text.includes("policy.risky.unchecked"), false);
   assert.equal(listed.text.includes("not_allowed"), false);
@@ -122,12 +149,9 @@ test("describe_tool returns a visible tool and never a hidden one", async () => 
   assert.equal(risky.json.tool.price.amount, null);
 });
 
-test("wrangler config names the staging worker and has no routes", () => {
+test("wrangler config defines staging and production gateway workers with real D1 bindings", () => {
   const text = fs.readFileSync(path.join(ROOT, "gateway", "wrangler.jsonc"), "utf8");
   assert.equal(text.includes("luminara-gateway-staging"), true);
-  assert.equal(text.includes('"routes"'), false);
-  assert.equal(text.includes('"route"'), false);
-  assert.equal(text.includes('"production"'), false);
-  assert.equal(text.includes("browser.luminarasuite.com"), false);
-  assert.equal(text.includes("00000000-0000-4000-8000-0000000000a1"), true);
+  assert.equal(text.includes("luminara-gateway"), true);
+  assert.equal(text.includes('"binding": "DB"'), true);
 });

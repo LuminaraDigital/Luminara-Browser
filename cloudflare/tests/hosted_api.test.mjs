@@ -151,6 +151,33 @@ test("hosted Exa-shaped routes, policy gates, tenant isolation, and real local p
     assert.equal(pageBBody.results[0].title, "Page B");
     assert.equal(pageBBody.nextCursor, null);
 
+    const longCrawl = await fetch(`${base}/v1/crawl`, {
+      method: "POST",
+      headers: authHeaders(alpha.api_key),
+      body: JSON.stringify({ url: "https://crawl.example/long", limit: 1 }),
+    });
+    assert.equal(longCrawl.status, 200);
+    const longBody = await longCrawl.json();
+    assert.equal(longBody.results.length, 1);
+    assert.equal(longBody.results[0].text.length, 2000);
+    const { sha256Hex } = await import("../src/policy.js");
+    const expectedHash = await sha256Hex(`${longBody.results[0].title}\n${longBody.results[0].text}`);
+    assert.equal(longBody.results[0].citation_envelope.content_sha256, expectedHash);
+    const verifyLong = await fetch(`${base}/v1/citations/verify`, {
+      method: "POST",
+      headers: authHeaders(alpha.api_key),
+      body: JSON.stringify({ citation_envelope: longBody.results[0].citation_envelope }),
+    });
+    assert.equal((await verifyLong.json()).valid, true);
+
+    const rlog = await fetch(`${base}/v1/policy/robots-log`, { headers: authHeaders(alpha.api_key) });
+    assert.equal(rlog.status, 200);
+    const rlogEntries = (await rlog.json()).entries;
+    const pubLog = rlogEntries.find((row) => row.host === "public.example.org");
+    assert.equal(pubLog.llms_txt, "present");
+    const crawlLog = rlogEntries.find((row) => row.host === "crawl.example");
+    assert.equal(crawlLog.llms_txt, "absent");
+
     const ssrfTargets = [
       "http://127.0.0.1/",
       "http://10.1.2.3/",
@@ -356,8 +383,9 @@ test("direct worker fetch rejects a missing citation secret", async () => {
 });
 
 function runHarness(base, key) {
+  const pyBin = process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
   return new Promise((resolve) => {
-    const child = spawn("python3", [path.join(ROOT, "integrations/lsi_suite_harness/harness.py")], {
+    const child = spawn(pyBin, [path.join(ROOT, "integrations/lsi_suite_harness/harness.py")], {
       env: {
         ...process.env,
         LUMINARA_API_BASE: base,

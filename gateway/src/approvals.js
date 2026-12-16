@@ -78,7 +78,7 @@ export async function createPaidApproval(ctx) {
     expires_at: new Date(expiresUnix * 1000).toISOString(),
   };
   if (amountCents !== null) {
-    card.cost_estimate = { amount: fromCents(amountCents), currency, verified };
+    card.cost_estimate = { amount: quote.estimated_cost.amount, currency, verified };
   }
   if (batchId) card.batch_id = batchId;
   const body = {

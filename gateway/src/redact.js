@@ -1,4 +1,5 @@
 const SENSITIVE_KEY = /authorization|secret|token|api_key|service_key|password/i;
+const EPHEMERAL_CRED_KEY = /^oauth_access_token$/i;
 
 export const SECRET_ENV_NAMES = [
   "LUMINARA_GATEWAY_HMAC_SUITE",
@@ -6,7 +7,27 @@ export const SECRET_ENV_NAMES = [
   "LUMINARA_GATEWAY_HMAC_BROWSER",
   "LUMINARA_GATEWAY_SIGNING_SECRET",
   "LUMINARA_GATEWAY_BROWSER_SERVICE_KEY",
+  "DATAFORSEO_LOGIN",
+  "DATAFORSEO_PASSWORD",
+  "GROQ_API_KEY",
+  "NVIDIA_API_KEY",
 ];
+
+export function stripEphemeralCredentials(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return { cleanInput: input, ephemeralSecrets: [] };
+  }
+  const cleanInput = {};
+  const ephemeralSecrets = [];
+  for (const [key, value] of Object.entries(input)) {
+    if (EPHEMERAL_CRED_KEY.test(key)) {
+      if (typeof value === "string" && value.length >= 8) ephemeralSecrets.push(value);
+      continue;
+    }
+    cleanInput[key] = value;
+  }
+  return { cleanInput, ephemeralSecrets };
+}
 
 export function secretValues(env) {
   const values = [];

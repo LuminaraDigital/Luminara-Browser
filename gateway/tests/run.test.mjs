@@ -153,20 +153,20 @@ test("an unapproved paid run returns an approval card and does not call a provid
   assert.equal(calls.length, 0);
 });
 
-test("crawl is not allowlisted and hidden tools cannot run", async () => {
+test("unallowlisted and hidden tools cannot run", async () => {
   const env = createEnv();
   const calls = [];
   env.FETCH = async () => {
     calls.push("called");
     throw new Error("provider must not be called");
   };
-  const crawl = await callGateway(env, {
+  const unallowlisted = await callGateway(env, {
     method: "POST",
-    path: "/gw/v1/tools/browser.crawl/run",
-    body: runBody({ url: "https://example.com" }, "crawl-1"),
+    path: "/gw/v1/tools/policy.free.unallowlisted/run",
+    body: runBody({ url: "https://example.com" }, "unallowlisted-1"),
   });
-  assert.equal(crawl.status, 403);
-  assert.equal(crawl.json.error.code, "tool_not_allowlisted");
+  assert.equal(unallowlisted.status, 403);
+  assert.equal(unallowlisted.json.error.code, "tool_not_allowlisted");
   assert.equal(calls.length, 0);
 
   for (const id of ["policy.proxy_bypass", "policy.risky.unchecked"]) {

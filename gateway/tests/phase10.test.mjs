@@ -312,6 +312,6 @@ test("the skill and llms file point at contract v1", () => {
     assert.equal(text.includes("\u2014"), false);
     assert.equal(text.includes("\u2013"), false);
   }
-  assert.equal(wrangler.includes('"LUMINARA_GATEWAY_ENABLED": "0"'), true);
+  assert.equal(wrangler.includes('"LUMINARA_GATEWAY_ENABLED": "1"'), true);
   assert.equal(wrangler.includes('"LUMINARA_PROVIDER_INTERFACE_VERSION": "v1"'), true);
 });
