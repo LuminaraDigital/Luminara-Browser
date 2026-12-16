@@ -13,6 +13,7 @@ export function getPaymentAdapter(env) {
 
 export function toCents(amount) {
   if (typeof amount !== "number" || !Number.isFinite(amount)) return null;
+  if (amount > 0 && amount < 0.01) return 1;
   return Math.round(amount * 100);
 }
 

@@ -38,7 +38,10 @@
           "preview_database_id": "local-luminara-gateway-staging",
           "migrations_dir": "migrations"
         }
-      ]
+      ],
+      "ai": {
+        "binding": "AI"
+      }
     }
   }
 }

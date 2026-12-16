@@ -78,6 +78,14 @@ Secrets (set with Wrangler, never committed):
 - `LUMINARA_GATEWAY_HMAC_BROWSER`
 - `LUMINARA_GATEWAY_SIGNING_SECRET`
 - `LUMINARA_GATEWAY_BROWSER_SERVICE_KEY`
+- `DATAFORSEO_LOGIN` (optional, for `dataforseo.*` tools)
+- `DATAFORSEO_PASSWORD` (optional, for `dataforseo.*` tools)
+- `GROQ_API_KEY` (optional, for `ai.answers.groq` fallback)
+- `NVIDIA_API_KEY` (optional, for `ai.answers.nvidia` fallback)
+
+Per-request tenant OAuth (never stored as a shared Worker secret):
+
+- `x-tenant-oauth-token` request header for `gsc.search_analytics` (redacted from logs and responses)
 
 Example, names only:
 

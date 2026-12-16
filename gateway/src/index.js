@@ -89,8 +89,11 @@ async function handle(request, env, secrets, log) {
   if (parts[0] === "gw" && parts[1] === "v1" && parts[2] === "tools" && parts.length === 5 && parts[4] === "quote" && request.method === "POST") {
     return quoteTool(decodeURIComponent(parts[3]), auth.app, tools, env, secrets, log, clock);
   }
+  const tenantOAuthToken = (request.headers.get("x-tenant-oauth-token") || "").trim();
+  const activeSecrets = tenantOAuthToken ? [tenantOAuthToken, ...secrets] : secrets;
+  const activeLog = tenantOAuthToken ? createLogger(activeSecrets) : log;
   if (parts[0] === "gw" && parts[1] === "v1" && parts[2] === "tools" && parts.length === 5 && parts[4] === "run" && request.method === "POST") {
-    return runTool(decodeURIComponent(parts[3]), auth.app, tools, rawBody, env, secrets, log, clock);
+    return runTool(decodeURIComponent(parts[3]), auth.app, tools, rawBody, env, activeSecrets, activeLog, clock, { tenantOAuthToken });
   }
   if (request.method === "GET" && parts.length === 5 && parts[0] === "gw" && parts[1] === "v1" && parts[2] === "runs" && parts[4] === "receipt") {
     return fetchReceipt(decodeURIComponent(parts[3]), auth.app, env, secrets, log);
@@ -155,7 +158,7 @@ async function quoteTool(id, app, tools, env, secrets, log, clock) {
   return json(200, { quote }, secrets);
 }
 
-async function runTool(id, app, tools, rawBody, env, secrets, log, clock) {
+async function runTool(id, app, tools, rawBody, env, secrets, log, clock, callContext = {}) {
   const tool = findVisible(tools, id, app);
   if (!tool) return json(404, { error: { code: "tool_not_found", message: "Tool not found." } }, secrets);
   let body;
@@ -295,6 +298,7 @@ async function runTool(id, app, tools, rawBody, env, secrets, log, clock) {
     inputSha: inputsSha,
     clock,
     secrets,
+    callContext,
   });
   if (routed.stopped && routed.code === "publisher_402") {
     const outcome = await createPaidApproval({

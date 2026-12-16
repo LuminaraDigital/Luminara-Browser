@@ -144,6 +144,529 @@
       "fallback": []
     },
     {
+      "id": "dataforseo.keyword_ideas",
+      "job": "keyword.ideas",
+      "description": "Retrieve keyword ideas, search volume, and difficulty from DataForSEO Labs for Suite SEO research.",
+      "apps": [
+        "suite"
+      ],
+      "inputs_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "seeds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "domain": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "location_code": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 999999
+          },
+          "language_code": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 16
+          }
+        }
+      },
+      "limits": {
+        "seeds_max": 5
+      },
+      "cost_class": "paid",
+      "price": {
+        "amount": 0.012,
+        "currency": "USD",
+        "verified": false
+      },
+      "docs_url": "https://dataforseo.com/pricing/dataforseo-labs",
+      "verified_date": "2026-12-16",
+      "compliance_tag": "fine",
+      "reviewer_note": "Read DataForSEO Labs public pricing on 16 Dec 2026 (https://dataforseo.com/pricing/dataforseo-labs): base task is $0.012 plus per-item fees depending on returned rows. Recorded as $0.012 estimate with verified false because total depends on row count. Official API, no scraping bypass.",
+      "allowlisted": true,
+      "provider": "dataforseo",
+      "upstream": {
+        "method": "POST",
+        "path": "/v3/dataforseo_labs/google/keyword_ideas/live"
+      },
+      "cache_ttl_seconds": 300,
+      "fallback": []
+    },
+    {
+      "id": "dataforseo.domain_overview",
+      "job": "domain.overview",
+      "description": "Retrieve organic ranking counts and traffic value for a domain from DataForSEO Labs.",
+      "apps": [
+        "suite"
+      ],
+      "inputs_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "domain"
+        ],
+        "properties": {
+          "domain": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "location_code": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 999999
+          },
+          "language_code": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 16
+          }
+        }
+      },
+      "limits": {
+        "domains": 1
+      },
+      "cost_class": "paid",
+      "price": {
+        "amount": 0.012,
+        "currency": "USD",
+        "verified": false
+      },
+      "docs_url": "https://dataforseo.com/pricing/dataforseo-labs",
+      "verified_date": "2026-12-16",
+      "compliance_tag": "fine",
+      "reviewer_note": "Read DataForSEO Labs public pricing on 16 Dec 2026 (https://dataforseo.com/pricing/dataforseo-labs): base task is $0.012 plus per-item fee. Recorded as $0.012 estimate with verified false. Official API.",
+      "allowlisted": true,
+      "provider": "dataforseo",
+      "upstream": {
+        "method": "POST",
+        "path": "/v3/dataforseo_labs/google/domain_rank_overview/live"
+      },
+      "cache_ttl_seconds": 300,
+      "fallback": []
+    },
+    {
+      "id": "dataforseo.serp_organic",
+      "job": "organic.results",
+      "description": "Retrieve live Google organic SERP results through the official DataForSEO SERP API.",
+      "apps": [
+        "suite"
+      ],
+      "inputs_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "domain": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "location_code": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 999999
+          },
+          "language_code": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 16
+          }
+        }
+      },
+      "limits": {
+        "depth_max": 20
+      },
+      "cost_class": "paid",
+      "price": {
+        "amount": 0.002,
+        "currency": "USD",
+        "verified": true
+      },
+      "docs_url": "https://dataforseo.com/pricing/serp",
+      "verified_date": "2026-12-16",
+      "compliance_tag": "fine",
+      "reviewer_note": "Read DataForSEO SERP public pricing on 16 Dec 2026 (https://dataforseo.com/pricing/serp): Live Mode is $0.002 per SERP ($2.00 per 1,000 SERPs). Official API, no scraping bypass.",
+      "allowlisted": true,
+      "provider": "dataforseo",
+      "upstream": {
+        "method": "POST",
+        "path": "/v3/serp/google/organic/live/advanced"
+      },
+      "cache_ttl_seconds": 300,
+      "fallback": []
+    },
+    {
+      "id": "dataforseo.backlinks_summary",
+      "job": "backlinks",
+      "description": "Retrieve backlink summary and referring domain metrics through the official DataForSEO Backlinks API.",
+      "apps": [
+        "suite"
+      ],
+      "inputs_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "domain"
+        ],
+        "properties": {
+          "domain": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "urls": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      },
+      "limits": {
+        "targets": 1
+      },
+      "cost_class": "paid",
+      "price": {
+        "amount": 0.02,
+        "currency": "USD",
+        "verified": false
+      },
+      "docs_url": "https://dataforseo.com/pricing/backlinks",
+      "verified_date": "2026-12-16",
+      "compliance_tag": "fine",
+      "reviewer_note": "Read DataForSEO Backlinks public pricing on 16 Dec 2026 (https://dataforseo.com/pricing/backlinks): billed per task plus returned row depth. Recorded as $0.02 estimate with verified false. Official API.",
+      "allowlisted": true,
+      "provider": "dataforseo",
+      "upstream": {
+        "method": "POST",
+        "path": "/v3/backlinks/summary/live"
+      },
+      "cache_ttl_seconds": 300,
+      "fallback": []
+    },
+    {
+      "id": "gsc.search_analytics",
+      "job": "search.analytics",
+      "description": "Query a site owner's own Google Search Console clicks, impressions, and queries using the tenant's OAuth token.",
+      "apps": [
+        "suite"
+      ],
+      "inputs_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "site_url"
+        ],
+        "properties": {
+          "site_url": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "start_date": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 10
+          },
+          "end_date": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 10
+          },
+          "dimensions": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            }
+          },
+          "row_limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          }
+        }
+      },
+      "limits": {
+        "row_limit_max": 1000
+      },
+      "cost_class": "free",
+      "price": {
+        "amount": 0,
+        "currency": "USD",
+        "verified": true
+      },
+      "docs_url": "https://developers.google.com/webmaster-tools/v1/searchanalytics/query",
+      "verified_date": "2026-12-16",
+      "compliance_tag": "fine",
+      "reviewer_note": "Read Google Search Console Search Analytics API docs on 16 Dec 2026. Official API is free and requires the tenant's own OAuth token in x-tenant-oauth-token. Shared credentials are never used.",
+      "allowlisted": true,
+      "provider": "google-search-console",
+      "upstream": {
+        "method": "POST",
+        "path": "/webmasters/v3/sites/{site_url}/searchAnalytics/query"
+      },
+      "cache_ttl_seconds": 300,
+      "fallback": []
+    },
+    {
+      "id": "ai.answers.workers_qwen38",
+      "job": "ai.answers",
+      "description": "Sample AI answers for brand visibility using Cloudflare Workers AI @cf/qwen/qwen3.8-27b with Groq and NVIDIA fallbacks.",
+      "apps": [
+        "suite",
+        "lsi"
+      ],
+      "inputs_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "queries": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            }
+          },
+          "domain": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "brand": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "urls": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      },
+      "limits": {
+        "queries_max": 5
+      },
+      "cost_class": "paid",
+      "price": {
+        "amount": 0.01,
+        "currency": "USD",
+        "verified": false
+      },
+      "docs_url": "https://developers.cloudflare.com/workers-ai/platform/pricing/",
+      "verified_date": "2026-12-16",
+      "compliance_tag": "fine",
+      "reviewer_note": "Read Cloudflare Workers AI pricing on 16 Dec 2026 (https://developers.cloudflare.com/workers-ai/platform/pricing/): @cf/qwen/qwen3.8-27b is $0.45 per million input tokens and $3.20 per million output tokens. Per-call spend depends on token count, so recorded as $0.01 estimate with verified false.",
+      "allowlisted": true,
+      "provider": "workers-ai",
+      "upstream": {
+        "method": "AI_BINDING",
+        "model": "@cf/qwen/qwen3.8-27b"
+      },
+      "cache_ttl_seconds": 300,
+      "fallback": [
+        "ai.answers.groq",
+        "ai.answers.nvidia"
+      ]
+    },
+    {
+      "id": "ai.answers.groq",
+      "job": "ai.answers",
+      "description": "Fallback AI answer visibility sampler through the official Groq chat completions API.",
+      "apps": [
+        "suite",
+        "lsi"
+      ],
+      "inputs_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "queries": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            }
+          },
+          "domain": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "brand": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "urls": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      },
+      "limits": {
+        "queries_max": 5
+      },
+      "cost_class": "paid",
+      "price": {
+        "amount": 0.01,
+        "currency": "USD",
+        "verified": false
+      },
+      "docs_url": "https://console.groq.com/docs/models",
+      "verified_date": "2026-12-16",
+      "compliance_tag": "fine",
+      "reviewer_note": "Official Groq API fallback for ai.answers. Token spend varies by prompt size, so recorded as $0.01 estimate with verified false and matched to primary quote cap.",
+      "allowlisted": true,
+      "provider": "groq",
+      "upstream": {
+        "method": "POST",
+        "path": "/openai/v1/chat/completions",
+        "model": "qwen/qwen3-32b"
+      },
+      "cache_ttl_seconds": 300,
+      "fallback": [
+        "ai.answers.nvidia"
+      ]
+    },
+    {
+      "id": "ai.answers.nvidia",
+      "job": "ai.answers",
+      "description": "Secondary fallback AI answer visibility sampler through the official NVIDIA NIM chat completions API.",
+      "apps": [
+        "suite",
+        "lsi"
+      ],
+      "inputs_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "queries": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            }
+          },
+          "domain": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "brand": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "urls": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      },
+      "limits": {
+        "queries_max": 5
+      },
+      "cost_class": "paid",
+      "price": {
+        "amount": 0.01,
+        "currency": "USD",
+        "verified": false
+      },
+      "docs_url": "https://build.nvidia.com/explore/discover",
+      "verified_date": "2026-12-16",
+      "compliance_tag": "fine",
+      "reviewer_note": "Official NVIDIA NIM API fallback for ai.answers. Token spend varies by prompt size, so recorded as $0.01 estimate with verified false and matched to primary quote cap.",
+      "allowlisted": true,
+      "provider": "nvidia",
+      "upstream": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "model": "qwen/qwen3-32b"
+      },
+      "cache_ttl_seconds": 300,
+      "fallback": []
+    },
+    {
       "id": "policy.paid.unpriced",
       "job": "data.paid",
       "description": "Policy stand-in for a paid tool whose rate card has not been read. It is not a live provider.",

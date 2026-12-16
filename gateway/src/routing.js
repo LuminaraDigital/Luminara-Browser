@@ -42,7 +42,7 @@ export async function executeTool(ctx) {
     const started = Date.now();
     let result;
     try {
-      result = await callProvider(env, candidate, input, secrets);
+      result = await callProvider(env, candidate, input, secrets, ctx.callContext);
     } catch {
       result = { called: true, ok: false, code: "provider_failed", status: 0, body: null, cost: null };
     }

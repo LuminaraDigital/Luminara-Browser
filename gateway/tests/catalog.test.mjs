@@ -30,16 +30,24 @@ test("approval receipt contract is the shared v1 file", () => {
   );
 });
 
-test("catalog leads with Browser search, contents, and crawl and does not invent prices", () => {
+test("catalog leads with Browser search, contents, and crawl and validates pricing provenance", () => {
   const catalog = loadCatalog();
   assert.deepEqual(catalog.tools.slice(0, 3).map((tool) => tool.id), [
     "browser.search",
     "browser.contents",
     "browser.crawl",
   ]);
-  for (const tool of catalog.tools) {
+  for (const tool of catalog.tools.slice(0, 3)) {
     assert.equal(tool.price.verified, false);
-    assert.ok(tool.price.amount === 0 || tool.price.amount === null);
+    assert.equal(tool.price.amount, 0);
+  }
+  for (const tool of catalog.tools) {
+    assert.equal(typeof tool.price.verified, "boolean");
+    assert.ok(tool.price.amount === null || (typeof tool.price.amount === "number" && tool.price.amount >= 0));
+    if (tool.price.verified) {
+      assert.equal(typeof tool.price.amount, "number");
+      assert.ok(tool.reviewer_note.trim().length > 0);
+    }
     assert.equal(tool.price.currency, "USD");
     assert.ok(["fine", "risky", "not_allowed"].includes(tool.compliance_tag));
   }
@@ -59,7 +67,20 @@ test("find_tools hides not_allowed and risky tools that have no reviewer note", 
   const listed = await callGateway(env, { path: "/gw/v1/tools" });
   assert.equal(listed.status, 200);
   const ids = listed.json.tools.map((tool) => tool.id);
-  assert.deepEqual(ids, ["policy.paid.unpriced", "browser.contents", "browser.crawl", "browser.search"]);
+  assert.deepEqual(ids, [
+    "ai.answers.groq",
+    "ai.answers.nvidia",
+    "ai.answers.workers_qwen38",
+    "dataforseo.backlinks_summary",
+    "policy.paid.unpriced",
+    "dataforseo.domain_overview",
+    "dataforseo.keyword_ideas",
+    "dataforseo.serp_organic",
+    "gsc.search_analytics",
+    "browser.contents",
+    "browser.crawl",
+    "browser.search",
+  ]);
   assert.equal(listed.text.includes("policy.proxy_bypass"), false);
   assert.equal(listed.text.includes("policy.risky.unchecked"), false);
   assert.equal(listed.text.includes("not_allowed"), false);
