@@ -35,12 +35,13 @@ files["resources/luminara-shell/scripts/verify-shared-client.py"] = shell / "scr
 files["LUMINARA-LICENSE.txt"] = root / "LICENSE"
 files["THIRD_PARTY_NOTICES.md"] = root / "THIRD_PARTY_NOTICES.md"
 files["Live-Lens.md"] = root / "docs/live-lens-comparisons.md"
+files["docs/astro-source-review.md"] = shell.parent / "docs/astro-source-review.md"
 with ZipFile(archive, "w", compression=ZIP_DEFLATED, compresslevel=5) as z:
     for name, src in sorted(files.items()):
         z.write(src, name)
     z.writestr("resources/app/package.json", json.dumps(dict(name="luminara-shell",
         productName="Luminara Browser", main="dist/main/index.js", version=version)))
-    z.writestr("START-HERE.txt", "Extract all files, then run LuminaraDesktop.exe. Choose Compare tabs for Live Lens. "
+    z.writestr("START-HERE.txt", "Extract all files, then run LuminaraDesktop.exe. Choose Model Council in the Team drawer or Compare tabs for Live Lens. "
                "Optional shared-tab tools require Python 3.12 and the Windows py launcher.")
 # Use the runner workspace instead of Windows short-name TEMP paths.
 with tempfile.TemporaryDirectory(dir=shell / "dist") as temp:

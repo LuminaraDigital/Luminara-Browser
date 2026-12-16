@@ -151,7 +151,10 @@ jobs:
           tag_name: ${{ inputs.release_tag || github.ref_name }}
           fail_on_unmatched_files: true
           body: |
-            For Live Lens, extract Luminara-Desktop-win64.zip and run LuminaraDesktop.exe.
+            Extract Luminara-Desktop-win64.zip and run LuminaraDesktop.exe.
+            Open Model Council in the Team drawer to compare independent answers from two or three model IDs on your configured provider.
+            Review selected passages before sending. Each request may incur charges. Agreement and quote matches do not establish accuracy.
+            Export your research before restarting. Import a saved JSON file for offline review.
             Choose Compare tabs to save encrypted snapshots and watch prices.
             Shared-tab tools require Python 3.12 and the Windows py launcher.
             Luminara-Browser-win64-portable.zip is the separate Chromium host.

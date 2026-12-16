@@ -69,9 +69,9 @@ const electronStubPath = path.join(tmpDir, "electron-stub.cjs");
 fs.writeFileSync(electronStubPath, "module.exports = { session: { fromPartition: () => ({}) } };", "utf8");
 const modulesToTest = ["privacy-shield", "mutation-firewall", "store", "bot-brain", "session-guards", "llm-client", "stack-bridge"];
 await Promise.all(
-  [...modulesToTest, "lens-report"].map((name) =>
+  [...modulesToTest, "lens-report", "council"].map((name) =>
     build({
-      entryPoints: [path.join(rootDir, "src", name === "lens-report" ? "renderer" : "main", name + ".ts")],
+      entryPoints: [path.join(rootDir, "src", name === "council" ? "shared" : name === "lens-report" ? "renderer" : "main", name + ".ts")],
       outfile: path.join(tmpDir, `${name}.cjs`),
       bundle: true,
       platform: "node",
@@ -82,6 +82,35 @@ await Promise.all(
   )
 );
 
+{
+  const { analyse, readResearch, localPassages, changesSinceReview } = require(path.join(tmpDir, "council.cjs"));
+  const source = { title: "Trial", location: "https://example.org", capturedAt: "2026-12-16", excerpt: "The sample comprised 72 adults." };
+  const vote = (model, stance, number = 1) => ({ model, status: "answered",
+    text: JSON.stringify({ stance, source: number, reason: "Observed", quote: source.excerpt }) });
+  const round = { provider: "custom", question: "Did it work?", startedAt: "2026-12-16", sourceCount: 1,
+    reviews: [vote("a","yes"), vote("b","yes")] };
+  const book = { schema: "luminara.research/v1", sources: [source], rounds: [round] };
+  assert.deepEqual(readResearch(JSON.stringify(book)), book);
+  assert.equal(localPassages("Were there 72 adults?", [source,source]).length, 1);
+  assert.deepEqual(localPassages("children", [source]), []);
+  assert.throws(() => readResearch(JSON.stringify({ ...book, schema: "new" })));
+  assert.throws(() => readResearch(JSON.stringify({ ...book, sources: [] })));
+  assert.equal(analyse(round, [source]).verdict, "Agreement · yes");
+  const changed = { ...round, reviews: [vote("a","no"), vote("b","yes")] };
+  assert.match(analyse(changed,[source]).gaps[0], /same words/);
+  assert.deepEqual(changesSinceReview([round, changed], 1, [source]), ["a changed from yes to no · same excerpts"]);
+  assert.deepEqual(changesSinceReview([round, { ...changed, question: "A different question?" }], 1, [source]), []);
+  round.reviews[1] = vote("b","no",2);
+  const conflict = analyse(round, [source,source]);
+  assert.equal(conflict.verdict, "Disagreement");
+  assert.equal(conflict.positions[1].matched, false);
+  round.reviews[1] = vote("b","uncertain");
+  assert.equal(analyse(round, [source]).verdict, "Unresolved");
+  round.reviews[1].text = "not json";
+  assert.equal(analyse(round, [source]).positions[1], null);
+  round.reviews[1].status = "pending";
+  assert.equal(readResearch(JSON.stringify(book)).rounds[0].reviews[1].status, "stopped");
+}
 const shieldMod = require(path.join(tmpDir, "privacy-shield.cjs"));
 const firewallMod = require(path.join(tmpDir, "mutation-firewall.cjs"));
 const storeMod = require(path.join(tmpDir, "store.cjs"));
@@ -392,6 +421,34 @@ console.log("[smoke]   LocalStore PASS (enc:v1 atomic storage, zero plaintext di
 const pibotBuiltin = path.resolve(rootDir, "../vendor/PiBot/packages/teams/builtin");
 const brain = new brainMod.BotBrain(pibotBuiltin);
 assert.ok(brain.getBots().length >= 4);
+{
+  const page = { captured: true, tabId: "a", title: "Report", url: "https://user:pass@example.org/report?secret#token",
+    domain: "example.org", prices: [], headings: [], webMcpTools: [], textExcerpt: "x".repeat(700) + "beyond" };
+  const reply = await brain.respond({
+    req: { requestId: "offline", botId: "remy", mode: "execute", prompt: "Read", history: [], sourceTabIds: ["a", "b", "c"] },
+    settings: { provider: "anthropic" }, apiKey: "", totalTrackersBlocked: 0,
+    snapshots: [{ ...page, tabId: "b", captured: false }, page, { ...page, tabId: "c", hibernated: true }]
+  });
+  const check = reply.receipt.sourceCheck;
+  assert.equal(check.schema, "luminara.chat-sources/v1");
+  assert.equal(check.omitted, 2);
+  assert.equal(reply.receipt.tabsRead, 1);
+  assert.deepEqual(check.sources, [{ marker: "[S1]", referenced: true,
+    context: "Report (https://example.org/report)\nExcerpt: " + "x".repeat(700) }]);
+  assert.deepEqual(check.unmatched, []);
+  assert.deepEqual(check.matchingExcerpts, []);
+  const repeated = await brain.respond({
+    req: { requestId: "repeated", botId: "remy", mode: "execute", prompt: "Compare", history: [],
+      sourceTabIds: ["a", "b", "c", "d", "e", "f"] },
+    settings: { provider: "anthropic" }, apiKey: "", totalTrackersBlocked: 0,
+    snapshots: [page, { ...page, tabId: "b", url: "https://other.org/", textExcerpt: "x".repeat(700) + "different" },
+      { ...page, tabId: "c", textExcerpt: "x".repeat(699) + "y" },
+      { ...page, tabId: "d", textExcerpt: "Menu" }, { ...page, tabId: "e", textExcerpt: "Menu" },
+      { ...page, tabId: "f", prices: ["$19"] }]
+  });
+  assert.deepEqual(repeated.receipt.sourceCheck.matchingExcerpts, [["[S1]", "[S2]", "[S6]"]]);
+  assert.match(repeated.receipt.sourceCheck.sources[5].context, /\$19/);
+}
 assert.equal(brainMod.formatSearchUrl("localhost:3000/app", "duckduckgo"), "http://localhost:3000/app");
 assert.equal(brainMod.formatSearchUrl("openai.com", "duckduckgo"), "https://openai.com");
 assert.throws(() => brainMod.validateHttpUrl("https://"), /valid/i);

@@ -358,7 +358,7 @@ export function App(): React.JSX.Element {
       </main>
 
       {drawerOpen && (
-        <TeamDrawer
+        <TeamDrawer spaceId={snapshot.activeSpaceId}
           bots={snapshot.bots}
           selectedBot={selectedBot}
           onSelectBot={setSelectedBotId}

@@ -1,3 +1,4 @@
+import { registerCouncil } from "./council";
 import { registerLensIpc } from "./lens-ipc";
 import crypto from "node:crypto";
 import { ipcMain, type IpcMainInvokeEvent, type BaseWindow, type WebContentsView } from "electron";
@@ -287,6 +288,7 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
     }
   });
 
+  registerCouncil(ctx, handleShell);
   registerLensIpc(ctx, handleShell);
 
   handleShell("skills:toggle-teach", (_ev, { tabId }: { tabId: string }) => {

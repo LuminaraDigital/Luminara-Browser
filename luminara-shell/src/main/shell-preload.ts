@@ -50,6 +50,9 @@ const api: LuminaraShellApi = {
     ipcRenderer.invoke("firewall:resolve", { id, decision }),
   revokeFirewallOrigin: (origin: string) => ipcRenderer.invoke("firewall:revoke", { origin }),
   triggerDemoApproval: () => ipcRenderer.invoke("firewall:demo"),
+  captureCouncil: (space, ids) => ipcRenderer.invoke("council:capture", space, ids),
+  reviewCouncil: req => ipcRenderer.invoke("council:review", req),
+  stopCouncil: id => ipcRenderer.invoke("council:stop", id),
   sendBotMessage: (req: ChatRequest) => ipcRenderer.invoke("bot:chat", req),
   abortBotMessage: (requestId: string) => ipcRenderer.invoke("bot:abort", { requestId }),
   openBotWorktree: (botId: string, spaceId: string, urls: string[]) =>
