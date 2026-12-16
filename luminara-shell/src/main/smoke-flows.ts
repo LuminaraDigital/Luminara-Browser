@@ -85,9 +85,19 @@ export async function verifyBrowserFlows(window: BaseWindow, shell: WebContents,
       for await (const chunk of request) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks).toString());
       receivedContext = body.messages.at(-1).content;
+      if (body.model.startsWith("vote-")) {
+        if (body.model === "vote-fail") { response.writeHead(503); response.end(); return; }
+        if (body.model === "vote-wait") { await new Promise(resolve => setTimeout(resolve, 1500)); }
+        const packet = JSON.parse(receivedContext);
+        const content = JSON.stringify({ stance: body.model.slice(5), reason: "Fixture assessment", source: 1,
+          quote: packet.sources[0].excerpt.slice(0, 20), next: "Can a second study reproduce it?" });
+        response.writeHead(200, { "Content-Type": "application/json" });
+        response.end(JSON.stringify({ choices: [{ message: { content } }] }));
+        return;
+      }
       await new Promise(resolve => setTimeout(resolve, 250));
       response.writeHead(200, { "Content-Type": "application/json" });
-      response.end(JSON.stringify({ choices: [{ message: { content: "Fixture answer" } }], model: "fixture" }));
+      response.end(JSON.stringify({ choices: [{ message: { content: "Fixture answer [S1] [S8] [S8] [42]" } }], model: "fixture" }));
       return;
     }
     response.writeHead(200, { "Content-Type": "text/html" });
@@ -267,6 +277,10 @@ async function verifyWorkspace(
     sourceTabIds: selected, mode: "execute", prompt: "Verify selected sources", history: []
   })})`);
   assert.deepEqual(reply.receipt.sourceTitles, ["source-1", "source-2", "source-3", "source-4", "source-5", "source-6"]);
+  assert.equal(reply.receipt.sourceCheck.omitted, 1);
+  assert.deepEqual(reply.receipt.sourceCheck.unmatched, ["[S8]"]);
+  assert.deepEqual(reply.receipt.sourceCheck.sources.map((s: { referenced: boolean }) => s.referenced), [true, false, false, false, false, false]);
+  assert.doesNotMatch(JSON.stringify(reply.receipt.sourceCheck), /fixture-query|fixture-fragment/);
   assert.match(context(), /source-6/);
   assert.doesNotMatch(context(), /source-7/);
   assert.doesNotMatch(context(), /fixture-query|fixture-fragment/);
@@ -281,6 +295,56 @@ async function verifyWorkspace(
   await waitFor("[...document.querySelectorAll('.chat-bubble')].filter(el => el.textContent.includes('Fixture answer')).length === 2");
   assert.match(context(), /source-6/);
   assert.doesNotMatch(context(), /source-7/);
+  await js(`[...document.querySelectorAll('.drawer-messages button')].filter(el => el.textContent.includes('Work receipt')).at(-1).click()`);
+  await waitFor("document.querySelector('.drawer-messages')?.textContent.includes('[S1] Referenced')");
+  await waitFor("document.querySelector('.drawer-messages')?.textContent.includes('Identical excerpts · [S1] [S2] [S3] [S4] [S5] [S6]')");
+  await waitFor("document.querySelector('.drawer-messages')?.textContent.includes('Unmatched references · [S8]')");
+  await clickText("button", "Model Council");
+  await clickText(".council button", "Capture selected tabs");
+  await waitFor("document.querySelector('.council textarea')");
+  await input(".council textarea", "Does the trial support this claim?");
+  await input('[aria-label="Model 1"]', "vote-yes");
+  await input('[aria-label="Model 2"]', "vote-no");
+  await input('[aria-label="Model 3"]', "vote-fail");
+  await clickText(".council button", "Send to 3 models");
+  await waitFor("document.querySelector('.council article')?.textContent.includes('Disagreement')");
+  assert.equal(await js("document.querySelectorAll('.council blockquote').length"), 2);
+  assert.match(await js("document.querySelector('.council article').textContent"), /vote-fail · failed/);
+  assert.doesNotMatch(context(), /fixture-query|fixture-fragment|source-7|Fixture answer/);
+  assert.equal(JSON.parse(context()).sources.length, 6);
+  await clickText(".council button", "Use follow-up");
+  await waitFor("document.querySelector('.council textarea').value.includes('second study')");
+  await input('[aria-label="Model 2"]', "vote-wait");
+  await input('[aria-label="Model 3"]', "");
+  await clickText(".council button", "Send to 2 models");
+  await waitFor("document.querySelector('.council article')?.textContent.includes('vote-yes · yes')");
+  await clickText(".council button", "Stop pending reviews");
+  await waitFor("document.querySelector('.council article')?.textContent.includes('vote-wait · stopped')");
+  assert.match(await js("document.querySelector('.council article').textContent"), /vote-yes · yes/);
+  // Intercept the download before the OS dialog, then feed the same bytes through the file picker handler.
+  const exported = await js(`(async () => {
+    const original = HTMLAnchorElement.prototype.click;
+    const create = URL.createObjectURL;
+    let bytes;
+    try {
+      URL.createObjectURL = blob => { bytes = blob.text(); return create.call(URL, blob); };
+      HTMLAnchorElement.prototype.click = () => {};
+      [...document.querySelectorAll('.council button')].find(el => el.textContent.includes('Export JSON')).click();
+      return await bytes;
+    } finally { URL.createObjectURL = create; HTMLAnchorElement.prototype.click = original; }
+  })()`);
+  assert.equal(JSON.parse(exported).rounds.length, 2);
+  await clickText(".council button", "Clear session");
+  await waitFor("document.querySelector('.council input[type=file]')");
+  await js(`(() => {
+    const picker = document.querySelector('.council input[type=file]');
+    const data = new DataTransfer();
+    data.items.add(new File([${JSON.stringify(exported)}], "review.json"));
+    picker.files = data.files;
+    picker.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await waitFor("document.querySelector('.council')?.textContent.includes('Disagreement')");
+  await clickText("button", "Back to chat");
   await clickText("button", "Jump or search");
   await waitFor(`document.querySelector('[aria-label="Command palette"] input')`);
   await input('[aria-label="Command palette"] input', "Work memory fixture");
@@ -288,6 +352,11 @@ async function verifyWorkspace(
   await clickText('[aria-label="Command palette"] button', "Space memory");
   const snapshot = await js("window.luminaraShell.getSnapshot()");
   assert.equal(snapshot.activeSpaceId, "work");
+  await waitFor("document.querySelector('.tab-row.active')?.textContent.includes('Replay fixture')");
+  await clickText("button", "Model Council");
+  await waitFor("document.querySelector('.council input[type=file]')");
+  assert.equal(await js("document.querySelector('.council article')"), null);
+  await clickText("button", "Back to chat");
   assert.equal(snapshot.splitTabId, null);
   assert.equal(snapshot.tabs.find((tab: { id: string; url: string }) => tab.id === snapshot.activeTabId)?.url, `${origin}/memory`);
 }

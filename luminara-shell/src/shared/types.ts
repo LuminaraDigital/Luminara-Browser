@@ -63,6 +63,14 @@ export interface BotProfile {
 
 export interface WorkReceipt {
   sourceTitles?: string[];
+  sourceCheck?: {
+    schema: "luminara.chat-sources/v1";
+    preparedAt: string;
+    omitted: number;
+    sources: { marker: string; context: string; referenced: boolean }[];
+    unmatched: string[];
+    matchingExcerpts?: string[][];
+  };
   durationMs: number;
   tabsRead: number;
   provider: string;
@@ -289,6 +297,9 @@ export interface LuminaraShellApi {
   resolveApproval: (id: string, decision: ApprovalDecision) => Promise<ShellSnapshot>;
   revokeFirewallOrigin: (origin: string) => Promise<ShellSnapshot>;
   triggerDemoApproval: () => Promise<ApprovalCard>;
+  captureCouncil: (spaceId: string, ids: string[]) => Promise<import("./council").Evidence[]>;
+  reviewCouncil: (req: import("./council").CouncilRequest) => Promise<import("./council").Review>;
+  stopCouncil: (id: string) => Promise<void>;
   sendBotMessage: (req: ChatRequest) => Promise<ChatMessage>;
   abortBotMessage: (requestId: string) => Promise<void>;
   openBotWorktree: (botId: string, spaceId: string, urls: string[]) => Promise<TabRecord[]>;
