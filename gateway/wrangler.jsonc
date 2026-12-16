@@ -1,0 +1,39 @@
+{
+  // Staging-only gateway Worker. There is no production environment and no route.
+  // Deploying without --env staging is not the supported path. This file does not
+  // attach a custom domain. The database id below is a placeholder, not a live database.
+  "name": "luminara-gateway",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-16",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "env": {
+    "staging": {
+      "name": "luminara-gateway-staging",
+      "workers_dev": true,
+      "observability": {
+        "enabled": true,
+        "logs": { "enabled": true, "head_sampling_rate": 1 },
+        "traces": { "enabled": true, "head_sampling_rate": 1 }
+      },
+      "vars": {
+        "ENVIRONMENT": "staging",
+        "LUMINARA_GATEWAY_ENABLED": "0",
+        "LUMINARA_SPEND_THRESHOLD_AMOUNT": "0",
+        "LUMINARA_SPEND_THRESHOLD_CURRENCY": "USD",
+        "LUMINARA_QUOTE_TTL_SECONDS": "900",
+        "LUMINARA_AUTH_MAX_SKEW_SECONDS": "300",
+        "LUMINARA_SIGNING_SCHEME": "v1"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "luminara-gateway-staging",
+          "database_id": "00000000-0000-4000-8000-0000000000a1",
+          "preview_database_id": "local-luminara-gateway-staging",
+          "migrations_dir": "migrations"
+        }
+      ]
+    }
+  }
+}
