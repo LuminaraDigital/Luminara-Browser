@@ -266,4 +266,17 @@ test("browser adapter prefers LUMINARA_BROWSER Cloudflare Service Binding over p
   assert.equal(boundCalls.length, 1);
   assert.equal(new URL(boundCalls[0].url).pathname, "/v1/exa/search");
   assert.equal((await verifyReceipt(res.json.receipt, SECRETS.signing)).ok, true);
+  assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(res.headers.get("x-frame-options"), "DENY");
+  assert.equal(res.headers.get("referrer-policy"), "no-referrer");
+  assert.match(res.headers.get("strict-transport-security") || "", /max-age=63072000/);
+  assert.equal(res.headers.get("content-security-policy"), "default-src 'none'; frame-ancestors 'none'");
+  const replay = await callGateway(env, {
+    method: "POST",
+    path: "/gw/v1/tools/browser.search/run",
+    body: runBody({ query: "service binding" }, "sb-run-1"),
+  });
+  assert.equal(replay.status, 200);
+  assert.equal(replay.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(replay.headers.get("x-frame-options"), "DENY");
 });

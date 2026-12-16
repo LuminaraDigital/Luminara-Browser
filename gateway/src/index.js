@@ -440,7 +440,7 @@ function replayOrConflict(existing, inputsSha, secrets, log, app) {
   log.info({ event: "idempotency_replay", app, run_id: existing.id });
   return new Response(redactText(existing.response_json, secrets), {
     status: Number(existing.http_status) || 200,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+    headers: API_HEADERS,
   });
 }
 
@@ -562,10 +562,20 @@ async function readBody(request) {
   return new TextDecoder().decode(merged);
 }
 
+const API_HEADERS = {
+  "content-type": "application/json; charset=utf-8",
+  "cache-control": "no-store",
+  "strict-transport-security": "max-age=63072000; includeSubDomains; preload",
+  "x-content-type-options": "nosniff",
+  "x-frame-options": "DENY",
+  "referrer-policy": "no-referrer",
+  "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+};
+
 function json(status, body, secrets) {
   return new Response(redactText(JSON.stringify(body), secrets), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+    headers: API_HEADERS,
   });
 }
 
