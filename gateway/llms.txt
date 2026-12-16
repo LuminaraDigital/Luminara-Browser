@@ -1,0 +1,7 @@
+# Gateway contract v1
+
+Ask for a tool, show the signed price quote, and wait for a person when the run needs approval. Keep the signed receipt.
+
+The shared contract is gateway/contract/gateway.v1.json (version v1). REST, MCP, the client, this CLI, and the skill file use that contract. Provider adapters and the payment adapter are versioned and swappable. The signature scheme is v1.
+
+Do not send proxy, CAPTCHA, or robots override parameters. A not_allowed tool is never a fallback. A pricier fallback needs a fresh approval. A publisher 402 is a paid access request for a person, not a cue to route around the block.

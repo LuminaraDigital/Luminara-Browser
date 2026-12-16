@@ -1,0 +1,10 @@
+{
+  "version": "v1",
+  "signature_scheme": "v1",
+  "provider_interface": "v1",
+  "payment_adapter": "ledger_hold",
+  "mcp_version": "2026-07-28",
+  "approval_link_template": "/gw/v1/approvals/{id}/decide",
+  "operations": ["find_tools", "describe_tool", "quote_tool", "run_tool", "decide"],
+  "surfaces": ["rest", "mcp", "client", "cli", "skill"]
+}

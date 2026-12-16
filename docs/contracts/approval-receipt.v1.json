@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://luminarasuite.com/contracts/approval-receipt.v1.json",
+  "title": "Luminara approval card and receipt contract",
+  "version": "1.0.0",
+  "$defs": {
+    "ApprovalRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "app", "action_kind", "title", "summary", "evidence", "risk", "requested_by", "created_at", "expires_at"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^apr_.+$"
+        },
+        "app": {
+          "type": "string",
+          "enum": ["suite", "lsi", "browser"]
+        },
+        "action_kind": {
+          "type": "string",
+          "enum": ["send", "delete", "publish", "spend", "handoff", "other"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[^<>\\p{Cc}\\p{Cf}]+$",
+          "description": "Plain language. No control characters and no markup."
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["source_url", "excerpt"],
+            "properties": {
+              "source_url": {
+                "type": "string",
+                "format": "uri"
+              },
+              "excerpt": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "citation_envelope": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "risk": {
+          "type": "string",
+          "enum": ["low", "medium", "high"]
+        },
+        "cost_estimate": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["amount", "currency", "verified"],
+          "properties": {
+            "amount": { "type": "number" },
+            "currency": { "type": "string", "minLength": 3, "maxLength": 3 },
+            "verified": { "type": "boolean" }
+          }
+        },
+        "batch_id": { "type": "string" },
+        "requested_by": {
+          "type": "string",
+          "pattern": "^(agent_|bot_).+$",
+          "description": "Agent id. Starts with agent_ or bot_."
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "ApprovalDecision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["request_id", "decision", "decided_by_user_id", "decided_at"],
+      "properties": {
+        "request_id": { "type": "string", "minLength": 1, "pattern": "^apr_.+$" },
+        "decision": {
+          "type": "string",
+          "enum": ["approve", "reject", "edit"]
+        },
+        "decided_by_user_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?!agent_|bot_).+$",
+          "description": "Human user id. An id starting with agent_ or bot_ is an agent and may never decide."
+        },
+        "decided_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "edited_payload_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{64}$",
+          "description": "64 hex characters. Optional."
+        }
+      }
+    },
+    "Receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "request_id", "app", "action_kind", "outcome", "occurred_at", "inputs_sha256", "evidence_sha256", "signature"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^rcpt_.+$"
+        },
+        "request_id": { "type": "string", "minLength": 1, "pattern": "^apr_.+$" },
+        "app": {
+          "type": "string",
+          "enum": ["suite", "lsi", "browser"]
+        },
+        "action_kind": {
+          "type": "string",
+          "enum": ["send", "delete", "publish", "spend", "handoff", "other"]
+        },
+        "outcome": {
+          "type": "string",
+          "enum": ["done", "failed", "skipped", "quiet"]
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "inputs_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{64}$"
+        },
+        "evidence_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{64}$"
+        },
+        "prev_receipt_id": {
+          "type": "string",
+          "pattern": "^rcpt_.+$",
+          "description": "Previous receipt id, for a cross-app handoff chain."
+        },
+        "signature": {
+          "type": "string",
+          "pattern": "^t=[0-9]+,v1=[0-9a-fA-F]{64}$",
+          "description": "Format t=<unix>,v1=<hex>. HMAC-SHA256 over the unix time, a period, and the canonical JSON of the receipt without signature. Keys are sorted. Same scheme as the X-Luminara-Signature bridge."
+        }
+      }
+    }
+  }
+}

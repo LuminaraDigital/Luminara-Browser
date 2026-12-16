@@ -1,0 +1,91 @@
+{
+  "version": "v1",
+  "recorded_from": "fake",
+  "redacted": true,
+  "note": "Hand-written fixtures only. No live capture and no personal data.",
+  "cases": {
+    "success": {
+      "kind": "provider",
+      "response": {
+        "ok": true,
+        "status": 200,
+        "code": null,
+        "body": {
+          "results": [
+            {
+              "url": "https://example.com/recorded",
+              "title": "Recorded fixture",
+              "text": "public fixture text"
+            }
+          ]
+        },
+        "cost": { "amount": 0, "currency": "USD" }
+      }
+    },
+    "empty": {
+      "kind": "provider",
+      "response": {
+        "ok": true,
+        "status": 200,
+        "code": null,
+        "body": { "results": [] },
+        "cost": { "amount": 0, "currency": "USD" }
+      }
+    },
+    "error": {
+      "kind": "provider",
+      "response": {
+        "ok": false,
+        "status": 500,
+        "code": "provider_failed",
+        "body": { "error": "recorded provider error" },
+        "cost": null
+      }
+    },
+    "robots_refusal": {
+      "kind": "provider",
+      "response": {
+        "ok": false,
+        "status": 403,
+        "code": "robots_refused",
+        "body": { "error": "robots.txt disallows this fetch" },
+        "cost": null
+      }
+    },
+    "rate_limit": {
+      "kind": "provider",
+      "response": {
+        "ok": false,
+        "status": 429,
+        "code": "rate_limited",
+        "body": { "error": "rate limit reached" },
+        "cost": null
+      }
+    },
+    "blocked_page": {
+      "kind": "provider",
+      "response": {
+        "ok": false,
+        "status": 403,
+        "code": "blocked_page",
+        "body": { "error": "blocked page" },
+        "cost": null
+      }
+    },
+    "publisher_402": {
+      "kind": "provider",
+      "response": {
+        "ok": false,
+        "status": 402,
+        "code": "publisher_402",
+        "body": { "error": "publisher asks for payment" },
+        "cost": null
+      }
+    },
+    "over_cap": {
+      "kind": "gateway",
+      "error_code": "over_cap",
+      "receipt_outcome": "skipped"
+    }
+  }
+}
