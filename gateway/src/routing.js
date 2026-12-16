@@ -7,6 +7,7 @@ const OPEN = "open";
 const HALF = "half_open";
 const PROBING = "probing";
 const STOP_CODES = new Set(["robots_refused", "rate_limited", "blocked_page", "publisher_402"]);
+const CALLER_ERROR_CODES = new Set(["tenant_oauth_required", "invalid_input"]);
 
 export async function executeTool(ctx) {
   const { db, env, tool, tools, input, app, tenantId, inputSha, clock, secrets } = ctx;
@@ -48,6 +49,27 @@ export async function executeTool(ctx) {
       result = { called: true, ok: false, code: "provider_failed", status: 0, body: null, cost: null };
     }
     const latency = Math.max(0, Date.now() - started);
+    if (!result.ok && CALLER_ERROR_CODES.has(result.code)) {
+      attempts.push({
+        tool_id: candidate.id,
+        provider: candidate.provider,
+        result: "failed",
+        code: result.code,
+      });
+      return {
+        ok: false,
+        stopped: true,
+        cached: false,
+        called: false,
+        body: null,
+        cost: null,
+        answered: null,
+        attempts,
+        pricier: null,
+        status: result.code === "tenant_oauth_required" ? 401 : 400,
+        code: result.code,
+      };
+    }
     await recordHealth(db, candidate, result.ok === true, result.code || (result.ok ? null : "provider_failed"), latency, clock, env);
     attempts.push({
       tool_id: candidate.id,

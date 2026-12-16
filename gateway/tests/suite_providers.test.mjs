@@ -204,6 +204,45 @@ test("gsc.search_analytics uses tenant OAuth token only and never leaks or persi
   assert.equal((await verifyReceipt(value.json.receipt, SECRETS.signing)).ok, true);
 });
 
+test("gsc.search_analytics fails closed with 401 when tenant OAuth is missing and does not trip the shared circuit breaker", async () => {
+  const env = createEnv();
+  let upstreamCalls = 0;
+  env.FETCH = async () => {
+    upstreamCalls += 1;
+    return new Response(JSON.stringify({ rows: [{ keys: ["ok"], clicks: 1 }] }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  for (let i = 1; i <= 4; i += 1) {
+    const missing = await callGateway(env, {
+      method: "POST",
+      path: "/gw/v1/tools/gsc.search_analytics/run",
+      body: runBody({
+        site_url: "https://luminarasuite.com/",
+        start_date: "2026-12-01",
+        end_date: "2026-12-15",
+      }, `gsc-missing-${i}`, "ten_no_auth"),
+    });
+    assert.equal(missing.status, 401);
+    assert.equal(missing.json.error.code, "tenant_oauth_required");
+    assert.equal(upstreamCalls, 0);
+  }
+
+  const valid = await callGateway(env, {
+    method: "POST",
+    path: "/gw/v1/tools/gsc.search_analytics/run",
+    body: runBody({
+      site_url: "https://luminarasuite.com/",
+      start_date: "2026-12-01",
+      end_date: "2026-12-15",
+      oauth_access_token: "ya29.valid-other-tenant-oauth-token-0123456789",
+    }, "gsc-valid-after-missing", "ten_with_auth"),
+  });
+  assert.equal(valid.status, 200);
+  assert.equal(upstreamCalls, 1);
+});
+
 test("browser adapter prefers LUMINARA_BROWSER Cloudflare Service Binding over public fetch", async () => {
   const env = createEnv({ LUMINARA_BROWSER_API_BASE: "" });
   const boundCalls = [];
