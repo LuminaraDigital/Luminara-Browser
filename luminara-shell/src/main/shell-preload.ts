@@ -22,6 +22,7 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
 }
 
 const api: LuminaraShellApi = {
+  remy: (space, request) => ipcRenderer.invoke("remy:control",space,request),
   getSnapshot: () => ipcRenderer.invoke("shell:get-snapshot"),
   syncLayout: (rect: StageLayoutRect) => ipcRenderer.invoke("shell:layout", rect),
   createSpace: (name: string, accent: string) =>
@@ -60,6 +61,10 @@ const api: LuminaraShellApi = {
   takeWheel: () => ipcRenderer.invoke("bot:take-wheel"),
   buildLiveLens: (spaceId: string) => ipcRenderer.invoke("lens:build", { spaceId }),
   lensHistory: (spaceId, action, timestamp) => ipcRenderer.invoke("lens:history", spaceId, action, timestamp),
+  machine: (action, value) => ipcRenderer.invoke("machine:act", action, value),
+  machineInput: inputs => ipcRenderer.invoke("machine:input", inputs),
+  machineFrame: last => ipcRenderer.invoke("machine:frame", last),
+  onMachine: cb => subscribe("machine:state", cb),
   toggleTeachMode: (tabId: string) => ipcRenderer.invoke("skills:toggle-teach", { tabId }),
   saveWebSkill: (name: string, description: string) =>
     ipcRenderer.invoke("skills:save", { name, description }),

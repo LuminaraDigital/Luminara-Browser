@@ -330,7 +330,9 @@ const pubEnc = storeEnc.updateSettings({ provider: "openrouter", apiKey: "sk-or-
 assert.equal(pubEnc.drawerOpen, false);
 storeEnc.recordMemory("work", "https://example.org/first", "First visit", "Private excerpt");
 assert.equal(storeEnc.getMemories().length, 0);
-storeEnc.updateSettings({ railCollapsed: true, drawerOpen: true, rememberPages: true });
+assert.equal(storeEnc.getPublicSettings().homeScene, "Drift");
+assert.throws(() => storeEnc.updateSettings({ homeScene: "unknown" }), /Unknown background/);
+storeEnc.updateSettings({ railCollapsed: true, drawerOpen: true, rememberPages: true, homeScene: "Fjord" });
 storeEnc.recordMemory("work", "https://example.org/path?private=query#fragment", "Visit", "Private excerpt");
 const testCipher = {
   isAvailable: () => true,
@@ -348,6 +350,7 @@ locked.recordMemory("work", "https://example.org/new", "New visit", "");
 locked.createSpace("Locked profile", "#117A5E");
 assert.equal(JSON.parse(fs.readFileSync(stateFile, "utf8")).sealedMemories, sealedBefore);
 const restored = new storeMod.LocalStore(storeDirEnc, testCipher);
+assert.equal(restored.getPublicSettings().homeScene, "Fjord");
 assert.equal(restored.getPublicSettings().drawerOpen, true);
 assert.equal(restored.getPublicSettings().railCollapsed, true);
 assert.equal(restored.getMemories()[0].url, "https://example.org/path");
@@ -576,6 +579,11 @@ delete electronEnv.ELECTRON_RUN_AS_NODE;
 const smokeProfile = path.join(tmpDir, "smoke-profile");
 fs.mkdirSync(path.join(smokeProfile, "luminara-v4-config.json.tmp"), { recursive: true });
 fs.writeFileSync(path.join(smokeProfile, "luminara-v4-config.json.tmp", "smoke-sentinel"), "isolated settings failure fixture");
+electronEnv.LUMINARA_SMOKE_QEMU = path.join(__dirname, "fake-qemu.mjs");
+const machineImage = path.join(smokeProfile, "smoke.iso");
+fs.mkdirSync(path.join(smokeProfile, "machine"));
+fs.writeFileSync(machineImage, "");
+fs.writeFileSync(path.join(smokeProfile, "machine", "profile.json"), JSON.stringify({ schema: "luminara.sandbox/v1", backend: "qemu", image: machineImage }));
 
 const electronResult = await new Promise((resolve, reject) => {
   const child = spawn(electronExe, [rootDir, `--user-data-dir=${smokeProfile}`], {
@@ -588,7 +596,7 @@ const electronResult = await new Promise((resolve, reject) => {
   const killTimer = setTimeout(() => {
     child.kill();
     reject(new Error(`Electron smoke test timed out.\nSTDOUT:\n${stdout}\nSTDERR:\n${stderr}`));
-  }, 25_000);
+  }, 60_000);
 
   child.stdout.on("data", (d) => {
     stdout += d.toString();

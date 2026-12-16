@@ -106,6 +106,7 @@ export class TabManager {
     return this.webContentsToTabId.get(wcId) ?? null;
   }
 
+  public guardResearchTab(id: string, bot: BotProfile): void { this.replayGuards.set(id,bot); }
   public openTab(spaceId: string, url: string, bot: BotProfile | null = null): TabRecord {
     const id = `tab_${crypto.randomUUID().slice(0, 8)}`;
     let title = "New Tab";
@@ -134,6 +135,7 @@ export class TabManager {
 
     const view = this.createWebView(record);
     this.tabs.set(id, { record, view });
+    if (bot?.id === "remy") this.guardResearchTab(id,bot);
     void view.webContents.loadURL(url).catch(() => undefined);
     this.onChanged();
     return { ...record };
@@ -361,9 +363,7 @@ export class TabManager {
       () => this.replayGuards.set(tabId, bot));
   }
 
-  public disposeAll(): void {
-    for (const tabId of Array.from(this.tabs.keys())) this.closeTab(tabId);
-  }
+  public disposeAll(): void { for (const tabId of Array.from(this.tabs.keys())) this.closeTab(tabId); }
 
   private destroyView(entry: LiveTabEntry): void {
     if (this.sharing.target === entry.record.id) this.sharing.revoke();

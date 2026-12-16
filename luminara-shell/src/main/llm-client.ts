@@ -34,6 +34,8 @@ export interface LlmCallOptions {
   history: Array<{ role: "user" | "assistant"; content: string }>;
   userMessage: string;
   signal: AbortSignal;
+  image?: string;
+  researchJson?: boolean;
 }
 
 const METADATA_HOSTS = new Set([
@@ -175,10 +177,11 @@ export async function callLlmProvider(
       body: JSON.stringify({
         model,
         stream: false,
+        ...(opts.researchJson ? {think:false, format:"json", options:{temperature:0,num_predict:350}} : {}),
         messages: [
           { role: "system", content: opts.systemPrompt },
           ...opts.history.slice(-6),
-          { role: "user", content: opts.userMessage }
+          { role: "user", content: opts.userMessage, ...(opts.image ? { images:[opts.image] } : {}) }
         ]
       })
     });

@@ -17,7 +17,7 @@ from typing import Any
 
 from .llm_client import call_llm_completion, luminara_env_config
 from .protocol_security import ContextDesensitizer
-from .search_rank import build_pooled_highlights, score_domain_trust, scrub_search_text, sign_citation_envelope, verify_citation_envelope
+from .search_rank import sanitize_research_result, build_pooled_highlights, score_domain_trust, scrub_search_text, sign_citation_envelope, verify_citation_envelope
 from .tool_discovery import tokenize_identifiers
 
 __all__ = ["SwarmResearchEngine", "verify_claim_bridge", "evaluate_typed_decisions", "build_local_webset"]
@@ -626,4 +626,4 @@ class SwarmResearchEngine:
             out["webset"] = build_local_webset(clean_topic, webset_fields, pooled_docs, signer=self.signer, desensitizer=self.desensitizer)
         if verify_claim:
             out["bridge_verification"] = verify_claim_bridge(verify_claim, pooled_docs, signer=self.signer, desensitizer=self.desensitizer)
-        return self.desensitizer.desensitize_payload(out, level="standard")
+        return sanitize_research_result(out, self.desensitizer, self.signer)

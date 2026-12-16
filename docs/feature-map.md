@@ -21,6 +21,7 @@
 | Luminara Browser CLI | Runtime brand profile overlays (no Chromium rebuild) | `forge brand-profile [--list|--show ID|--write-fork ID]` | `chromium-forge/forge/brand_profiles.py` |
 | Forge Local Daemon | Visible-plan goal runner with approval & human handoff gates | `GET/POST /api/agent/goal-agents` | `chromium-forge/forge/goal_agents.py` |
 | Edge Gateway Worker | Hosted `/v1` & `/v1/exa/*` search/contents/crawl/extract/websets + console | `POST /v1/{search,contents,findSimilar,crawl,extract,websets}`, `GET /console.html` | `cloudflare/src/hosted_api.js`, `cloudflare/src/hosted_do.js`, `cloudflare/src/policy.js`, `cloudflare/public/console.html` |
+| Electron Shell UI | Disposable machine: open a risky download in a sealed, offline QEMU guest; receipt on close | Rail -> Machine (or Ctrl+K "Machine"), "Use <file>", "Start machine" | `luminara-shell/src/main/machine.ts`, `qemu.ts`, `screen.ts`, `machine-guard.ts`, `src/renderer/components/MachineView.tsx` |
 
 ## Repeatable Verify Recipe Across All 4 Repositories
 
@@ -62,6 +63,13 @@
    ```powershell
    npm run typecheck; npm run lint; npm test; npm run build; npm run secrets:check; npx --yes wrangler@4 deploy --dry-run
    ```
+8. `Luminara-Browser` Disposable machine (needs QEMU 11 in `C:\Program Files\qemu`; optional for every other check):
+   ```powershell
+   cd luminara-shell
+   node scripts/test-machine.mjs
+   npm run test:machine:real -- C:\path\to\alpine-standard-3.25.1-x86_64.iso 100
+   ```
+   By hand: download any file, open Machine, choose "Use <file>", pick a Debian Live LXDE ISO, Start, press Enter at the boot menu, open the YOUR FILE drive in the file manager, double-click the file, then Close machine and check the receipt says "Deleted and checked" and `machine/runs` is empty. Results and numbers: `docs/vm-implementation-plan.md`.
 
 ### Cloudflare Edge & v5 Capabilities
 - **Live Edge Portal (`cloudflare/`)**: `https://browser.luminarasuite.com` and `https://luminara-browser-staging.sparkling-fog-be2d.workers.dev` serve the Warm Atelier portal, `/console.html`, `/api/health`, `/llms.txt`, `/llms-full.txt`, `/.well-known/agent.json`, OAuth 2.1 PKCE (`/oauth/*`), Remote MCP (`/mcp`, `McpSessionDO`, adaptive 2-tool prefix over 11 edge catalog tools including `search`, `contents`, `findSimilar`, `crawl`, `extract`, `websets`), Browser Mesh (`/mesh/*`, `BrowserNodeRelay`), and Hosted Search/Crawl/Extract API (`/v1/*` + `/v1/exa/*`, `HostedApiDO`, SSRF + `robots.txt` + `llms.txt` publisher signals + `LUM-SIG-V2` signed citations).

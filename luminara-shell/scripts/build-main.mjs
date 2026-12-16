@@ -24,6 +24,11 @@ await Promise.all([
   }),
   build({
     ...sharedConfig,
+    entryPoints: [path.join(rootDir, "src/main/machine-guard.ts")],
+    outfile: path.join(outDir, "machine-guard.js")
+  }),
+  build({
+    ...sharedConfig,
     entryPoints: [path.join(rootDir, "src/main/shell-preload.ts")],
     outfile: path.join(outDir, "shell-preload.js")
   }),

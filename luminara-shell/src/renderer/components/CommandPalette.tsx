@@ -19,7 +19,7 @@ interface CommandPaletteProps {
   onActivateTab: (tabId: string) => void;
   onOpenUrl: (input: string, spaceId?: string) => void;
   onAskTeam: (prompt: string) => void;
-  onRunAction: (action: "new-tab" | "lens" | "inbox" | "routines" | "settings" | "theme" | "split") => void;
+  onRunAction: (action: "new-tab" | "lens" | "inbox" | "routines" | "machine" | "settings" | "theme" | "split") => void;
   onReplaySkill: (skillId: string) => void;
 }
 
@@ -72,11 +72,12 @@ export function CommandPalette(props: CommandPaletteProps): React.JSX.Element | 
       id: string;
       title: string;
       subtitle: string;
-      action: "new-tab" | "lens" | "inbox" | "routines" | "settings" | "theme" | "split";
+      action: "new-tab" | "lens" | "inbox" | "routines" | "machine" | "settings" | "theme" | "split";
     }> = [
       { id: "act-lens", title: "Open Live Lens comparison table", subtitle: "Compare all tabs in this Space", action: "lens" },
       { id: "act-inbox", title: "Open Approval Inbox", subtitle: "Review Network Mutation Firewall cards", action: "inbox" },
       { id: "act-routines", title: "Open Routines & Taught Skills", subtitle: "24-hour web scheduler and replays", action: "routines" },
+      { id: "act-machine", title: "Open a file in a disposable machine", subtitle: "No network, deletes itself when closed", action: "machine" },
       { id: "act-split", title: "Toggle Split View", subtitle: "Mount two native Chromium views side-by-side", action: "split" },
       { id: "act-theme", title: "Switch Light / Dark / System theme", subtitle: "Warm Atelier Precision palette", action: "theme" },
       { id: "act-settings", title: "AI Setup & Preferences", subtitle: "Local Ollama or encrypted API keys", action: "settings" }

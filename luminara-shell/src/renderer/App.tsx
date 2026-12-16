@@ -313,11 +313,11 @@ export function App(): React.JSX.Element {
               skills={snapshot.skills}
               coPresenceActive={snapshot.coPresence.active}
               onReplaySplash={() => setSplashVisible(true)}
-              onUniversalIntent={(input) =>
-                /^(ask|compare|research|summarize|summarise|explain|plan)\b/i.test(input)
-                  ? sendBotChat(input)
-                  : void openUrlInActiveSpace(input)
-              }
+              agent={{ name: selectedBot.name, busy: chat.isBotLoading(selectedBot.id), mode: botMode }}
+              onAgentMode={setBotMode}
+              onAsk={sendBotChat}
+              homeSettings={snapshot.settings}
+              onSettings={() => setSettingsOpen(true)}
               onOpenUrl={(url) => void openUrlInActiveSpace(url)}
               onActivateTab={(id) => {
                 void window.luminaraShell.activateTab(id);
@@ -415,7 +415,7 @@ export function App(): React.JSX.Element {
         onOpenUrl={(input, spaceId) => void openUrlInActiveSpace(input, spaceId)}
         onAskTeam={(prompt) => sendBotChat(prompt)}
         onRunAction={(action) => {
-          if (action === "lens" || action === "inbox" || action === "routines") openStage(action);
+          if (action === "lens" || action === "inbox" || action === "routines" || action === "machine") openStage(action);
           else if (action === "settings") setSettingsOpen(true);
           else if (action === "theme") void handleCycleTheme();
           else if (action === "split") void handleToggleSplit();

@@ -26,7 +26,7 @@ function linkSummary(key: keyof StackStatusSnapshot["links"], link: StackLinkSta
     if (!link.ok) return "offline";
     return lum > 0 ? `${lum} luminara` : `${link.models?.length ?? 0} models`;
   }
-  return link.state;
+  return link.state.replaceAll("_", " ");
 }
 
 function safeVerifyUrl(raw?: string): string | undefined {

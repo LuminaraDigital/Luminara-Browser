@@ -130,7 +130,7 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
   return (
     <div className="modal-backdrop" onClick={props.onClose} role="dialog" aria-modal="true" aria-label="Setup and preferences">
       <form
-        className="modal-card"
+        className="modal-card settings-dialog"
         style={{ padding: 22, display: "flex", flexDirection: "column", gap: 16 }}
         onClick={(e) => e.stopPropagation()}
         onSubmit={handleSubmit}
@@ -319,7 +319,7 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
           Clear saved page memories
         </button>
         {saveError && <p role="alert" style={{ color: "var(--status-danger)" }}>{saveError}</p>}
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+        <div className="settings-footer">
           <button
             type="button"
             className="btn-ghost"
@@ -332,10 +332,10 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
               }
             }}
           >
-            Skip for now
+            {props.settings.onboardingComplete ? "Cancel" : "Skip for now"}
           </button>
           <button type="submit" className="btn-primary" disabled={saving}>
-            {saving ? "Saving…" : "Save & Start Browsing"}
+            {saving ? "Saving…" : props.settings.onboardingComplete ? "Save changes" : "Save & Start Browsing"}
           </button>
         </div>
       </form>

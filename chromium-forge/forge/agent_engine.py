@@ -26,6 +26,7 @@ from typing import Any
 import urllib.parse
 
 from .action_ledger import ActionLedger, GENESIS_PREV_HASH
+from .fallback_lanes import plan_fallback
 from .cdp_client import CDPBridge, CDPError, PersonControlError, is_internal_browser_url
 from .extractor import (
     build_dom_action_js,
@@ -336,6 +337,9 @@ class BulkEngine:
         handoffs: list[dict[str, Any]] = []
         for item in ordered_items:
             all_rows.extend(item.get("rows", []))
+            lane = plan_fallback(item)
+            if lane:
+                item["next_lane"] = lane
             if item.get("status") == "PAUSED_HUMAN_HANDOFF":
                 handoffs.append(item)
 

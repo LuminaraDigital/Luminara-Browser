@@ -1,7 +1,13 @@
+import { EventEmitter } from "node:events";
 import { session, type IpcMainInvokeEvent, type Session, type WebContents } from "electron";
 import type { PrivacyShieldManager } from "./privacy-shield";
 import type { MutationFirewallManager } from "./mutation-firewall";
 import type { TabRecord } from "../shared/types";
+import { needsIsolation } from "../shared/machine";
+
+export interface FinishedDownload { spaceId: string; path: string; from: string }
+/** Emits "risky" when a download that can run or unpack code finishes. The download itself is untouched. */
+export const finishedDownloads = new EventEmitter();
 
 export const BENIGN_WEB_PERMISSIONS = new Set([
   "fullscreen",
@@ -55,6 +61,12 @@ export function attachSessionGuards(partition: string, deps: SessionGuardDeps): 
     item.once("done", (_doneEv, state) => {
       if (state === "completed") {
         deps.onToast(`Downloaded ${filename}`);
+        const file = item.getSavePath();
+        if (needsIsolation(file)) {
+          let from = "";
+          try { from = new URL(item.getURL()).hostname; } catch { /* blob or data download */ }
+          finishedDownloads.emit("risky", { spaceId: partition.replace("persist:luminara-space-", ""), path: file, from });
+        }
       } else if (state !== "cancelled") {
         deps.onToast(`Download failed: ${filename}`);
       }

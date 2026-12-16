@@ -1,3 +1,4 @@
+import { verifyRemy } from "./smoke-remy";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -44,6 +45,8 @@ export function verifySettingsFailure(shell: WebContents): Promise<boolean> {
     const form = await waitFor('[aria-label="Setup and preferences"] form');
     if (!form) return false;
     const stackCardVisible = Boolean(document.querySelector('[aria-label="Setup and preferences"] .stack-card'));
+    const footer = form.querySelector('.settings-footer').getBoundingClientRect();
+    if (footer.bottom > form.getBoundingClientRect().bottom + 1 || footer.top < form.getBoundingClientRect().top) return false;
     form.requestSubmit();
     let reported = false;
     for (let i = 0; i < 60; i++) {
@@ -80,11 +83,17 @@ function waitForDom(wc: WebContents, condition: string): Promise<void> {
 export async function verifyBrowserFlows(window: BaseWindow, shell: WebContents, store: LocalStore, tabs: TabManager, profile: string): Promise<void> {
   let receivedContext = "";
   const server = createServer(async (request, response) => {
-    if (request.method === "POST" && request.url === "/v1/chat/completions") {
+    if (request.method === "POST" && (request.url === "/v1/chat/completions" || request.url === "/api/chat")) {
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks).toString());
       receivedContext = body.messages.at(-1).content;
+      if (body.messages[0].content.includes("You are Remy, Luminara's research assistant")) {
+        const choices = JSON.parse(receivedContext).choices;
+        const content = JSON.stringify({ index: choices.findIndex((c: {action:string}) => c.action === "Expand"), reason:"Inspect findings" });
+        response.end(JSON.stringify({ message:{content}, choices:[{message:{content}}] }));
+        return;
+      }
       if (body.model.startsWith("vote-")) {
         if (body.model === "vote-fail") { response.writeHead(503); response.end(); return; }
         if (body.model === "vote-wait") { await new Promise(resolve => setTimeout(resolve, 1500)); }
@@ -109,7 +118,7 @@ export async function verifyBrowserFlows(window: BaseWindow, shell: WebContents,
       <button class="duplicate">First match</button><button class="duplicate">Second match</button>
       <form id="form" onsubmit="event.preventDefault(); this.dataset.count = Number(this.dataset.count || 0) + 1">
         <button id="submit">Submit</button>
-      </form>`);
+      </form><details><summary>Study</summary>Result</details><a href="/reference">See evidence</a>`);
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -249,6 +258,7 @@ async function verifyWorkspace(
     provider: "custom", baseUrl: `${origin}/v1`, model: "fixture", drawerOpen: true, rememberPages: true
   })})`);
   store.recordMemory("work", `${origin}/memory`, "Work memory fixture", "");
+  store.recordMemory("research", `${origin}/recall?private=value`, "Local page", "Glacial archive");
   const opened = [];
   for (let i = 1; i <= 7; i++) {
     const tab = tabs.openTab("research", `${origin}/source-${i}${i === 1 ? "?private=fixture-query#fixture-fragment" : ""}`);
@@ -258,12 +268,62 @@ async function verifyWorkspace(
   await waitFor("document.querySelectorAll('.tab-row').length === 7 && document.querySelector('.composer-input')");
   await clickText(".tab-row", "source-1");
   await waitFor("document.querySelector('.drawer-composer summary')?.textContent.includes('1/6')");
+  await verifyRemy(shell, tabs.getTabWebContents(opened[0].id)!, opened[0].id, context, origin);
   await input(".composer-input", "My unsent draft");
   await clickText(".tab-row", "source-2");
   await waitFor("document.querySelector('.tab-row.active')?.textContent.includes('source-2')");
   assert.equal(await js("document.querySelector('.composer-input').value"), "My unsent draft");
   await js(`document.querySelector('[aria-label="New tab"]').click()`);
   await waitFor("document.querySelector('.intent-shell') && document.querySelector('.drawer-composer summary')?.textContent.includes('0/6')");
+  const motionAllowed = await js("matchMedia('(prefers-reduced-motion: no-preference)').matches");
+  assert.equal(await js("document.querySelector('.scenery').getAnimations({subtree:true}).length"), motionAllowed ? 3 : 0);
+  await clickText(".scene-switch button", "Ember");
+  await waitFor("document.querySelector('.scenery').dataset.scene === 'Ember'");
+  assert.equal(await js("document.querySelector('.scenery').getAnimations({subtree:true}).length"), 0);
+  assert.equal(store.getPublicSettings().homeScene, "Ember");
+  assert.equal(await js("document.querySelectorAll('.scenery div').length"), 2);
+  assert.equal(await js("[...document.querySelectorAll('.scenery div')].every(el => getComputedStyle(el).backgroundImage.includes('.webp'))"), true);
+  assert.equal(await js("document.querySelector('.home-scroll').scrollWidth <= document.querySelector('.home-scroll').clientWidth"), true);
+  await clickText(".routes button", "Recall");
+  await input(".intent-shell input", "source-");
+  await waitFor("document.querySelector('.page-list button[aria-current=true]') && document.querySelectorAll('.page-list button').length >= 7");
+  const moveRecall = (key: string) => js(`document.querySelector('.intent-input').dispatchEvent(
+    new KeyboardEvent('keydown', {key: ${JSON.stringify(key)}, bubbles: true}))`);
+  await moveRecall("ArrowDown");
+  await waitFor("document.querySelector('#recall-1').getAttribute('aria-current') === 'true'");
+  await moveRecall("ArrowUp");
+  await waitFor("document.querySelector('#recall-0').getAttribute('aria-current') === 'true'");
+  await input(".intent-shell input", "Work memory fixture");
+  await waitFor("document.querySelector('.launch').disabled && !document.querySelector('.page-list button')");
+  await js("document.querySelector('.intent-shell').requestSubmit()");
+  await input(".intent-shell input", "archive glacial");
+  await waitFor("document.querySelector('.page-list')?.textContent.includes('Local page')");
+  await clickText(".recall-head button", "Export");
+  await waitFor("document.querySelector('.export-notice')");
+  const memoryExport = await js(`(async () => {
+    const original = HTMLAnchorElement.prototype.click;
+    const create = URL.createObjectURL;
+    let bytes;
+    try {
+      HTMLAnchorElement.prototype.click = () => {};
+      URL.createObjectURL = blob => { bytes = blob.text().then(JSON.parse); return create.call(URL, blob); };
+      document.querySelector('.export-notice button').click();
+      return await bytes;
+    } finally { URL.createObjectURL = create; HTMLAnchorElement.prototype.click = original; }
+  })()`);
+  assert.equal(memoryExport.version, 1);
+  assert.deepEqual(memoryExport.pages, store.getMemories().filter(page => page.spaceId === "research"));
+  console.log("[smoke] Recall keyboard navigation, Space isolation and export PASS");
+  await clickText(".routes button", "Web");
+  await input(".intent-shell input", "Compare plans");
+  await waitFor("document.querySelector('.launch').textContent.includes('Go')");
+  await clickText(".routes button", "Ask");
+  await waitFor("document.querySelectorAll('.ask-options input').length === 7");
+  assert.equal(await js("document.querySelector('.ask-options label small').textContent"), new URL(origin).host);
+  await js("document.querySelector('.ask-options input').click()");
+  await waitFor("document.querySelector('.ask-options summary').textContent.includes('1/6')");
+  await clickText(".routes button", "Auto");
+  await waitFor("document.querySelector('.ask-options summary').textContent.includes('0/6')");
   await input(".intent-shell input", "Ask Remy about the workspace fixture");
   await js("document.querySelector('.intent-shell').requestSubmit()");
   await waitFor(`document.querySelector('[aria-label="Stop response"]')`);

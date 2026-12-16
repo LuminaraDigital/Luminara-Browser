@@ -1,3 +1,4 @@
+import { MachineView } from "./MachineView";
 import { triggerDownload } from "../download";
 import React, { useMemo, useState } from "react";
 import type {
@@ -6,18 +7,19 @@ import type {
   LiveLensTable,
   MemoryEntry,
   RoutineItem,
+  SettingsPublic,
   Space,
   StageMode,
   TabRecord,
   WebSkill
 } from "../../shared/types";
-import { DownloadIcon, ReloadIcon, SearchIcon, SparklesIcon } from "./Icons";
-import { LuminaraLogo } from "./LuminaraLogo";
+import { DownloadIcon, ReloadIcon } from "./Icons";
+import { HomeSearch } from "./HomeSearch";
 import { LensHistoryPanel } from "./LensHistoryPanel";
 import { lensReport } from "../lens-report";
 import { InboxView, RoutinesView } from "./InboxRoutinesViews";
 
-interface StageViewsProps {
+export interface StageViewsProps {
   mode: Exclude<StageMode, "web">;
   activeSpace: Space;
   tabs: TabRecord[];
@@ -34,7 +36,11 @@ interface StageViewsProps {
   skills: WebSkill[];
   coPresenceActive?: boolean;
   onReplaySplash?: () => void;
-  onUniversalIntent: (input: string) => void;
+  agent: { name: string; busy: boolean; mode: "plan" | "execute" };
+  onAgentMode: (mode: "plan" | "execute") => void;
+  onAsk: (input: string, sources: string[]) => void;
+  homeSettings: Pick<SettingsPublic, "homeScene" | "rememberPages" | "memoriesLocked" | "encryptionAvailable">;
+  onSettings: () => void;
   onOpenUrl: (url: string) => void;
   onActivateTab: (tabId: string) => void;
   onOpenStage: (mode: StageMode) => void;
@@ -51,16 +57,10 @@ interface StageViewsProps {
   onDeleteSkill: (skillId: string) => void;
 }
 
-const SPEED_DIALS = [
-  { title: "DuckDuckGo", url: "https://duckduckgo.com", note: "Private search" },
-  { title: "Hacker News", url: "https://news.ycombinator.com", note: "Engineering feed" },
-  { title: "Wikipedia", url: "https://en.wikipedia.org", note: "Open reference" },
-  { title: "GitHub", url: "https://github.com", note: "Repositories" }
-];
-
 export function StageViews(props: StageViewsProps): React.JSX.Element {
-  if (props.mode === "home") return <CalmHomeView {...props} />;
+  if (props.mode === "home") return <HomeSearch key={props.activeSpace.id} {...props} />;
   if (props.mode === "lens") return <LiveLensView key={props.activeSpace.id} {...props} />;
+  if (props.mode === "machine") return <MachineView key={props.activeSpace.id} spaceNote={props.activeSpace.name} />;
   if (props.mode === "inbox") {
     return (
       <InboxView
@@ -86,125 +86,6 @@ export function StageViews(props: StageViewsProps): React.JSX.Element {
       onReplaySkill={props.onReplaySkill}
       onDeleteSkill={props.onDeleteSkill}
     />
-  );
-}
-
-function CalmHomeView(props: StageViewsProps): React.JSX.Element {
-  const [intent, setIntent] = useState("");
-  const hour = new Date().getHours();
-  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
-  const spaceTabs = props.tabs.filter((t) => t.spaceId === props.activeSpace.id);
-  const spaceMemories = props.memories.filter((m) => m.spaceId === props.activeSpace.id).slice(0, 6);
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!intent.trim()) return;
-    props.onUniversalIntent(intent.trim());
-    setIntent("");
-  };
-
-  return (
-    <div className="stage-scroll">
-      <div className="home-container">
-        <div style={{ display: "flex", alignItems: "center", gap: 16, marginTop: 12 }}>
-          <LuminaraLogo
-            size={56}
-            variant="hero"
-            interactive
-            animated={props.coPresenceActive}
-            coPresenceActive={props.coPresenceActive}
-            onClick={props.onReplaySplash}
-            title="Move cursor to tilt, or click to preview loading animation"
-            ariaLabel="Luminara Browser emblem, preview loading screen"
-          />
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <span className="kicker">{props.activeSpace.name} Space · Isolated Session</span>
-            <h1 className="display-title">{greeting}. Where shall we explore?</h1>
-            <p style={{ color: "var(--ink-secondary)", maxWidth: "60ch" }}>
-              Type a website, search query, or start with &ldquo;Ask Remy&rdquo; or &ldquo;Compare&rdquo; to work alongside your local team.
-            </p>
-          </div>
-        </div>
-
-        <form className="intent-shell" onSubmit={handleSubmit}>
-          <SearchIcon size={18} color="var(--accent-brand)" />
-          <input
-            className="intent-input"
-            placeholder="Search the web, paste a URL, or ask Remy, Dana, or Pi…"
-            value={intent}
-            onChange={(e) => setIntent(e.target.value)}
-            autoFocus
-          />
-          <button type="submit" className="btn-primary">
-            Go
-          </button>
-        </form>
-
-        {props.pendingApprovals.length > 0 && (
-          <div className="approval-card" style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-            <div>
-              <div style={{ fontWeight: 600 }}>
-                {props.pendingApprovals.length} action waiting for your approval
-              </div>
-              <div style={{ fontSize: 12.5, color: "var(--ink-secondary)" }}>
-                {props.pendingApprovals[0].title}
-              </div>
-            </div>
-            <button type="button" className="btn-primary" onClick={() => props.onOpenStage("inbox")}>
-              Review in Inbox
-            </button>
-          </div>
-        )}
-
-        <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <span className="kicker">Quick Launch</span>
-          <div className="card-grid">
-            {SPEED_DIALS.map((tile) => (
-              <button key={tile.url} type="button" className="speed-tile" onClick={() => props.onOpenUrl(tile.url)}>
-                <span style={{ fontWeight: 600, fontSize: 14 }}>{tile.title}</span>
-                <span style={{ fontSize: 12, color: "var(--ink-secondary)" }}>{tile.note}</span>
-              </button>
-            ))}
-          </div>
-        </section>
-
-        <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span className="kicker">Continue Where You Left Off</span>
-            {spaceTabs.length >= 2 && (
-              <button type="button" className="btn-ghost" onClick={() => props.onOpenStage("lens")}>
-                <SparklesIcon size={13} />
-                <span>Compare in Live Lens</span>
-              </button>
-            )}
-          </div>
-          {spaceTabs.length === 0 && spaceMemories.length === 0 ? (
-            <div className="studio-card" style={{ color: "var(--ink-secondary)" }}>
-              Pages you browse in {props.activeSpace.name} stay isolated in this Space and appear here for instant recall.
-            </div>
-          ) : (
-            <div className="card-grid">
-              {spaceTabs.slice(0, 4).map((tab) => (
-                <button key={tab.id} type="button" className="speed-tile" onClick={() => props.onActivateTab(tab.id)}>
-                  <span style={{ fontWeight: 600, fontSize: 13 }}>{tab.title}</span>
-                  <span className="mono" style={{ color: "var(--ink-muted)", fontSize: 11 }}>
-                    {tab.hibernated ? "Hibernated · 0 MB" : "Live 60fps tab"}
-                  </span>
-                </button>
-              ))}
-              {spaceMemories.slice(0, Math.max(0, 4 - spaceTabs.length)).map((mem) => (
-                <button key={mem.id} type="button" className="speed-tile" onClick={() => props.onOpenUrl(mem.url)}>
-                  <span style={{ fontWeight: 600, fontSize: 13 }}>{mem.title}</span>
-                  <span className="mono" style={{ color: "var(--ink-muted)", fontSize: 11 }}>
-                    {mem.domain}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-        </section>
-      </div>
-    </div>
   );
 }
 

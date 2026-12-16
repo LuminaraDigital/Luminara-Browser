@@ -506,3 +506,22 @@ def build_pooled_highlights(
         "relevance_floor": relevance_floor, "relative_gap": relative_gap,
         "top_score": round(highlights_out[0]["score"], 6) if highlights_out else 0.0,
     }
+
+
+def sanitize_research_result(result: dict[str, Any], desensitizer: ContextDesensitizer,
+                             signer: EphemeralSessionSigner | None) -> dict[str, Any]:
+    """Keep verified receipt bytes when their numeric runs resemble payment cards."""
+    clean = desensitizer.desensitize_payload(result, level="standard")
+    if signer is None:
+        return clean
+    for group in ("highlights", "citations"):
+        for original, public in zip(result.get(group, []), clean.get(group, [])):
+            env = original.get("citation_envelope")
+            scrubbed = public.get("citation_envelope")
+            if not env or not scrubbed or env == scrubbed:
+                continue
+            # Only the internally generated digest and MAC are exempt. Never restore
+            # redacted source fields or re-sign a changed or untrusted payload.
+            candidate = dict(scrubbed, envelope_sha256=env["envelope_sha256"], signature=env["signature"])
+            public["citation_envelope"] = candidate if verify_citation_envelope(candidate, signer)["valid"] else None
+    return clean
