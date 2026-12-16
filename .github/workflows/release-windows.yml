@@ -12,16 +12,38 @@ on:
         required: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   assemble-portable-win64:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check release source and signing configuration
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.release_tag || github.ref_name }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          WINDOWS_SIGNING_ENDPOINT: ${{ vars.WINDOWS_SIGNING_ENDPOINT }}
+          WINDOWS_SIGNING_ACCOUNT: ${{ vars.WINDOWS_SIGNING_ACCOUNT }}
+          WINDOWS_SIGNING_PROFILE: ${{ vars.WINDOWS_SIGNING_PROFILE }}
+          WINDOWS_PUBLISHER_SUBJECT: ${{ vars.WINDOWS_PUBLISHER_SUBJECT }}
+        run: |
+          if ($env:VERSION -cnotmatch '^v[0-9]+[.][0-9]+[.][0-9]+$') { throw 'Expected a release tag' }
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $env:GITHUB_REF -ne 'refs/heads/main') { throw 'Retry from main only' }
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          if ($LASTEXITCODE -ne 0) { throw 'Only main history can be released' }
+          foreach ($key in @('AZURE_CLIENT_ID','AZURE_TENANT_ID','AZURE_SUBSCRIPTION_ID','WINDOWS_SIGNING_ENDPOINT','WINDOWS_SIGNING_ACCOUNT','WINDOWS_SIGNING_PROFILE','WINDOWS_PUBLISHER_SUBJECT')) {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($key))) { throw "Missing $key. See docs/windows-signing.md" }
+          }
 
       - name: Verify retry tag matches the application source
         if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
@@ -30,7 +52,7 @@ jobs:
           RETRY_TAG: ${{ inputs.release_tag }}
         run: |
           if ($env:RETRY_TAG -notmatch '^v[0-9]+[.][0-9]+[.][0-9]+$') { throw "Invalid tag" }
-          git diff --exit-code "refs/tags/$env:RETRY_TAG" HEAD -- . ':!.github/workflows/release-windows.yml' ':!luminara-shell/scripts/package-windows.py'
+          git diff --exit-code "refs/tags/$env:RETRY_TAG" HEAD -- . ':!.github/workflows/release-windows.yml' ':!luminara-shell/scripts/package-windows.py' ':!luminara-shell/scripts/smoke-archive.py' ':!luminara-shell/scripts/windows-release.ps1' ':!docs/windows-signing.md' ':!.github/workflows/ci.yml' ':!luminara-shell/scripts/test-windows-release.ps1'
           if ($LASTEXITCODE -ne 0) { throw "Application differs from release tag" }
 
       - name: Set up Python 3.12
@@ -71,7 +93,6 @@ jobs:
         working-directory: chromium-forge
         env:
           RELEASE_VERSION: ${{ inputs.release_tag || github.ref_name }}
-          LUMINARA_RELEASE_KEY_HEX: ${{ secrets.LUMINARA_RELEASE_KEY_HEX }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
@@ -116,14 +137,6 @@ jobs:
           print("Release zip secret, native host, theme extension & 8-surface UI_KEY scrub verified:", len(names), "entries")
           '@ | python -
           if ($LASTEXITCODE -ne 0) { throw "Release zip audit failed" }
-          $hash = (Get-FileHash -LiteralPath "dist/Luminara-Browser-win64-portable.zip" -Algorithm SHA256).Hash.ToLower()
-          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "dist/SHA256SUMS.txt"), "$hash  Luminara-Browser-win64-portable.zip`n", [System.Text.UTF8Encoding]::new($false))
-          python -m forge sign-manifest --version $env:RELEASE_VERSION --artifact-name Luminara-Browser-win64-portable.zip --artifact-sha256 $hash --out dist/release-manifest.json
-          if ($env:LUMINARA_RELEASE_KEY_HEX) {
-            python -m forge check-updates --manifest dist/release-manifest.json --artifact dist/Luminara-Browser-win64-portable.zip
-          } else {
-            python -m forge check-updates --manifest dist/release-manifest.json --artifact dist/Luminara-Browser-win64-portable.zip --allow-unsigned
-          }
 
       - uses: actions/setup-node@v4
         with:
@@ -144,9 +157,146 @@ jobs:
           node -e "require('electron')"
           python scripts/package-windows.py $env:RELEASE_VERSION
 
+      - name: Stage Windows executables
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+        shell: pwsh
+        run: |
+          New-Item -Type Directory packages | Out-Null
+          Copy-Item chromium-forge/dist/Luminara-Browser-win64-portable.zip,luminara-shell/dist/Luminara-Desktop-win64.zip packages/
+          ./luminara-shell/scripts/windows-release.ps1 extract packages signing-input
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+        with:
+          name: signing-input
+          path: signing-input/*.exe
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+        with:
+          name: unsigned-intermediate
+          path: packages/*.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    needs: assemble-portable-win64
+    if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && inputs.release_tag != '')
+    runs-on: windows-latest
+    environment: windows-signing
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signing-input
+          path: to-sign
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.WINDOWS_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.WINDOWS_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.WINDOWS_SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\to-sign
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-executables
+          path: to-sign/*.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  verify:
+    needs: sign
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: unsigned-intermediate
+          path: packages
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: signed-executables
+          path: signed
+      - name: Verify embedded signatures and timestamps from both final archives
+        shell: pwsh
+        env:
+          WINDOWS_PUBLISHER_SUBJECT: ${{ vars.WINDOWS_PUBLISHER_SUBJECT }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          ./luminara-shell/scripts/windows-release.ps1 assemble packages signed
+          ./luminara-shell/scripts/windows-release.ps1 verify packages verified
+          python luminara-shell/scripts/smoke-archive.py packages/Luminara-Desktop-win64.zip
+      - name: Generate release metadata from signed ZIPs
+        working-directory: chromium-forge
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ inputs.release_tag || github.ref_name }}
+          LUMINARA_RELEASE_KEY_HEX: ${{ secrets.LUMINARA_RELEASE_KEY_HEX }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $name = "Luminara-Browser-win64-portable.zip"
+          $hash = (Get-FileHash "../packages/$name" -Algorithm SHA256).Hash.ToLower()
+          Set-Content ../packages/SHA256SUMS.txt "$hash  $name" -Encoding ascii
+          python -m forge sign-manifest --version $env:RELEASE_VERSION --artifact-name $name --artifact-sha256 $hash --out ../packages/release-manifest.json
+          if ($env:LUMINARA_RELEASE_KEY_HEX) {
+            python -m forge check-updates --manifest ../packages/release-manifest.json --artifact "../packages/$name"
+          } else {
+            # The optional updater HMAC is independent of mandatory Windows signatures.
+            python -m forge check-updates --manifest ../packages/release-manifest.json --artifact "../packages/$name" --allow-unsigned
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-release
+          path: packages/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: verify
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: verified-release
+          path: packages
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: source
+          persist-credentials: false
+      - name: Recheck release bytes before upload
+        shell: pwsh
+        env:
+          WINDOWS_PUBLISHER_SUBJECT: ${{ vars.WINDOWS_PUBLISHER_SUBJECT }}
+        run: |
+          ./source/luminara-shell/scripts/windows-release.ps1 verify packages verified
+          foreach ($sum in @("SHA256SUMS.txt", "Luminara-Desktop-win64.zip.sha256")) {
+            $hash, $file = (Get-Content "packages/$sum" -Raw).Trim() -split '\s+'
+            if ((Get-FileHash "packages/$file" -Algorithm SHA256).Hash -ne $hash) { throw "Invalid checksum for $file" }
+          }
       - name: Publish GitHub Release Assets
         if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: ${{ inputs.release_tag || github.ref_name }}
           fail_on_unmatched_files: true
@@ -156,8 +306,8 @@ jobs:
             Shared-tab tools require Python 3.12 and the Windows py launcher.
             Luminara-Browser-win64-portable.zip is the separate Chromium host.
           files: |
-            luminara-shell/dist/Luminara-Desktop-win64.zip
-            luminara-shell/dist/Luminara-Desktop-win64.zip.sha256
-            chromium-forge/dist/Luminara-Browser-win64-portable.zip
-            chromium-forge/dist/SHA256SUMS.txt
-            chromium-forge/dist/release-manifest.json
+            packages/Luminara-Desktop-win64.zip
+            packages/Luminara-Desktop-win64.zip.sha256
+            packages/Luminara-Browser-win64-portable.zip
+            packages/SHA256SUMS.txt
+            packages/release-manifest.json
