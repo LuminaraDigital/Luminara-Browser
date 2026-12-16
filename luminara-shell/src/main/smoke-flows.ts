@@ -43,11 +43,19 @@ export function verifySettingsFailure(shell: WebContents): Promise<boolean> {
     settings?.click();
     const form = await waitFor('[aria-label="Setup and preferences"] form');
     if (!form) return false;
+    const stackCardVisible = Boolean(document.querySelector('[aria-label="Setup and preferences"] .stack-card'));
     form.requestSubmit();
-    const error = await waitFor('[aria-label="Setup and preferences"] [role="alert"]');
-    const reported = Boolean(error?.textContent.includes('Could not save changes to this profile'));
+    let reported = false;
+    for (let i = 0; i < 60; i++) {
+      const alerts = [...document.querySelectorAll('[aria-label="Setup and preferences"] [role="alert"]')];
+      if (alerts.some((el) => el.textContent?.includes('Could not save changes to this profile'))) {
+        reported = true;
+        break;
+      }
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
     document.querySelector('[aria-label="Close setup"]').click();
-    return reported;
+    return reported && stackCardVisible;
   })()`);
 }
 

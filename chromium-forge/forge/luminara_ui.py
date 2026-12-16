@@ -149,7 +149,7 @@ def build_luminara_newtab_html(
       <div class="card-head">
         <div>
           <div class="card-title" id="onboardTitle">AI Provider Setup</div>
-          <div style="font-size:12.5px;color:var(--ink-1);">Pick a local Ollama model or save an encrypted API key. Everything stays on your device.</div>
+          <div style="font-size:12.5px;color:var(--ink-1);">Pick a local Ollama model, or save an encrypted key. For Luminara AI, create the key in Luminara Suite under Settings, API keys.</div>
         </div>
         <button type="button" class="btn subtle" id="btnDismissOnboard">Close</button>
       </div>
@@ -161,6 +161,7 @@ def build_luminara_newtab_html(
           <label class="field-lbl" for="obProvider">Provider</label>
           <select class="inp-sm" id="obProvider">
             <option value="ollama">Local Ollama</option>
+            <option value="luminara">Luminara AI</option>
             <option value="openrouter">OpenRouter</option>
             <option value="gemini">Google Gemini</option>
             <option value="anthropic">Claude (Anthropic)</option>
@@ -450,7 +451,7 @@ def build_luminara_newtab_html(
       keyInp.disabled = isOllama;
       if (isOllama) document.getElementById('obApiKeyErr').textContent = '';
     }}
-    document.getElementById('obProvider').addEventListener('change', syncProviderFields);
+    document.getElementById('obProvider').addEventListener('change', () => {{ document.getElementById('obModel').value = ''; syncProviderFields(); }});
     document.getElementById('obApiKey').addEventListener('blur', () => {{
       const isOllama = document.getElementById('obProvider').value === 'ollama', val = document.getElementById('obApiKey').value.trim();
       document.getElementById('obApiKeyErr').textContent = (!isOllama && !val && !document.getElementById('obApiKey').placeholder.includes('••••')) ? 'API key is required for this provider.' : '';

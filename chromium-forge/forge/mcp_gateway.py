@@ -23,7 +23,7 @@ import urllib.request
 
 from .agent_tools_v31 import requires_human_ui_key_v31
 from .agent_tools_v5 import MCP_RESOURCES_V5_SPEC
-from .llm_client import call_llm_completion
+from .llm_client import call_llm_completion, luminara_env_config
 from .mcp_specs import (
     APP_VERSION,
     MCP_PROMPTS_SPEC,
@@ -54,8 +54,8 @@ _DEFAULT_GATEWAY_ROLES: dict[str, dict[str, tuple[str, ...]]] = {
     "admin": {"allow": ("*",), "deny": ()},
     "agent": {"allow": ("*",), "deny": ()},
     "operator": {
-        "allow": ("browser_*", "web_*", "discover_*", "deep_*", "verify_*", "cognitive_*", "webmcp_*", "*__*"),
-        "deny": ("browser_vault", "*_delete*"),
+        "allow": ("browser_*", "web_*", "discover_*", "deep_*", "verify_*", "cognitive_*", "webmcp_*", "suite_visibility_check", "lsi_mcp_invoke", "*__*"),
+        "deny": ("browser_vault", "*_delete*", "suite_mcp_invoke"),
     },
     "readonly": {
         "allow": ("browser_list_*", "browser_read_*", "browser_screenshot", "web_search", "web_fetch", "discover_tools"),
@@ -228,6 +228,8 @@ class MCPGateway:
         if not isinstance(msgs, list) or not msgs:
             raise ValueError("sampling/createMessage requires non-empty 'messages' list")
         cfg = self.runtime.team_hub.llm_config.get_runtime_config()
+        if not cfg.get("configured"):
+            cfg = luminara_env_config() or cfg
         if not cfg.get("configured"):
             raise ValueError("sampling_provider_not_configured: configure Ollama or an LLM provider, or attach a host sampling bridge")
         sys_prompt = str(params.get("systemPrompt") or "You are a concise, factual research assistant.")

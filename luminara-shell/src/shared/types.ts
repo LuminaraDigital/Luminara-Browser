@@ -1,6 +1,7 @@
 export type ThemeMode = "light" | "dark" | "system";
 export type SearchEngine = "duckduckgo" | "kagi" | "brave" | "google";
 export type LlmProvider =
+  | "luminara"
   | "ollama"
   | "openrouter"
   | "gemini"
@@ -299,6 +300,10 @@ export interface LuminaraShellApi {
   deleteRoutine: (id: string) => Promise<RoutineItem[]>;
   updateSettings: (patch: SettingsUpdate) => Promise<SettingsPublic>;
   detectOllamaModels: (host?: string) => Promise<{ available: boolean; models: string[] }>;
+  getStackStatus: () => Promise<StackStatusSnapshot>;
+  startSuiteDeviceLogin: () => Promise<SuiteDeviceLoginStart>;
+  pollSuiteDeviceLogin: (deviceCode: string) => Promise<SuiteDeviceLoginPollResult>;
+  openSuiteVerificationUrl: (url: string) => Promise<{ ok: boolean; error?: string }>;
   windowControl: (action: "minimize" | "maximize" | "close") => Promise<void>;
   onSnapshot: (cb: (snapshot: ShellSnapshot) => void) => () => void;
   onApproval: (cb: (card: ApprovalCard) => void) => () => void;
@@ -306,4 +311,47 @@ export interface LuminaraShellApi {
   onRecordedStep: (cb: (step: RecordedStep) => void) => () => void;
   onShortcut: (cb: (event: ShortcutEvent) => void) => () => void;
   onToast: (cb: (message: string) => void) => () => void;
+}
+
+export type StackLinkState = "ready" | "configured" | "not_configured" | "offline" | "down";
+
+export interface StackLinkStatus {
+  ok: boolean;
+  state: StackLinkState;
+  detail?: string;
+  models?: string[];
+  luminaraModels?: string[];
+}
+
+export interface StackStatusSnapshot {
+  ok: boolean;
+  checkedAt: number;
+  links: {
+    suite: StackLinkStatus;
+    ai: StackLinkStatus;
+    browser_mesh: StackLinkStatus;
+    lsi: StackLinkStatus;
+    local_ollama: StackLinkStatus;
+    distill?: StackLinkStatus;
+  };
+}
+
+export interface SuiteDeviceLoginStart {
+  ok: boolean;
+  deviceCode?: string;
+  userCode?: string;
+  verificationUri?: string;
+  verificationUriComplete?: string;
+  interval: number;
+  expiresIn: number;
+  error?: string;
+}
+
+export interface SuiteDeviceLoginPollResult {
+  ok: boolean;
+  state: "approved" | "authorization_pending" | "slow_down" | "denied" | "expired" | "error";
+  saved?: boolean;
+  apiKeyHint?: string;
+  interval?: number;
+  error?: string;
 }

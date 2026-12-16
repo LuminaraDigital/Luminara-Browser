@@ -9,9 +9,11 @@ import os
 from pathlib import Path
 import shutil
 import sys
+import time
 
 from .ab_benchmark import run_ab_benchmark_suite
-from .agent_server import APP_VERSION, run_agent_daemon
+from .agent_server import APP_VERSION, ensure_local_ui_key, run_agent_daemon
+from .agent_team_hub import LLMConfigStore
 from .arch_ratchet import run_architecture_ratchet
 from .benchmark_100x import run_100x_benchmark_suite
 from .benchmark_catalog import configure_catalog_parser, run_catalog
@@ -25,6 +27,7 @@ from .customizer import compile_fork_overlay
 from .desktop_build import build_desktop_host
 from .desktop_installer import get_desktop_status, install_desktop_app, uninstall_desktop_app
 from .frontier_eval import run_frontier_eval_suite
+from .luminara_security import DEFAULT_REDACTOR
 from .mcp_gateway import run_mcp_stdio
 from .mesh_bridge import DEFAULT_MESH_HUB_URL, get_mesh_status, pair_mesh_node, run_mesh_node
 from .models import ForkProfile
@@ -34,7 +37,19 @@ from .plugin_validator import validate_all_repo_plugins
 from .portable import assemble_portable_distribution
 from .rea_harvester import harvest_perplexity_rea_evidence
 from .studio import run_studio_server
-from .suite_bridge import DEFAULT_SUITE_URL, suite_health, suite_mcp_call, suite_mcp_list_tools, suite_probe_crawl
+from .suite_bridge import (
+    DEFAULT_LSI_URL,
+    DEFAULT_SUITE_URL,
+    lsi_mcp_call,
+    lsi_mcp_list_tools,
+    stack_status,
+    suite_device_login_poll,
+    suite_device_login_start,
+    suite_health,
+    suite_mcp_call,
+    suite_mcp_list_tools,
+    suite_probe_crawl,
+)
 from .updater import canonical_manifest_bytes, load_manifest_source, sign_release_manifest, verify_release_manifest
 from .verifier import run_rea_verification_suite
 
@@ -103,6 +118,19 @@ def export_windows_overlay(profile: ForkProfile, core_repo: Path, win_repo: Path
             series_file.write_text("\n".join(existing_series) + "\n", encoding=ENCODING, newline="\n")
 
     return {k: str(v) for k, v in compiled.items()}
+
+
+def _resolve_cli_suite_key(forge_root: Path, explicit: str = "") -> str:
+    if explicit.strip():
+        return explicit.strip()
+    try:
+        ui_key = ensure_local_ui_key(forge_root)
+        cfg = LLMConfigStore(forge_root / "outputs", ui_key, redactor=DEFAULT_REDACTOR).get_runtime_config()
+        if isinstance(cfg, dict) and cfg.get("provider") == "luminara" and str(cfg.get("api_key") or "").strip():
+            return str(cfg["api_key"]).strip()
+    except Exception:  # noqa: BLE001
+        pass
+    return os.environ.get("LUMINARA_SUITE_API_KEY", "").strip()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -251,12 +279,30 @@ def main(argv: list[str] | None = None) -> int:
     p_sstat.add_argument("--suite-url", default=DEFAULT_SUITE_URL)
     p_sstat.add_argument("--probe-url", default=None)
 
-    p_scall = sub.add_parser("suite-call", parents=[sub_common], help="Invoke a Luminara Suite MCP tool (POST /mcp)")
+    p_scall = sub.add_parser("suite-call", parents=[sub_common], help="Invoke a Luminara Suite MCP tool (POST /api/mcp)")
     p_scall.add_argument("--suite-url", default=DEFAULT_SUITE_URL)
     p_scall.add_argument("--api-key", default=os.environ.get("LUMINARA_SUITE_API_KEY", ""))
     p_scall.add_argument("--tool", default=None)
     p_scall.add_argument("--args-json", default="{}")
     p_scall.add_argument("--list-tools", action="store_true")
+
+    p_slogin = sub.add_parser("suite-login", parents=[sub_common], help="Sign in to Luminara Suite via RFC 8628 Device Flow and save encrypted key")
+    p_slogin.add_argument("--suite-url", default=DEFAULT_SUITE_URL)
+    p_slogin.add_argument("--client-name", default="Luminara Browser")
+    p_slogin.add_argument("--scope", default="mcp:free inference:free")
+    p_slogin.add_argument("--no-save", action="store_true")
+
+    p_lcall = sub.add_parser("lsi-call", parents=[sub_common], help="Invoke an LSI MCP tool (POST /mcp)")
+    p_lcall.add_argument("--lsi-url", default=DEFAULT_LSI_URL)
+    p_lcall.add_argument("--tool", default=None)
+    p_lcall.add_argument("--args-json", default="{}")
+
+    p_stack = sub.add_parser("stack-status", parents=[sub_common], help="Check Suite, hosted AI, Browser Mesh, LSI and local Ollama")
+    p_stack.add_argument("--suite-url", default=DEFAULT_SUITE_URL)
+    p_stack.add_argument("--lsi-url", default=DEFAULT_LSI_URL)
+    p_stack.add_argument("--hub", default=DEFAULT_MESH_HUB_URL)
+    p_stack.add_argument("--distill-url", default=os.environ.get("LUMINARA_DISTILL_URL", ""))
+    p_stack.add_argument("--skip-ai-probe", action="store_true")
 
     args = parser.parse_args(argv)
     if args.command == "shell-bridge":
@@ -518,7 +564,6 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if rep.get("ok") else 1
 
     if args.command == "mesh-connect":
-        from .agent_server import ensure_local_ui_key
         run_mesh_node(
             forge_root,
             agent_url=args.agent_url,
@@ -538,12 +583,63 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if rep.get("ok") else 1
 
     if args.command == "suite-call":
+        key = _resolve_cli_suite_key(forge_root, args.api_key)
         if args.list_tools or not args.tool:
-            rep = suite_mcp_list_tools(api_key=args.api_key, suite_url=args.suite_url)
+            rep = suite_mcp_list_tools(api_key=key, suite_url=args.suite_url)
         else:
-            rep = suite_mcp_call(args.tool, json.loads(args.args_json), api_key=args.api_key, suite_url=args.suite_url)
+            rep = suite_mcp_call(args.tool, json.loads(args.args_json), api_key=key, suite_url=args.suite_url)
         print(json.dumps(rep, indent=2))
         return 0 if rep.get("ok") else 1
+
+    if args.command == "suite-login":
+        started = suite_device_login_start(suite_url=args.suite_url, client_name=args.client_name, scope=args.scope)
+        if not started.get("ok"):
+            print(json.dumps(started, indent=2))
+            return 1
+        print(f"Open: {started.get('verification_uri_complete') or started.get('verification_uri')}", flush=True)
+        print(f"Code: {started.get('user_code')}", flush=True)
+        interval = max(1, int(started.get("interval") or 5))
+        deadline = time.monotonic() + max(30, int(started.get("expires_in") or 600))
+        while time.monotonic() < deadline:
+            time.sleep(interval)
+            polled = suite_device_login_poll(str(started["device_code"]), suite_url=args.suite_url)
+            if polled.get("ok") and polled.get("access_token"):
+                tok = str(polled["access_token"])
+                DEFAULT_REDACTOR.register_secret(tok)
+                if not args.no_save:
+                    ui_key = ensure_local_ui_key(forge_root)
+                    LLMConfigStore(forge_root / "outputs", ui_key, redactor=DEFAULT_REDACTOR).save_config(
+                        {"provider": "luminara", "api_key": tok}
+                    )
+                print(json.dumps({k: v for k, v in polled.items() if k != "access_token"} | {"saved": not args.no_save}, indent=2))
+                return 0
+            state = polled.get("state")
+            if state == "slow_down":
+                interval = max(interval + 5, int(polled.get("interval") or interval + 5))
+                continue
+            if state == "authorization_pending":
+                continue
+            print(json.dumps(polled, indent=2))
+            return 1
+        print(json.dumps({"ok": False, "state": "expired", "detail": "Timed out waiting for approval"}, indent=2))
+        return 1
+
+    if args.command == "lsi-call":
+        rep = lsi_mcp_call(args.tool, json.loads(args.args_json), lsi_url=args.lsi_url) if args.tool else lsi_mcp_list_tools(lsi_url=args.lsi_url)
+        print(json.dumps(rep, indent=2))
+        return 0 if rep.get("ok") else 1
+
+    if args.command == "stack-status":
+        rep = stack_status(
+            api_key=_resolve_cli_suite_key(forge_root),
+            hub_url=args.hub,
+            suite_url=args.suite_url,
+            lsi_url=args.lsi_url,
+            distill_url=args.distill_url,
+            probe_ai=not bool(args.skip_ai_probe),
+        )
+        print(json.dumps(rep, indent=2))
+        return 0 if rep["ok"] else 1
 
     return 1
 

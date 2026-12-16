@@ -390,7 +390,13 @@ export class BrowserNodeRelay extends DurableObject {
     }
 
     if (tags.includes("viewer")) {
-      if (parsed.type === "input" || parsed.type === "takeover" || parsed.type === "approve_mutation" || parsed.type === "select_bot") {
+      if (
+        parsed.type === "input" ||
+        parsed.type === "takeover" ||
+        parsed.type === "resume_from_takeover" ||
+        parsed.type === "approve_mutation" ||
+        parsed.type === "select_bot"
+      ) {
         for (const nodeWs of this.ctx.getWebSockets("node")) {
           try {
             nodeWs.send(JSON.stringify(parsed));

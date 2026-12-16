@@ -25,6 +25,7 @@ import {
 } from "./bot-brain";
 import type { TabManager } from "./tab-manager";
 import { isTrustedShellSender } from "./session-guards";
+import { registerStackIpc } from "./stack-ipc";
 
 export const IDLE_COPRESENCE: CoPresenceState = {
   active: false,
@@ -421,18 +422,15 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
     detectOllamaModels(host || ctx.store.getPublicSettings().ollamaHost)
   );
 
-  handleShell(
-    "window:control",
-    (_ev, { action }: { action: "minimize" | "maximize" | "close" }) => {
-      const win = ctx.getWindow();
-      if (!win || win.isDestroyed()) return;
-      if (action === "minimize") win.minimize();
-      else if (action === "maximize") {
-        if (win.isMaximized()) win.unmaximize();
-        else win.maximize();
-      } else if (action === "close") win.close();
-    }
-  );
+  handleShell("window:control", (_ev, { action }: { action: "minimize" | "maximize" | "close" }) => {
+    const win = ctx.getWindow();
+    if (!win || win.isDestroyed()) return;
+    if (action === "minimize") win.minimize();
+    else if (action === "maximize") win.isMaximized() ? win.unmaximize() : win.maximize();
+    else if (action === "close") win.close();
+  });
+
+  registerStackIpc(ctx, handleShell);
 
   ipcMain.on("web:recorded-step", (ev, rawStep: Partial<RecordedStep>) => {
     const st = ctx.getState();

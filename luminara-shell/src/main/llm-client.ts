@@ -5,11 +5,11 @@ import ipaddr from "ipaddr.js";
 
 export function permittedResolution(host: string, address: string): boolean {
   const range = ipaddr.process(address).range();
-  return host.toLowerCase() === "localhost" ? range === "loopback" : range === "unicast";
+  return isLoopbackHost(host) ? range === "loopback" : range === "unicast";
 }
 
 // Validate the addresses returned to the socket itself so a second lookup cannot change the destination.
-const endpointAgent = new Agent({ connect: { lookup(host, options, callback) {
+export const endpointAgent = new Agent({ connect: { lookup(host, options, callback) {
   lookup(host, { ...options, all: true }, (error, addresses) => {
     if (error) return callback(error, "", 0);
     if (!addresses.length || addresses.some(a => !permittedResolution(host, a.address))) {
@@ -19,6 +19,10 @@ const endpointAgent = new Agent({ connect: { lookup(host, options, callback) {
     else callback(null, addresses[0].address, addresses[0].family);
   });
 } } });
+
+const LUMINARA_ENDPOINT = "https://luminarasuite.com/api/providers/luminara/v1/chat/completions";
+export const SECRET_REDACT_RE =
+  /(Bearer\s+[A-Za-z0-9._-]+|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|(?:sk-|lm_live_|lm_dev_)[A-Za-z0-9_-]{10,}|ghp_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{20,}|\b(?:\d[ -]*?){13,16}\b)/g;
 
 export interface LlmCallOptions {
   provider: LlmProvider;
@@ -80,8 +84,29 @@ export function validateEndpointUrl(raw: string): URL {
 
 async function readErrorSnippet(res: Response): Promise<string> {
   try {
-    const txt = (await res.text()).replace(/\s+/g, " ").trim();
-    return txt ? ` — ${txt.slice(0, 180)}` : "";
+    const raw = await res.text();
+    try {
+      const parsed = JSON.parse(raw) as {
+        code?: string;
+        reason?: string;
+        error?: string | { code?: string; reason?: string; message?: string; confirmation_token?: string };
+      };
+      const errObj = typeof parsed.error === "object" && parsed.error ? parsed.error : undefined;
+      const code = String(errObj?.code ?? parsed.code ?? "").trim();
+      const reason = String(
+        errObj?.reason ?? errObj?.message ?? parsed.reason ?? (typeof parsed.error === "string" ? parsed.error : "")
+      )
+        .replace(SECRET_REDACT_RE, "[REDACTED]")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (code || reason) {
+        return `: ${code ? `[${code}] ` : ""}${reason.slice(0, 180)}`.trimEnd();
+      }
+    } catch {
+      // Non-JSON upstream error body; fall back to clean text snippet.
+    }
+    const txt = raw.replace(SECRET_REDACT_RE, "[REDACTED]").replace(/\s+/g, " ").trim();
+    return txt ? `: ${txt.slice(0, 180)}` : "";
   } catch {
     return "";
   }
@@ -115,10 +140,14 @@ export async function detectOllamaModels(
     const res = await fetch(`${base}/api/tags`, { dispatcher: endpointAgent, redirect: "error", signal: AbortSignal.timeout(1800) });
     if (!res.ok) return { available: false, models: [] };
     const data = (await res.json()) as { models?: Array<{ name?: string }> };
-    return {
-      available: true,
-      models: (data.models ?? []).map((m) => m.name ?? "").filter(Boolean)
-    };
+    const models = (data.models ?? [])
+      .map((m) => (m.name ?? "").trim())
+      .filter(Boolean)
+      .sort((a, b) => {
+        const rank = (s: string) => (/^luminara-(code|mini|pro)/i.test(s) ? 0 : 1);
+        return rank(a) - rank(b);
+      });
+    return { available: true, models };
   } catch {
     return { available: false, models: [] };
   }
@@ -225,7 +254,14 @@ export async function callLlmProvider(
   }
 
   let endpoint = "https://api.openai.com/v1/chat/completions";
-  if (opts.provider === "openrouter") {
+  if (opts.provider === "luminara") {
+    if (opts.baseUrl.trim()) {
+      const cleanBase = validateEndpointUrl(opts.baseUrl).toString().replace(/\/+$/, "");
+      endpoint = cleanBase.endsWith("/chat/completions") ? cleanBase : `${cleanBase}/chat/completions`;
+    } else {
+      endpoint = LUMINARA_ENDPOINT;
+    }
+  } else if (opts.provider === "openrouter") {
     endpoint = "https://openrouter.ai/api/v1/chat/completions";
   } else if (opts.provider === "custom") {
     if (!opts.baseUrl.trim()) return null;
@@ -235,10 +271,10 @@ export async function callLlmProvider(
   }
 
   if (opts.provider !== "custom" && !opts.apiKey) return null;
-  const model =
-    opts.model || (opts.provider === "openrouter" ? "anthropic/claude-3.5-sonnet" : "gpt-4o-mini");
+  const defaults: Partial<Record<LlmProvider, string>> = { luminara: "luminara-code", openrouter: "anthropic/claude-3.5-sonnet" };
+  const model = opts.model || defaults[opts.provider] || "gpt-4o-mini";
 
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const headers: Record<string, string> = { "Content-Type": "application/json", "User-Agent": "LuminaraBrowser/5.0" };
   if (opts.apiKey) headers.Authorization = `Bearer ${opts.apiKey}`;
 
   const res = await fetch(endpoint, {
@@ -249,6 +285,7 @@ export async function callLlmProvider(
     signal: opts.signal,
     body: JSON.stringify({
       model,
+      ...(opts.provider === "luminara" ? { reasoning_effort: "none", max_tokens: 900 } : {}),
       messages: [
         { role: "system", content: opts.systemPrompt },
         ...opts.history.slice(-6),

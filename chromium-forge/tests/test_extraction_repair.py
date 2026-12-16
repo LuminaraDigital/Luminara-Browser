@@ -127,7 +127,7 @@ class BoundedProviderTests(unittest.TestCase):
                 self.assertEqual(post.call_args.kwargs["max_bytes"], 65536)
 
     def test_response_byte_limit_and_no_hidden_retries(self):
-        with patch("forge.llm_client._NO_REDIRECT_OPENER.open", return_value=io.BytesIO(b"a" * 65537)):
+        with patch("forge.llm_client.NO_REDIRECT_OPENER.open", return_value=io.BytesIO(b"a" * 65537)):
             with self.assertRaisesRegex(ValueError, "byte budget"):
                 self.complete("openai")
         with patch("forge.llm_client._post_json_no_redirect", side_effect=HTTPError("", 400, "", {}, None)) as post:

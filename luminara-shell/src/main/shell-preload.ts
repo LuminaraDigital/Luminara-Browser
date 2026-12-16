@@ -69,6 +69,12 @@ const api: LuminaraShellApi = {
   deleteRoutine: (id: string) => ipcRenderer.invoke("routines:delete", { id }),
   updateSettings: (patch: SettingsUpdate) => ipcRenderer.invoke("settings:update", patch),
   detectOllamaModels: (host?: string) => ipcRenderer.invoke("settings:detect-ollama", { host }),
+  getStackStatus: () => ipcRenderer.invoke("stack:status"),
+  startSuiteDeviceLogin: () => ipcRenderer.invoke("stack:suite-device-start"),
+  pollSuiteDeviceLogin: (deviceCode: string) =>
+    ipcRenderer.invoke("stack:suite-device-poll", { deviceCode }),
+  openSuiteVerificationUrl: (url: string) =>
+    ipcRenderer.invoke("stack:open-suite-verification", { url }),
   windowControl: (action: "minimize" | "maximize" | "close") =>
     ipcRenderer.invoke("window:control", { action }),
   onSnapshot: (cb: (snapshot: ShellSnapshot) => void) =>

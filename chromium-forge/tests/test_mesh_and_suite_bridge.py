@@ -83,7 +83,7 @@ class _MockRelayHTTP(http.server.BaseHTTPRequestHandler):
                 },
             )
             return
-        if self.path == "/mcp":
+        if self.path == "/api/mcp":
             method = body.get("method")
             if method == "tools/list":
                 self._send(200, {"jsonrpc": "2.0", "id": 1, "result": {"tools": [{"name": "browse_observe"}]}})
@@ -115,6 +115,9 @@ class _MockRelayHTTP(http.server.BaseHTTPRequestHandler):
             return
         if self.path == "/api/agent/act":
             self._send(200, {"ok": True, "receipt": {"receipt_id": "LUM-1B-nav"}})
+            return
+        if self.path in ("/api/agent/v1/extract", "/api/agent/v1/assist", "/api/agent/v1/scrape"):
+            self._send(200, {"ok": True, "path": self.path, "received": body, "receipt_id": "LUM-3-xyz"})
             return
         if self.path in ("/api/agent/close", "/api/agent/desktop/takeover"):
             self._send(200, {"ok": True})
@@ -204,10 +207,36 @@ class MeshAndSuiteBridgeTests(unittest.TestCase):
                 self.assertEqual(audit["measurementStatus"], "measured")
                 self.assertEqual(audit["screenshot_base64"], "ZmFrZQ==")
 
-                # Verify Hob Inline & Spill (> 64 KiB)
+                no_shot = disp.dispatch("rendered_audit", {"url": "https://example.com", "include_screenshot": False})
+                self.assertEqual(no_shot["measurementStatus"], "measured")
+                self.assertIsNone(no_shot["screenshot_base64"])
+
+                # Repair routes to /api/agent/v1/assist with mode="repair" and strips projectId/repair
+                rep = disp.dispatch("repair", {"target_id": "tab_1", "schema": {"type": "object"}, "evidence": [], "projectId": "p1", "repair": True})
+                self.assertTrue(rep["ok"])
+                self.assertEqual(rep["path"], "/api/agent/v1/assist")
+                self.assertEqual(rep["received"]["mode"], "repair")
+                self.assertNotIn("projectId", rep["received"])
+
+                # Scrape with schema strips projectId and routes to /api/agent/v1/extract
+                scr = disp.dispatch("scrape", {"urls": ["https://example.com"], "schema": {"type": "object"}, "projectId": "p1"})
+                self.assertTrue(scr["ok"])
+                self.assertEqual(scr["path"], "/api/agent/v1/extract")
+                self.assertNotIn("projectId", scr["received"])
+
+                # HTTP RPC select_bot switches active bot cleanly and rejects unknown bot IDs
+                sb = disp.dispatch("select_bot", {"bot_id": "vision"})
+                self.assertEqual(sb["botId"], "vision")
+                self.assertEqual(disp.active_bot_id, "vision")
+                with self.assertRaises(ValueError):
+                    disp.dispatch("select_bot", {"bot_id": "nonexistent-bot"})
+
+                # Verify Hob Inline & Spill (> 64 KiB) + fetch_spill recovery
                 large = disp._with_report({"ok": True, "blob": "X" * 70000}, summary="Large payload")
                 self.assertTrue(large["spilled"])
                 self.assertTrue((root / "outputs" / "mesh_spill" / f"{large['spill_id']}.json").is_file())
+                fetched_spill = disp.dispatch("fetch_spill", {"spill_id": large["spill_id"]})
+                self.assertEqual(len(fetched_spill["blob"]), 70000)
 
                 # Verify takeover blocks session_act
                 tk = disp.dispatch("takeover", {})

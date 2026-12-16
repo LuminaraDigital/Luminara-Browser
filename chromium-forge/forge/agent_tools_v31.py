@@ -144,6 +144,8 @@ def requires_human_ui_key_v31(tool_name: str, args: dict[str, Any]) -> bool:
         return True
     if t_name == "browser_playbooks" and act == "delete":
         return True
+    if t_name == "suite_mcp_invoke":
+        return True
     if t_name == "browser_monitors":
         if act in ("delete", "rollback_playbook"):
             return True

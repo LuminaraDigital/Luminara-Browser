@@ -8,6 +8,7 @@ import type {
   ThemeMode
 } from "../../shared/types";
 import { CloseIcon, LuminaraMark, ReloadIcon } from "./Icons";
+import { LuminaraStackCard } from "./LuminaraStackCard";
 
 interface OnboardingModalProps {
   open: boolean;
@@ -20,6 +21,7 @@ interface OnboardingModalProps {
 
 const PROVIDERS: Array<{ id: LlmProvider; label: string; defaultModel: string }> = [
   { id: "ollama", label: "Local Ollama", defaultModel: "" },
+  { id: "luminara", label: "Luminara AI", defaultModel: "luminara-code" },
   { id: "openrouter", label: "OpenRouter", defaultModel: "anthropic/claude-3.5-sonnet" },
   { id: "gemini", label: "Google Gemini", defaultModel: "gemini-2.0-flash" },
   { id: "anthropic", label: "Anthropic Claude", defaultModel: "claude-sonnet-4-5" },
@@ -83,6 +85,7 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
 
   const handleProviderChange = (next: LlmProvider) => {
     setProvider(next);
+    if (next !== "custom") setBaseUrl("");
     if (next === "ollama") {
       setModel(ollamaStatus.models[0] ?? "");
     } else if (next === "custom") {
@@ -112,7 +115,7 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
         searchEngine,
         provider,
         model,
-        baseUrl,
+        baseUrl: provider === "custom" ? baseUrl : "",
         ollamaHost,
         apiKey: !clearApiKey && apiKey.trim() ? apiKey.trim() : undefined,
         clearApiKey,
@@ -278,10 +281,26 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
                         : "Paste key (kept in RAM for this session only)"
                   }
                 />
+                {provider === "luminara" && (
+                  <p style={{ fontSize: 12, color: "var(--ink-secondary)" }}>
+                    Create a key in Luminara Suite under Settings, API keys. Usage counts toward your Suite plan.
+                  </p>
+                )}
               </div>
             </>
           )}
         </div>
+
+        <LuminaraStackCard
+          open={props.open}
+          onSuiteConnected={() => {
+            setProvider("luminara");
+            setModel("luminara-code");
+            setBaseUrl("");
+            setApiKey("");
+            setClearApiKey(false);
+          }}
+        />
 
         <label className="studio-card" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, cursor: "pointer" }}>
           <div>

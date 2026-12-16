@@ -14,7 +14,7 @@ import type {
 } from "../shared/types";
 import { loadBotProfiles } from "./pibot-roles";
 import { MAX_CHAT_SOURCES } from "../shared/types";
-import { callLlmProvider, detectOllamaModels, validateEndpointUrl } from "./llm-client";
+import { callLlmProvider, detectOllamaModels, SECRET_REDACT_RE, validateEndpointUrl } from "./llm-client";
 
 export { loadBotProfiles, detectOllamaModels, validateEndpointUrl };
 
@@ -33,8 +33,7 @@ export interface PageSnapshot {
   hibernated: boolean;
 }
 
-const STEP_SECRET_RE =
-  /(Bearer\s+[A-Za-z0-9._-]+|sk-[A-Za-z0-9_-]{10,}|ghp_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{20,}|\b(?:\d[ -]*?){13,16}\b)/g;
+const STEP_SECRET_RE = SECRET_REDACT_RE;
 
 export function validateHttpUrl(raw: string): string {
   const trimmed = raw.trim();
