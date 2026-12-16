@@ -78,6 +78,7 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
   ): void {
     ipcMain.handle(channel, (ev, ...args) => {
       if (!isTrustedShellSender(ev, ctx.getShellView()?.webContents, ctx.shellDocumentUrl)) throw new Error("Unauthorized IPC sender");
+      if (channel.startsWith("spaces:") || ["tabs:activate","tabs:close","tabs:open","tabs:navigate"].includes(channel)) remy.stop();
       return fn(ev, ...(args as A));
     });
   }
@@ -279,6 +280,7 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
   );
 
   handleShell("bot:take-wheel", async () => {
+    remy.stop();
     ctx.getTabManager().sharing.revoke();
     const active = replay;
     if (active) {
@@ -291,7 +293,7 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
 
   registerCouncil(ctx, handleShell);
   registerLensIpc(ctx, handleShell);
-  registerMachineIpc(ctx, handleShell);
+  const remy = registerMachineIpc(ctx, handleShell);
 
   handleShell("skills:toggle-teach", (_ev, { tabId }: { tabId: string }) => {
     const st = ctx.getState();
@@ -336,6 +338,7 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
   });
 
   handleShell("skills:replay", async (_ev, { skillId, tabId }: { skillId: string; tabId: string }) => {
+    remy.stop();
     const skill = ctx.store.getSkills().find((s) => s.id === skillId);
     if (!skill) return { ok: false, message: "Skill not found." };
     const tabs = ctx.getTabManager();

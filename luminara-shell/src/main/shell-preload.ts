@@ -22,6 +22,7 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
 }
 
 const api: LuminaraShellApi = {
+  remy: (space, request) => ipcRenderer.invoke("remy:control",space,request),
   getSnapshot: () => ipcRenderer.invoke("shell:get-snapshot"),
   syncLayout: (rect: StageLayoutRect) => ipcRenderer.invoke("shell:layout", rect),
   createSpace: (name: string, accent: string) =>

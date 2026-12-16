@@ -1,4 +1,5 @@
 import { sourceHost } from "../recall";
+import { RemyPanel } from "./RemyPanel";
 import { CouncilPanel } from "./CouncilPanel";
 import { triggerDownload } from "../download";
 import React, { useEffect, useRef, useState } from "react";
@@ -43,6 +44,7 @@ interface TeamDrawerProps {
 }
 
 export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
+  const [operator,setOperator]=useState(false);
   const [council, showCouncil] = useState(false);
   const { draft, onDraftChange } = props;
   const [sources, setSources] = useState<string[]>(props.activeTab ? [props.activeTab.id] : []);
@@ -51,8 +53,8 @@ export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!council) scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [props.messages.length, props.loading, council]);
+    if (!council && !operator) scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+  }, [props.messages.length, props.loading, council, operator]);
 
   const submitDraft = () => {
     const text = draft.trim();
@@ -121,7 +123,7 @@ export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
               key={bot.id}
               type="button"
               className={`space-pill ${bot.id === props.selectedBot.id ? "active" : ""}`}
-              onClick={() => props.onSelectBot(bot.id)}
+              onClick={() => { setOperator(false); props.onSelectBot(bot.id); }}
               style={{ flexShrink: 0 }}
             >
               <span className="color-dot" style={{ background: bot.color }} />
@@ -135,15 +137,19 @@ export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
             type="button"
             className="pill"
             onClick={() => props.onSend("Summarise the selected pages with key takeaways and caveats.", selectedSources.map(tab => tab.id))}
-            disabled={props.loading || council}
+            disabled={props.loading || council || operator}
           >
             Summarize
           </button>
           <button type="button" className="pill" onClick={props.onQuickCompare}>
             Compare open tabs
           </button>
+          {props.selectedBot.id === "remy" && <button type="button" className="pill" aria-pressed={operator}
+            disabled={props.loading && !operator} onClick={() => { showCouncil(false); setOperator(!operator); scrollRef.current?.scrollTo(0,0); }}>
+            {operator ? "Back to chat" : "Browser & computer"}
+          </button>}
           <button type="button" className="pill" disabled={props.loading && !council} aria-pressed={council}
-            onClick={() => { showCouncil(!council); scrollRef.current?.scrollTo(0, 0); }}>
+            onClick={() => { setOperator(false); showCouncil(!council); scrollRef.current?.scrollTo(0, 0); }}>
             {council ? "Back to chat" : "Model Council"}
           </button>
           <button type="button" className="pill" onClick={props.onQuickWorktree}>
@@ -197,6 +203,8 @@ export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
           </div>
         ))}
 
+        {operator && props.selectedBot.id === "remy" && <RemyPanel key={props.spaceId} space={props.spaceId}
+          active={props.activeTab} settings={props.settings} draft={draft} mode={props.mode} />}
         {council && <CouncilPanel key={props.spaceId} space={props.spaceId} tabs={props.sourceTabs}
           selected={selectedSources.map(t => t.id)} settings={props.settings} draft={draft} />}
         {props.messages.length === 0 ? (

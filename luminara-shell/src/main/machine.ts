@@ -290,6 +290,10 @@ export class MachineManager {
     try { if (fs.statSync(overlay).size > MAX_OVERLAY_BYTES) void this.stop("storage limit"); } catch { /* disc images have no overlay */ }
   }
 
+  isRunning(spaceId: string, session: number): boolean {
+    return this.run?.spaceId === spaceId && this.run.phase === "running" && this.run.startedAt === session;
+  }
+
   private owned(spaceId: string): Run {
     if (this.run?.spaceId !== spaceId || this.run.phase !== "running") throw new Error("No machine is open in this Space.");
     return this.run;

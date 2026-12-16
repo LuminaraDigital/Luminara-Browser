@@ -596,7 +596,7 @@ const electronResult = await new Promise((resolve, reject) => {
   const killTimer = setTimeout(() => {
     child.kill();
     reject(new Error(`Electron smoke test timed out.\nSTDOUT:\n${stdout}\nSTDERR:\n${stderr}`));
-  }, 25_000);
+  }, 60_000);
 
   child.stdout.on("data", (d) => {
     stdout += d.toString();

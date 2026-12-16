@@ -310,6 +310,7 @@ export interface LuminaraShellApi {
   takeWheel: () => Promise<void>;
   buildLiveLens: (spaceId: string) => Promise<LiveLensTable>;
   lensHistory: (spaceId: string, action: "list" | "save" | "delete", timestamp?: number) => Promise<LiveLensTable[]>;
+  remy: import("./remy").RemyCall;
   machine: (action: import("./machine").MachineAction, value?: string) => Promise<import("./machine").MachineState>;
   machineInput: (inputs: import("./machine").MachineInput[]) => Promise<void>;
   machineFrame: (last: string) => Promise<import("./machine").MachineFrame | null>;

@@ -1,3 +1,4 @@
+import { verifyRemy } from "./smoke-remy";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -82,11 +83,17 @@ function waitForDom(wc: WebContents, condition: string): Promise<void> {
 export async function verifyBrowserFlows(window: BaseWindow, shell: WebContents, store: LocalStore, tabs: TabManager, profile: string): Promise<void> {
   let receivedContext = "";
   const server = createServer(async (request, response) => {
-    if (request.method === "POST" && request.url === "/v1/chat/completions") {
+    if (request.method === "POST" && (request.url === "/v1/chat/completions" || request.url === "/api/chat")) {
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks).toString());
       receivedContext = body.messages.at(-1).content;
+      if (body.messages[0].content.includes("You are Remy, Luminara's research assistant")) {
+        const choices = JSON.parse(receivedContext).choices;
+        const content = JSON.stringify({ index: choices.findIndex((c: {action:string}) => c.action === "Expand"), reason:"Inspect findings" });
+        response.end(JSON.stringify({ message:{content}, choices:[{message:{content}}] }));
+        return;
+      }
       if (body.model.startsWith("vote-")) {
         if (body.model === "vote-fail") { response.writeHead(503); response.end(); return; }
         if (body.model === "vote-wait") { await new Promise(resolve => setTimeout(resolve, 1500)); }
@@ -111,7 +118,7 @@ export async function verifyBrowserFlows(window: BaseWindow, shell: WebContents,
       <button class="duplicate">First match</button><button class="duplicate">Second match</button>
       <form id="form" onsubmit="event.preventDefault(); this.dataset.count = Number(this.dataset.count || 0) + 1">
         <button id="submit">Submit</button>
-      </form>`);
+      </form><details><summary>Study</summary>Result</details><a href="/reference">See evidence</a>`);
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -261,6 +268,7 @@ async function verifyWorkspace(
   await waitFor("document.querySelectorAll('.tab-row').length === 7 && document.querySelector('.composer-input')");
   await clickText(".tab-row", "source-1");
   await waitFor("document.querySelector('.drawer-composer summary')?.textContent.includes('1/6')");
+  await verifyRemy(shell, tabs.getTabWebContents(opened[0].id)!, opened[0].id, context, origin);
   await input(".composer-input", "My unsent draft");
   await clickText(".tab-row", "source-2");
   await waitFor("document.querySelector('.tab-row.active')?.textContent.includes('source-2')");
