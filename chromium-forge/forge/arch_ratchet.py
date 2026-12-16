@@ -138,18 +138,22 @@ def _audit_cloudflare_tree(repo_root: Path) -> list[str]:
         reachable.add(pub_index)
         q.append(all_cf[pub_index])
 
-    ref_re = re.compile(r"""(?:from\s+|import\s+|src=)["']([^"']+\.(?:js|html))["']""")
+    ref_re = re.compile(r"""(?:from\s+|import\s+|src=)["']([^"']+\.(?:js|html)|/[A-Za-z0-9_/-]+)["']""")
     while q:
         cur = q.popleft()
         txt = cur.read_text(encoding=ENCODING, errors="replace")
         for m in ref_re.finditer(txt):
             raw_ref = m.group(1).split("?", 1)[0].split("#", 1)[0]
-            cand = ((repo_root / assets_dir / raw_ref.lstrip("/")) if raw_ref.startswith("/") else (cur.parent / raw_ref)).resolve()
-            if cand.is_relative_to(repo_root.resolve()):
-                rel = cand.relative_to(repo_root.resolve()).as_posix()
-                if rel in all_cf and rel not in reachable:
-                    reachable.add(rel)
-                    q.append(all_cf[rel])
+            base = (repo_root / assets_dir / raw_ref.lstrip("/")) if raw_ref.startswith("/") else (cur.parent / raw_ref)
+            cands = [base.resolve()]
+            if not base.suffix and raw_ref.startswith("/") and raw_ref.strip("/"):
+                cands.append(base.with_suffix(".html").resolve())
+            for cand in cands:
+                if cand.is_relative_to(repo_root.resolve()):
+                    rel = cand.relative_to(repo_root.resolve()).as_posix()
+                    if rel in all_cf and rel not in reachable:
+                        reachable.add(rel)
+                        q.append(all_cf[rel])
     return sorted(set(all_cf.keys()) - reachable)
 
 

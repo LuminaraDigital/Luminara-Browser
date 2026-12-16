@@ -101,12 +101,12 @@ const CORS_ALLOW_HEADERS =
   "Content-Type, Accept, Authorization, Mcp-Session-Id, MCP-Protocol-Version, X-Luminara-Mesh-Secret, X-Luminara-Account-Id";
 const CORS_EXPOSE_HEADERS = "Mcp-Session-Id, MCP-Protocol-Version, WWW-Authenticate, Retry-After";
 
+const BASE_CSP =
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'self'";
+
 function withSecurityHeaders(res, extra = {}) {
   const headers = new Headers(res.headers);
-  headers.set(
-    "Content-Security-Policy",
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
-  );
+  headers.set("Content-Security-Policy", `${BASE_CSP}; frame-ancestors 'none'`);
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("X-Frame-Options", "DENY");
   headers.set("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");
@@ -470,7 +470,11 @@ export default {
       if (assetRes.status === 404) {
         return jsonResponse({ error: "Not found", path }, 404);
       }
-      return withSecurityHeaders(assetRes);
+      const sameOriginFrame = path === "/console" || path === "/console.html";
+      return withSecurityHeaders(
+        assetRes,
+        sameOriginFrame ? { "Content-Security-Policy": `${BASE_CSP}; frame-ancestors 'self'`, "X-Frame-Options": "SAMEORIGIN" } : {}
+      );
     }
 
     return jsonResponse({ error: "Not found" }, 404);

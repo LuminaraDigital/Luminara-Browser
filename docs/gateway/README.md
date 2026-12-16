@@ -51,23 +51,23 @@ Same `t=<unix>,v1=<hex>` text and the same canonical JSON rule, over the receipt
 
 ## Env var names
 
-Non-secret vars (set in the staging Wrangler `vars` block, or overridden for a local process):
+Non-secret vars (set in `gateway/wrangler.jsonc` for both production and staging):
 
-- `ENVIRONMENT`
-- `LUMINARA_GATEWAY_ENABLED` (shipped as `0`; set to `1` only for a staging proof)
-- `LUMINARA_SPEND_THRESHOLD_AMOUNT` (shipped as `0`)
-- `LUMINARA_SPEND_THRESHOLD_CURRENCY`
-- `LUMINARA_QUOTE_TTL_SECONDS`
-- `LUMINARA_AUTH_MAX_SKEW_SECONDS`
-- `LUMINARA_SIGNING_SCHEME`
-- `LUMINARA_BROWSER_API_BASE` (not set in the committed file; point it at the staging Browser origin before free runs)
-- `LUMINARA_PAYMENT_ADAPTER` (shipped as `ledger_hold`)
-- `LUMINARA_APPROVAL_TTL_SECONDS`
-- `LUMINARA_CAP_PER_CALL_AMOUNT` (unset until staging sets it; a paid approval then fails closed)
-- `LUMINARA_CAP_DAILY_AMOUNT` (same, per app and tenant)
-- `LUMINARA_CAP_MONTHLY_AMOUNT` (same, per app and tenant)
-- `LUMINARA_CIRCUIT_FAILURES` (shipped as `3`)
-- `LUMINARA_PROVIDER_INTERFACE_VERSION` (shipped as `v1`)
+- `ENVIRONMENT` (`production` or `staging`)
+- `LUMINARA_GATEWAY_ENABLED` (`1` in staging and production)
+- `LUMINARA_SPEND_THRESHOLD_AMOUNT` (`0`; every paid call requires human approval by default)
+- `LUMINARA_SPEND_THRESHOLD_CURRENCY` (`USD`)
+- `LUMINARA_QUOTE_TTL_SECONDS` (`900`)
+- `LUMINARA_AUTH_MAX_SKEW_SECONDS` (`300`)
+- `LUMINARA_SIGNING_SCHEME` (`v1`)
+- `LUMINARA_BROWSER_API_BASE` (`https://browser.luminarasuite.com` in production; paired with Cloudflare Service Binding `LUMINARA_BROWSER`)
+- `LUMINARA_PAYMENT_ADAPTER` (`ledger_hold`)
+- `LUMINARA_APPROVAL_TTL_SECONDS` (`900`)
+- `LUMINARA_CAP_PER_CALL_AMOUNT` (`1.00`)
+- `LUMINARA_CAP_DAILY_AMOUNT` (`10.00`, per app and tenant)
+- `LUMINARA_CAP_MONTHLY_AMOUNT` (`100.00`, per app and tenant)
+- `LUMINARA_CIRCUIT_FAILURES` (`3`)
+- `LUMINARA_PROVIDER_INTERFACE_VERSION` (`v1`)
 
 Secrets (set with Wrangler, never committed):
 
@@ -76,27 +76,26 @@ Secrets (set with Wrangler, never committed):
 - `LUMINARA_GATEWAY_HMAC_BROWSER`
 - `LUMINARA_GATEWAY_SIGNING_SECRET`
 - `LUMINARA_GATEWAY_BROWSER_SERVICE_KEY`
+- Optional paid upstream provider secrets: `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD`, `GROQ_API_KEY`, `NVIDIA_API_KEY` (Workers AI `@cf/qwen/qwen3.8-27b` runs via the `AI` binding)
 
 Example, names only:
 
 ```sh
-npx wrangler secret put LUMINARA_GATEWAY_HMAC_SUITE --env staging
-npx wrangler secret put LUMINARA_GATEWAY_HMAC_LSI --env staging
-npx wrangler secret put LUMINARA_GATEWAY_HMAC_BROWSER --env staging
-npx wrangler secret put LUMINARA_GATEWAY_SIGNING_SECRET --env staging
-npx wrangler secret put LUMINARA_GATEWAY_BROWSER_SERVICE_KEY --env staging
+npx wrangler secret put LUMINARA_GATEWAY_HMAC_SUITE
+npx wrangler secret put LUMINARA_GATEWAY_HMAC_LSI
+npx wrangler secret put LUMINARA_GATEWAY_HMAC_BROWSER
+npx wrangler secret put LUMINARA_GATEWAY_SIGNING_SECRET
+npx wrangler secret put LUMINARA_GATEWAY_BROWSER_SERVICE_KEY
 ```
 
-Run those from `gateway/` after the staging database exists. Do not paste secret values into the shell history of a shared log.
+Pass `--env staging` when targeting `luminara-gateway-staging`. Do not paste secret values into shell history or shared logs.
 
-## Staging Worker
+## Workers and D1
 
 Config: `gateway/wrangler.jsonc`.
 
-- Worker name: `luminara-gateway-staging`
-- D1 binding: `DB`
-- D1 name: `luminara-gateway-staging`
-- `database_id` in the file is a placeholder (`00000000-0000-4000-8000-0000000000a1`). Replace it with the staging database id before any remote migration. Do not point it at a production database.
+- Production Worker: `luminara-gateway` (D1 `luminara-gateway`, Service Binding `LUMINARA_BROWSER -> luminara-browser`, Workers AI binding `AI`)
+- Staging Worker: `luminara-gateway-staging` (D1 `luminara-gateway-staging`, Service Binding `LUMINARA_BROWSER -> luminara-browser-staging`, Workers AI binding `AI`)
 - Migrations: `gateway/migrations/` (`catalog_cache`, `runs`, `receipts`, `approvals`, `holds`, `usage_ledger`, `provider_health`, `response_cache`)
 - Paid holds use a D1 `batch` transaction (one conditional insert). There is no Durable Object for caps.
 
@@ -107,9 +106,7 @@ npx wrangler d1 migrations apply luminara-gateway-staging --env staging --local
 npx wrangler dev --env staging
 ```
 
-`wrangler dev` and `wrangler deploy` are not run by CI. Deploying needs an explicit decision from Tunji, and the command would be `npx wrangler deploy --env staging` only after the placeholder database id and the Browser base URL are real staging values. There is no production route to attach.
-
-The catalogue is `gateway/catalog/tools.json`. The Worker copies it into D1 on each request. Edits belong in that JSON file, with a docs URL, a verified date, and a provenance row.
+The catalogue is `gateway/catalog/tools.json`. The Worker syncs it into D1 once per isolate warm-up using a single batch write. Edits belong in that JSON file, with a docs URL, a verified date, and a provenance row.
 
 ## Tests
 

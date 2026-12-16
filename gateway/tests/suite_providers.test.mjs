@@ -204,6 +204,45 @@ test("gsc.search_analytics uses tenant OAuth token only and never leaks or persi
   assert.equal((await verifyReceipt(value.json.receipt, SECRETS.signing)).ok, true);
 });
 
+test("gsc.search_analytics fails closed with 401 when tenant OAuth is missing and does not trip the shared circuit breaker", async () => {
+  const env = createEnv();
+  let upstreamCalls = 0;
+  env.FETCH = async () => {
+    upstreamCalls += 1;
+    return new Response(JSON.stringify({ rows: [{ keys: ["ok"], clicks: 1 }] }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  for (let i = 1; i <= 4; i += 1) {
+    const missing = await callGateway(env, {
+      method: "POST",
+      path: "/gw/v1/tools/gsc.search_analytics/run",
+      body: runBody({
+        site_url: "https://luminarasuite.com/",
+        start_date: "2026-12-01",
+        end_date: "2026-12-15",
+      }, `gsc-missing-${i}`, "ten_no_auth"),
+    });
+    assert.equal(missing.status, 401);
+    assert.equal(missing.json.error.code, "tenant_oauth_required");
+    assert.equal(upstreamCalls, 0);
+  }
+
+  const valid = await callGateway(env, {
+    method: "POST",
+    path: "/gw/v1/tools/gsc.search_analytics/run",
+    body: runBody({
+      site_url: "https://luminarasuite.com/",
+      start_date: "2026-12-01",
+      end_date: "2026-12-15",
+      oauth_access_token: "ya29.valid-other-tenant-oauth-token-0123456789",
+    }, "gsc-valid-after-missing", "ten_with_auth"),
+  });
+  assert.equal(valid.status, 200);
+  assert.equal(upstreamCalls, 1);
+});
+
 test("browser adapter prefers LUMINARA_BROWSER Cloudflare Service Binding over public fetch", async () => {
   const env = createEnv({ LUMINARA_BROWSER_API_BASE: "" });
   const boundCalls = [];
@@ -227,4 +266,17 @@ test("browser adapter prefers LUMINARA_BROWSER Cloudflare Service Binding over p
   assert.equal(boundCalls.length, 1);
   assert.equal(new URL(boundCalls[0].url).pathname, "/v1/exa/search");
   assert.equal((await verifyReceipt(res.json.receipt, SECRETS.signing)).ok, true);
+  assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(res.headers.get("x-frame-options"), "DENY");
+  assert.equal(res.headers.get("referrer-policy"), "no-referrer");
+  assert.match(res.headers.get("strict-transport-security") || "", /max-age=63072000/);
+  assert.equal(res.headers.get("content-security-policy"), "default-src 'none'; frame-ancestors 'none'");
+  const replay = await callGateway(env, {
+    method: "POST",
+    path: "/gw/v1/tools/browser.search/run",
+    body: runBody({ query: "service binding" }, "sb-run-1"),
+  });
+  assert.equal(replay.status, 200);
+  assert.equal(replay.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(replay.headers.get("x-frame-options"), "DENY");
 });

@@ -4,11 +4,17 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="light dark" />
-  <meta name="description" content="Luminara Browser v5.0.0: Warm Atelier Precision desktop browser fusing Ungoogled-Chromium 157, PiBot Multi-Bot Teams, Loopback CDP, and MCP v2." />
+  <meta name="description" content="Luminara Browser v5.1.0: Warm Atelier Precision desktop browser fusing Ungoogled-Chromium 157, PiBot Multi-Bot Teams, Live Lens, Model Council, Loopback CDP, and MCP v2." />
+  <link rel="canonical" href="https://browser.luminarasuite.com/" />
   <link rel="icon" type="image/png" sizes="48x48" href="/icon48.png" />
   <link rel="apple-touch-icon" href="/icon128.png" />
-  <meta property="og:image" content="/icon128.png" />
-  <title>Luminara Browser v5.0.0: Warm Atelier Precision, Human and AI Co-Browsing</title>
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://browser.luminarasuite.com/" />
+  <meta property="og:title" content="Luminara Browser v5.1.0: Human and AI Co-Browsing" />
+  <meta property="og:description" content="Privacy-hardened desktop browser with PiBot Multi-Bot Teams, Live Lens, Model Council, 41-tool MCP v2, and a hosted search API." />
+  <meta property="og:image" content="https://browser.luminarasuite.com/icon128.png" />
+  <meta name="twitter:card" content="summary" />
+  <title>Luminara Browser v5.1.0: Warm Atelier Precision, Human and AI Co-Browsing</title>
   <style>
     :root {
       color-scheme: light dark;
@@ -175,12 +181,12 @@
       <div class="lede" style="font-size:0.88rem;">Calm Spatial OS · Private AI Co-Browsing</div>
     </div>
     <div class="portal-splash-track" aria-hidden="true"><div class="portal-splash-bar"></div></div>
-    <div class="kicker" id="portalSplashStatus">Privacy Shield &amp; 28-Tool MCP v2 Ready</div>
+    <div class="kicker" id="portalSplashStatus">Privacy Shield &amp; 41-Tool MCP v2 Ready</div>
     <button class="btn" type="button" id="btnPortalSplashEnter">Enter workspace</button>
   </div>
 
   <header>
-    <span class="brand-mark"><img src="/icon48.png" alt="Luminara Browser emblem" width="20" height="20" /> LUMINARA BROWSER v4.0.0 · WARM ATELIER PRECISION</span>
+    <span class="brand-mark"><img src="/icon48.png" alt="Luminara Browser emblem" width="20" height="20" /> LUMINARA BROWSER v5.1.0 · WARM ATELIER PRECISION</span>
     <nav style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
       <a href="/llms.txt" style="color:inherit;display:inline-flex;align-items:center;min-height:28px;">/llms.txt</a>
       <a href="/.well-known/agent.json" style="color:inherit;display:inline-flex;align-items:center;min-height:28px;">/.well-known/agent.json</a>
@@ -192,10 +198,10 @@
   <main>
     <section class="hero-grid">
       <div style="display:grid;gap:14px;min-width:0;">
-        <div class="kicker">ZERO GOOGLE TELEMETRY · PIBOT MULTI-BOT TEAMS · 28-TOOL MCP v2</div>
+        <div class="kicker">ZERO GOOGLE TELEMETRY · PIBOT MULTI-BOT TEAMS · 41-TOOL MCP v2</div>
         <h1>One calm browser studio. Humans and AI teams side by side.</h1>
         <p class="lede">
-          Luminara Browser v4.0.0 fuses 134 Ungoogled-Chromium privacy patches with a Warm Atelier 3-Zone Spatial OS
+          Luminara Browser v5.1.0 fuses 134 Ungoogled-Chromium privacy patches with a Warm Atelier 3-Zone Spatial OS
           (<code>Launch-Luminara-v4.cmd</code>), named PiBot Multi-Bot Teams (<strong>Pi</strong>, <strong>Remy</strong>,
           <strong>Dana</strong>, <strong>Research Team</strong>), Multiplexed Loopback CDP, DPAPI/AEAD Vault, W3C WebMCP,
           Approval Inbox, Cross-Tab Live Lens, and signed <code>LUM-*</code> receipts.
@@ -206,11 +212,12 @@
           <span class="pill">MCP Protocol: 2025-06-18</span>
         </div>
         <div class="cta-row">
-          <a class="btn primary" id="btnDownloadRelease" href="https://github.com/LuminaraDigital/Luminara-Browser/releases/latest">Download Windows x64 (v4.1.0)</a>
+          <a class="btn primary" href="https://github.com/LuminaraDigital/Luminara-Browser/releases/latest/download/Luminara-Desktop-win64.zip">Download Windows x64 (Latest)</a>
+          <a class="btn" id="btnDownloadRelease" href="https://github.com/LuminaraDigital/Luminara-Browser/releases/latest">All release files</a>
           <a class="btn" id="btnOpenSuiteBrowserVm" href="https://luminarasuite.com/browser">Open in Luminara Suite VM Studio</a>
           <button class="btn" type="button" id="btnCopyMcp">Copy MCP v2 Config</button>
           <a class="btn" href="/llms-full.txt">Read Agent Spec</a>
-          <a class="btn" href="/console.html">Hosted API on any device</a>
+          <a class="btn" href="/console">Hosted API on any device</a>
         </div>
       </div>
       <div class="portal-logo-card">
@@ -261,7 +268,7 @@ LuminaraBrowser.exe            # Portable Win32 Host
 LuminaraBrowser.exe --install  # Zero-UAC HKCU setup</pre>
         <div class="mono">
           <code>luminara-shell/</code> runs 60/120fps isolated Chromium <code>WebContentsView</code> tabs with interactive Privacy Shield,
-          Approval Cards, Teach Recorder, and Live Lens. Pair with <code>LuminaraBrowser.exe</code> for per-user HKCU Windows registration
+          Approval Cards, Teach Recorder, Live Lens, and Model Council. Pair with <code>LuminaraBrowser.exe</code> for per-user HKCU Windows registration
           with profile data separated in <code>%LOCALAPPDATA%\Luminara Browser</code>.
         </div>
       </section>
@@ -272,7 +279,7 @@ LuminaraBrowser.exe --install  # Zero-UAC HKCU setup</pre>
           <div class="metric-box"><div class="metric-val">-96.8%</div><div class="metric-lbl">Prompt Tokens</div></div>
           <div class="metric-box"><div class="metric-val">9.94×</div><div class="metric-lbl">Mux CDP Speedup</div></div>
           <div class="metric-box"><div class="metric-val">0 req</div><div class="metric-lbl">Google Calls</div></div>
-          <div class="metric-box"><div class="metric-val">28</div><div class="metric-lbl">MCP v2 Tools</div></div>
+          <div class="metric-box"><div class="metric-val">41</div><div class="metric-lbl">MCP v2 Tools</div></div>
         </div>
 
         <label for="pageSlider" class="mono" style="margin-top:4px;">
@@ -316,11 +323,11 @@ DPAPI + HKDF-SHA256 AEAD Vault · Zero Secrets in Prompts</pre>
         <div class="mono">Every agent action emits a hash-chained, HMAC-signed receipt auditable via <code>GET /api/agent/ledger/verify</code> with automatic secret scrubbing via <code>LuminaraRedactor</code>.</div>
       </section>
     </div>
-    <iframe title="Hosted API console for phones and non-Windows browsers" src="/console.html" style="width:100%;min-height:480px;border:1px solid var(--hairline);border-radius:16px;background:var(--bg-1);"></iframe>
+    <iframe title="Hosted API console for phones and non-Windows browsers" src="/console" style="width:100%;min-height:480px;border:1px solid var(--hairline);border-radius:16px;background:var(--bg-1);"></iframe>
   </main>
 
   <footer>
-    <span>MIT License · BSD-3-Clause Upstream Patches · Luminara Browser v4.0.0</span>
+    <span>MIT License · BSD-3-Clause Upstream Patches · Luminara Browser v5.1.0</span>
     <span>Patch Track <code>157.0.8103.78-1.1</code> · Portable Base <code>157.0.8103.50-1.1</code></span>
   </footer>
 

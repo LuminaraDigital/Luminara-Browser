@@ -119,7 +119,7 @@ export async function callGateway(env, { method = "GET", path: pathname, body, a
   } catch {
     json = null;
   }
-  return { status: res.status, text, json };
+  return { status: res.status, headers: res.headers, text, json };
 }
 
 export function sha256File(rel) {

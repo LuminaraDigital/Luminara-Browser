@@ -367,7 +367,12 @@ async function finishRouted(ctx) {
     nowUnix: clock,
     secret: env.LUMINARA_GATEWAY_SIGNING_SECRET,
   });
-  const status = routed.ok ? 200 : 502;
+  const callerErr = routed.code === "tenant_oauth_required"
+    ? { status: 401, code: "tenant_oauth_required", message: "A tenant OAuth access token is required for this tool." }
+    : routed.code === "invalid_input"
+      ? { status: 400, code: "invalid_input", message: "Tool input is incomplete or invalid." }
+      : null;
+  const status = routed.ok ? 200 : (callerErr ? callerErr.status : 502);
   const run = {
     id: runId,
     tool_id: tool.id,
@@ -379,7 +384,9 @@ async function finishRouted(ctx) {
   const payload = routed.ok
     ? { run, attempts: routed.attempts, evidence, result: routed.body, receipt }
     : {
-      error: { code: "provider_failed", message: "The provider did not return a successful result." },
+      error: callerErr
+        ? { code: callerErr.code, message: callerErr.message }
+        : { code: "provider_failed", message: "The provider did not return a successful result." },
       run,
       attempts: routed.attempts,
       evidence,
@@ -433,7 +440,7 @@ function replayOrConflict(existing, inputsSha, secrets, log, app) {
   log.info({ event: "idempotency_replay", app, run_id: existing.id });
   return new Response(redactText(existing.response_json, secrets), {
     status: Number(existing.http_status) || 200,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+    headers: API_HEADERS,
   });
 }
 
@@ -555,10 +562,20 @@ async function readBody(request) {
   return new TextDecoder().decode(merged);
 }
 
+const API_HEADERS = {
+  "content-type": "application/json; charset=utf-8",
+  "cache-control": "no-store",
+  "strict-transport-security": "max-age=63072000; includeSubDomains; preload",
+  "x-content-type-options": "nosniff",
+  "x-frame-options": "DENY",
+  "referrer-policy": "no-referrer",
+  "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+};
+
 function json(status, body, secrets) {
   return new Response(redactText(JSON.stringify(body), secrets), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+    headers: API_HEADERS,
   });
 }
 

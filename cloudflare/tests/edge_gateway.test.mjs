@@ -507,3 +507,17 @@ test("9. Dual-DO coexistence: BrowserNodeRelay mesh and v5 McpSessionDO preserve
   const relaySrc = fs.readFileSync(path.join(SRC_DIR, "browserNodeRelay.js"), "utf-8");
   assert.ok(relaySrc.includes("resume_from_takeover"), "browserNodeRelay.js must forward viewer resume_from_takeover");
 });
+
+test("10. Embedded /console allows same-origin framing while other assets stay DENY", async () => {
+  const env = createTestEnv({
+    ASSETS: { fetch: async () => new Response("<html>ok</html>", { status: 200, headers: { "Content-Type": "text/html" } }) },
+  });
+  const rootRes = await worker.fetch(new Request(`${ORIGIN}/`), env);
+  assert.equal(rootRes.headers.get("X-Frame-Options"), "DENY");
+  assert.match(rootRes.headers.get("Content-Security-Policy") || "", /frame-ancestors 'none'/);
+  for (const p of ["/console", "/console.html"]) {
+    const res = await worker.fetch(new Request(`${ORIGIN}${p}`), env);
+    assert.equal(res.headers.get("X-Frame-Options"), "SAMEORIGIN");
+    assert.match(res.headers.get("Content-Security-Policy") || "", /frame-ancestors 'self'/);
+  }
+});
