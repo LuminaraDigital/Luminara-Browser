@@ -5,6 +5,11 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing version tag to retry with identical application sources
+        type: string
+        required: false
 
 permissions:
   contents: write
@@ -15,6 +20,18 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify retry tag matches the application source
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+        shell: pwsh
+        env:
+          RETRY_TAG: ${{ inputs.release_tag }}
+        run: |
+          if ($env:RETRY_TAG -notmatch '^v[0-9]+[.][0-9]+[.][0-9]+$') { throw "Invalid tag" }
+          git diff --exit-code "refs/tags/$env:RETRY_TAG" HEAD -- . ':!.github/workflows/release-windows.yml' ':!luminara-shell/scripts/package-windows.py'
+          if ($LASTEXITCODE -ne 0) { throw "Application differs from release tag" }
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -53,7 +70,7 @@ jobs:
         shell: pwsh
         working-directory: chromium-forge
         env:
-          GITHUB_REF_NAME: ${{ github.ref_name }}
+          RELEASE_VERSION: ${{ inputs.release_tag || github.ref_name }}
           LUMINARA_RELEASE_KEY_HEX: ${{ secrets.LUMINARA_RELEASE_KEY_HEX }}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -101,7 +118,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Release zip audit failed" }
           $hash = (Get-FileHash -LiteralPath "dist/Luminara-Browser-win64-portable.zip" -Algorithm SHA256).Hash.ToLower()
           [System.IO.File]::WriteAllText((Join-Path (Get-Location) "dist/SHA256SUMS.txt"), "$hash  Luminara-Browser-win64-portable.zip`n", [System.Text.UTF8Encoding]::new($false))
-          python -m forge sign-manifest --artifact-name Luminara-Browser-win64-portable.zip --artifact-sha256 $hash --out dist/release-manifest.json
+          python -m forge sign-manifest --version $env:RELEASE_VERSION --artifact-name Luminara-Browser-win64-portable.zip --artifact-sha256 $hash --out dist/release-manifest.json
           if ($env:LUMINARA_RELEASE_KEY_HEX) {
             python -m forge check-updates --manifest dist/release-manifest.json --artifact dist/Luminara-Browser-win64-portable.zip
           } else {
@@ -113,9 +130,11 @@ jobs:
           node-version: "22"
 
       - name: Build and test Live Lens desktop ZIP
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
         shell: pwsh
         working-directory: luminara-shell
+        env:
+          RELEASE_VERSION: ${{ inputs.release_tag || github.ref_name }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
@@ -123,12 +142,13 @@ jobs:
           npm run typecheck
           npm run build
           node -e "require('electron')"
-          python scripts/package-windows.py $env:GITHUB_REF_NAME
+          python scripts/package-windows.py $env:RELEASE_VERSION
 
       - name: Publish GitHub Release Assets
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
           fail_on_unmatched_files: true
           body: |
             For Live Lens, extract Luminara-Desktop-win64.zip and run LuminaraDesktop.exe.
