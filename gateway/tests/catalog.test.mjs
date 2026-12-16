@@ -17,6 +17,10 @@ test("migrations create catalog, run, and receipt tables", async () => {
   assert.ok(names.includes("catalog_cache"));
   assert.ok(names.includes("runs"));
   assert.ok(names.includes("receipts"));
+  assert.ok(names.includes("approvals"));
+  assert.ok(names.includes("holds"));
+  assert.ok(names.includes("usage_ledger"));
+  assert.ok(names.includes("approval_decisions"));
 });
 
 test("approval receipt contract is the shared v1 file", () => {

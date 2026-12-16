@@ -5,10 +5,10 @@ const APPS = new Set(["suite", "lsi", "browser"]);
 const ACTIONS = new Set(["send", "delete", "publish", "spend", "handoff", "other"]);
 const OUTCOMES = new Set(["done", "failed", "skipped", "quiet"]);
 
-export async function buildReceipt({ app, actionKind, outcome, input, evidence, prevReceiptId, nowUnix, secret }) {
+export async function buildReceipt({ app, actionKind, outcome, input, evidence, prevReceiptId, requestId, nowUnix, secret }) {
   const unsigned = {
     id: newId("rcpt_"),
-    request_id: newId("apr_"),
+    request_id: requestId || newId("apr_"),
     app,
     action_kind: actionKind,
     outcome,

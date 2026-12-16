@@ -2,6 +2,7 @@ import { authenticate, nowUnix } from "./auth.js";
 import {
   approvalRequired,
   blockedParameter,
+  catalogForEnv,
   filterTools,
   isListed,
   loadCatalog,
@@ -9,7 +10,8 @@ import {
   publicSummary,
   validateInput,
 } from "./catalog.js";
-import { callBrowser } from "./provider.js";
+import { applyBatchDecision, applyDecision, createPaidApproval, usageFor } from "./approvals.js";
+import { callProvider } from "./provider.js";
 import { createQuote } from "./quote.js";
 import { buildReceipt, evidenceFromResult } from "./receipt.js";
 import { createLogger, redactText, secretValues } from "./redact.js";
@@ -31,7 +33,6 @@ export { verifyReceipt } from "./receipt.js";
 export { approvalRequired, loadCatalog } from "./catalog.js";
 export { canonicalJson } from "./canonical.js";
 
-const NEEDS_APPROVAL_MESSAGE = "needs approval, not built yet";
 const MAX_BODY = 65536;
 const ID_RE = /^[A-Za-z0-9._:-]{1,200}$/;
 const ACTOR_RE = /^(agent_|bot_).+$/;
@@ -74,7 +75,8 @@ async function handle(request, env, secrets, log) {
     return json(503, { error: { code: "storage_unavailable", message: "Catalog storage is not configured." } }, secrets);
   }
   const clock = nowUnix(env);
-  await syncCatalog(env.DB, catalog.tools, new Date(clock * 1000).toISOString());
+  const activeCatalog = catalogForEnv(env);
+  await syncCatalog(env.DB, activeCatalog.tools, new Date(clock * 1000).toISOString());
   const tools = await readCatalog(env.DB);
 
   if (request.method === "GET" && parts.length === 3 && parts[0] === "gw" && parts[1] === "v1" && parts[2] === "tools") {
@@ -91,6 +93,15 @@ async function handle(request, env, secrets, log) {
   }
   if (request.method === "GET" && parts.length === 5 && parts[0] === "gw" && parts[1] === "v1" && parts[2] === "runs" && parts[4] === "receipt") {
     return fetchReceipt(decodeURIComponent(parts[3]), auth.app, env, secrets, log);
+  }
+  if (request.method === "POST" && parts.length === 6 && parts[0] === "gw" && parts[1] === "v1" && parts[2] === "approvals" && parts[3] === "batch" && parts[5] === "decide") {
+    return decideBatch(decodeURIComponent(parts[4]), auth.app, rawBody, tools, env, secrets, log, clock);
+  }
+  if (request.method === "POST" && parts.length === 5 && parts[0] === "gw" && parts[1] === "v1" && parts[2] === "approvals" && parts[4] === "decide") {
+    return decideOne(decodeURIComponent(parts[3]), auth.app, rawBody, tools, env, secrets, log, clock);
+  }
+  if (request.method === "GET" && parts.length === 3 && parts[0] === "gw" && parts[1] === "v1" && parts[2] === "usage") {
+    return usage(url, auth.app, env, secrets, clock);
   }
   return json(404, { error: { code: "not_found", message: "No such gateway route." } }, secrets);
 }
@@ -168,6 +179,13 @@ async function runTool(id, app, tools, rawBody, env, secrets, log, clock) {
   if (!validated.ok) {
     return json(400, { error: { code: "invalid_input", message: validated.message } }, secrets);
   }
+  let batchId = null;
+  if (body.batch_id !== undefined) {
+    if (typeof body.batch_id !== "string" || !ID_RE.test(body.batch_id)) {
+      return json(400, { error: { code: "invalid_batch", message: "batch_id is invalid." } }, secrets);
+    }
+    batchId = body.batch_id;
+  }
   let prevReceiptId;
   if (body.prev_receipt_id !== undefined) {
     if (typeof body.prev_receipt_id !== "string" || !/^rcpt_.+$/.test(body.prev_receipt_id)) {
@@ -201,39 +219,22 @@ async function runTool(id, app, tools, rawBody, env, secrets, log, clock) {
   }
 
   if (needsApprovalStop(tool, env)) {
-    const receipt = await buildReceipt({
+    const outcome = await createPaidApproval({
+      db: env.DB,
+      env,
       app,
-      actionKind: "spend",
-      outcome: "skipped",
+      tenantId,
+      actorId,
+      tool,
       input,
-      evidence: [],
-      prevReceiptId,
-      nowUnix: clock,
-      secret: env.LUMINARA_GATEWAY_SIGNING_SECRET,
-    });
-    const payload = {
-      error: { code: "needs_approval", message: NEEDS_APPROVAL_MESSAGE },
-      run: { id: runId, tool_id: tool.id, status: "skipped", idempotency_key: idempotencyKey },
-      receipt,
-    };
-    const text = JSON.stringify(payload);
-    await insertReceipt(env.DB, {
-      id: receipt.id,
       runId,
-      app,
-      payloadJson: JSON.stringify(receipt),
-      createdAt: receipt.occurred_at,
+      idempotencyKey,
+      batchId,
+      prevReceiptId,
+      clock,
+      log,
     });
-    await completeRun(env.DB, {
-      id: runId,
-      status: "skipped",
-      resultJson: null,
-      responseJson: text,
-      httpStatus: 403,
-      receiptId: receipt.id,
-    });
-    log.info({ event: "run_refused", app, tool_id: tool.id, run_id: runId, code: "needs_approval" });
-    return json(403, payload, secrets);
+    return json(outcome.status, outcome.body, secrets);
   }
 
   if (tool.allowlisted !== true) {
@@ -251,7 +252,7 @@ async function runTool(id, app, tools, rawBody, env, secrets, log, clock) {
     return json(403, payload, secrets);
   }
 
-  const provider = await callBrowser(env, tool, input, secrets);
+  const provider = await callProvider(env, tool, input, secrets);
   log.info({
     event: "provider_call",
     app,
@@ -343,6 +344,78 @@ function findVisible(tools, id, app) {
   if (!tool || !isListed(tool)) return null;
   if (!tool.apps.map((item) => String(item).toLowerCase()).includes(app)) return null;
   return tool;
+}
+
+async function decideOne(id, app, rawBody, tools, env, secrets, log, clock) {
+  const parsed = parseDecision(rawBody);
+  if (parsed.error) return json(parsed.error.status, { error: { code: parsed.error.code, message: parsed.error.message } }, secrets);
+  const outcome = await applyDecision({
+    db: env.DB,
+    env,
+    app,
+    requestId: id,
+    decision: parsed.decision,
+    tools,
+    clock,
+    secrets,
+    log,
+  });
+  return json(outcome.status, outcome.body, secrets);
+}
+
+async function decideBatch(batchId, app, rawBody, tools, env, secrets, log, clock) {
+  if (!ID_RE.test(batchId)) {
+    return json(400, { error: { code: "invalid_batch", message: "batch_id is invalid." } }, secrets);
+  }
+  const parsed = parseDecision(rawBody);
+  if (parsed.error) return json(parsed.error.status, { error: { code: parsed.error.code, message: parsed.error.message } }, secrets);
+  const outcome = await applyBatchDecision({
+    db: env.DB,
+    env,
+    app,
+    batchId,
+    decision: parsed.decision,
+    tools,
+    clock,
+    secrets,
+    log,
+  });
+  return json(outcome.status, outcome.body, secrets);
+}
+
+async function usage(url, app, env, secrets, clock) {
+  const tenantId = url.searchParams.get("tenant_id") || "";
+  if (!ID_RE.test(tenantId)) {
+    return json(400, { error: { code: "invalid_caller", message: "tenant_id is required." } }, secrets);
+  }
+  const body = await usageFor(env.DB, app, tenantId, env, clock);
+  return json(200, body, secrets);
+}
+
+function parseDecision(rawBody) {
+  let body;
+  try {
+    body = rawBody ? JSON.parse(rawBody) : {};
+  } catch {
+    return { error: { status: 400, code: "invalid_json", message: "Request body must be JSON." } };
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { error: { status: 400, code: "invalid_json", message: "Request body must be a JSON object." } };
+  }
+  let edited = null;
+  if (body.edited_payload_sha256 !== undefined && body.edited_payload_sha256 !== null) {
+    if (typeof body.edited_payload_sha256 !== "string" || !/^[0-9a-fA-F]{64}$/.test(body.edited_payload_sha256)) {
+      return { error: { status: 400, code: "invalid_decision", message: "edited_payload_sha256 must be 64 hex characters." } };
+    }
+    edited = body.edited_payload_sha256.toLowerCase();
+  }
+  return {
+    decision: {
+      decision: body.decision,
+      decided_by_user_id: body.decided_by_user_id,
+      edited_payload_sha256: edited,
+    },
+  };
 }
 
 function needsApprovalStop(tool, env) {

@@ -120,24 +120,27 @@ test("contents calls Browser with the urls array and does not accept an 11th url
   assert.equal(calls.length, 1);
 });
 
-test("paid tools refuse before any provider call", async () => {
+test("an unapproved paid run returns an approval card and does not call a provider", async () => {
   const env = createEnv();
   const calls = [];
   env.FETCH = async () => {
     calls.push("called");
     throw new Error("provider must not be called");
   };
+  env.TEST_PROVIDER_CALLS = calls;
   const first = await callGateway(env, {
     method: "POST",
     path: "/gw/v1/tools/policy.paid.unpriced/run",
     body: runBody({ query: "keywords" }, "paid-1"),
   });
-  assert.equal(first.status, 403);
-  assert.equal(first.json.error.message, "needs approval, not built yet");
-  assert.equal(first.json.error.code, "needs_approval");
-  assert.equal(first.json.receipt.outcome, "skipped");
-  assert.equal(first.json.receipt.action_kind, "spend");
-  assert.equal((await verifyReceipt(first.json.receipt, SECRETS.signing)).ok, true);
+  assert.equal(first.status, 202);
+  assert.equal(first.json.run.status, "pending_approval");
+  assert.match(first.json.approval.id, /^apr_/);
+  assert.equal(first.json.approval.action_kind, "spend");
+  assert.equal(first.json.approval.risk, "high");
+  assert.ok(first.json.approval.evidence.length > 0);
+  assert.ok(first.json.approval.expires_at);
+  assert.equal(first.json.approval.cost_estimate, undefined);
   assert.equal(calls.length, 0);
 
   const second = await callGateway(env, {
@@ -145,8 +148,8 @@ test("paid tools refuse before any provider call", async () => {
     path: "/gw/v1/tools/policy.paid.unpriced/run",
     body: runBody({ query: "keywords" }, "paid-1"),
   });
-  assert.equal(second.status, 403);
-  assert.equal(second.json.receipt.id, first.json.receipt.id);
+  assert.equal(second.status, 202);
+  assert.equal(second.json.approval.id, first.json.approval.id);
   assert.equal(calls.length, 0);
 });
 

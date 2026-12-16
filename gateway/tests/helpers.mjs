@@ -21,7 +21,8 @@ export const SECRETS = {
 
 export function createSqliteD1() {
   const db = new DatabaseSync(":memory:");
-  for (const name of ["0001_catalog_cache.sql", "0002_runs.sql", "0003_receipts.sql"]) {
+  const names = fs.readdirSync(path.join(GATEWAY, "migrations")).filter((name) => name.endsWith(".sql")).sort();
+  for (const name of names) {
     db.exec(fs.readFileSync(path.join(GATEWAY, "migrations", name), "utf8"));
   }
   return {
@@ -33,6 +34,10 @@ export function createSqliteD1() {
           this._args = args;
           return this;
         },
+        execSync() {
+          const info = stmt.run(...this._args);
+          return { success: true, meta: { changes: info.changes, last_row_id: Number(info.lastInsertRowid) } };
+        },
         async all() {
           return { results: stmt.all(...this._args), success: true };
         },
@@ -40,11 +45,22 @@ export function createSqliteD1() {
           return stmt.get(...this._args) ?? null;
         },
         async run() {
-          const info = stmt.run(...this._args);
-          return { success: true, meta: { changes: info.changes, last_row_id: Number(info.lastInsertRowid) } };
+          return this.execSync();
         },
       };
       return bound;
+    },
+    async batch(statements) {
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const results = [];
+        for (const statement of statements) results.push(statement.execSync());
+        db.exec("COMMIT");
+        return results;
+      } catch (err) {
+        db.exec("ROLLBACK");
+        throw err;
+      }
     },
   };
 }

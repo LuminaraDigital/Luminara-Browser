@@ -1,6 +1,39 @@
 // Browser is the only web fetcher. The service key is added on the outbound
 // request and is never returned to the caller or written to a log line.
 
+export async function callProvider(env, tool, input, secrets) {
+  if (env && env.ENVIRONMENT === "test" && tool && tool.provider === "test") {
+    return callTestProvider(env, tool);
+  }
+  if (tool && tool.provider === "luminara-browser") return callBrowser(env, tool, input, secrets);
+  return { called: false, ok: false, code: "provider_not_configured" };
+}
+
+function callTestProvider(env, tool) {
+  if (!env || env.ENVIRONMENT !== "test") {
+    return { called: false, ok: false, code: "provider_not_configured" };
+  }
+  if (Array.isArray(env.TEST_PROVIDER_CALLS)) {
+    env.TEST_PROVIDER_CALLS.push({ tool_id: tool.id });
+  }
+  if (env.TEST_PROVIDER_MODE === "error") {
+    return { called: true, ok: false, code: "provider_failed", status: 500, body: { error: "test provider error" }, cost: null };
+  }
+  const actual = env.TEST_PROVIDER_ACTUAL_COST === undefined || env.TEST_PROVIDER_ACTUAL_COST === ""
+    ? tool.price?.amount
+    : Number(env.TEST_PROVIDER_ACTUAL_COST);
+  return {
+    called: true,
+    ok: true,
+    status: 200,
+    body: {
+      results: [{ url: "https://example.com/test-provider", title: "Test provider", text: "fixture result" }],
+      cost: { amount: actual, currency: tool.price?.currency || "USD" },
+    },
+    cost: { amount: actual, currency: tool.price?.currency || "USD" },
+  };
+}
+
 export async function callBrowser(env, tool, input, secrets) {
   const base = typeof env.LUMINARA_BROWSER_API_BASE === "string" ? env.LUMINARA_BROWSER_API_BASE.trim() : "";
   const key = typeof env.LUMINARA_GATEWAY_BROWSER_SERVICE_KEY === "string"

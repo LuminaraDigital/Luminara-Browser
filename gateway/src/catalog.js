@@ -10,6 +10,17 @@ export function loadCatalog() {
   return catalogFile;
 }
 
+export function catalogForEnv(env) {
+  const base = loadCatalog();
+  if (!env || env.ENVIRONMENT !== "test" || env.CATALOG_JSON == null || env.CATALOG_JSON === "") return base;
+  const parsed = typeof env.CATALOG_JSON === "string" ? JSON.parse(env.CATALOG_JSON) : env.CATALOG_JSON;
+  const extra = Array.isArray(parsed) ? parsed : parsed.tools;
+  if (!Array.isArray(extra)) return base;
+  const known = new Set(base.tools.map((tool) => tool.id));
+  const added = extra.filter((tool) => tool && tool.provider === "test" && typeof tool.id === "string" && !known.has(tool.id));
+  return { version: base.version, tools: base.tools.concat(added) };
+}
+
 export function assertCatalog(catalog) {
   if (!catalog || !Array.isArray(catalog.tools) || catalog.tools.length === 0) {
     throw new Error("catalog tools missing");

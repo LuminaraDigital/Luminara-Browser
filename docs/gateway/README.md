@@ -1,6 +1,6 @@
 # Luminara tool gateway
 
-Shared Cloudflare Worker for Luminara Browser, Luminara Suite, and LSI. The integration desk owns it. This directory is phases 2, 3, and 4: catalogue, free quotes, free runs, idempotency, and signed receipts.
+Shared Cloudflare Worker for Luminara Browser, Luminara Suite, and LSI. The integration desk owns it. This directory is phases 2 to 5: catalogue, free quotes, free runs, paid approval, caps, and the usage ledger.
 
 Staging only. The Wrangler file has no production environment and no routes. Do not deploy it from this repo state. A human turns staging on after the placeholder D1 id is replaced and the flag below is set. This document does not contain secret values.
 
@@ -13,8 +13,11 @@ All routes except the error for a missing signature require HMAC auth. See the h
 | `GET /gw/v1/tools?job=&app=` | `find_tools`. Search by exact job. `app` must match the signed caller when it is set. Hidden tools are omitted. |
 | `GET /gw/v1/tools/:id` | `describe_tool`. Inputs, limits, price, docs URL, compliance tag, reviewer note. |
 | `POST /gw/v1/tools/:id/quote` | Free signed price quote. Body may be `{}`. Does not call a provider. |
-| `POST /gw/v1/tools/:id/run` | `run_tool`. Free allowlisted tools call Browser. Paid tools return `needs approval, not built yet` and do not call a provider. |
+| `POST /gw/v1/tools/:id/run` | `run_tool`. Free allowlisted tools call Browser. A paid run over the spend threshold returns an approval card and does not call a provider. |
+| `POST /gw/v1/approvals/:id/decide` | A human approves, rejects, or edits one card. `decided_by_user_id` must not start with `agent_` or `bot_`. |
+| `POST /gw/v1/approvals/batch/:batch_id/decide` | The same human decision for every card in a batch. Each card gets its own receipt. |
 | `GET /gw/v1/runs/:id/receipt` | Fetch a receipt that belongs to the calling app. |
+| `GET /gw/v1/usage?tenant_id=` | Ledger rows for the caller app and that tenant, plus cap headroom. |
 
 `not_allowed` tools never appear. `risky` tools appear only when `reviewer_note` is non-empty.
 
@@ -58,6 +61,11 @@ Non-secret vars (set in the staging Wrangler `vars` block, or overridden for a l
 - `LUMINARA_AUTH_MAX_SKEW_SECONDS`
 - `LUMINARA_SIGNING_SCHEME`
 - `LUMINARA_BROWSER_API_BASE` (not set in the committed file; point it at the staging Browser origin before free runs)
+- `LUMINARA_PAYMENT_ADAPTER` (shipped as `ledger_hold`)
+- `LUMINARA_APPROVAL_TTL_SECONDS`
+- `LUMINARA_CAP_PER_CALL_AMOUNT` (unset until staging sets it; a paid approval then fails closed)
+- `LUMINARA_CAP_DAILY_AMOUNT` (same, per app and tenant)
+- `LUMINARA_CAP_MONTHLY_AMOUNT` (same, per app and tenant)
 
 Secrets (set with Wrangler, never committed):
 
@@ -87,7 +95,8 @@ Config: `gateway/wrangler.jsonc`.
 - D1 binding: `DB`
 - D1 name: `luminara-gateway-staging`
 - `database_id` in the file is a placeholder (`00000000-0000-4000-8000-0000000000a1`). Replace it with the staging database id before any remote migration. Do not point it at a production database.
-- Migrations: `gateway/migrations/` (`catalog_cache`, `runs`, `receipts`)
+- Migrations: `gateway/migrations/` (`catalog_cache`, `runs`, `receipts`, `approvals`, `holds`, `usage_ledger`)
+- Paid holds use a D1 `batch` transaction (one conditional insert). There is no Durable Object for caps.
 
 Local migration and dev, from `gateway/`:
 
@@ -108,7 +117,7 @@ From the repo root, with no network and no install:
 node --disable-warning=ExperimentalWarning --test gateway/tests/*.test.mjs
 ```
 
-The tests apply the SQL migrations to in-memory SQLite and call the Worker with a fake Browser fetch. They cover catalogue filtering, quote signing and expiry, HMAC auth, idempotency, receipt sign / verify / tamper, the paid refusal, and secret scrubbing.
+The tests apply the SQL migrations to in-memory SQLite. Free Browser calls use a fake fetch. Paid calls use a test-only provider adapter and never place a real paid call. They cover catalogue filtering, quote signing and expiry, HMAC auth, idempotency, receipt sign / verify / tamper, approval, caps, holds, the ledger, batch receipts, and secret scrubbing.
 
 ## Related docs
 

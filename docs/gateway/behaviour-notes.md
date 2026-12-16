@@ -38,6 +38,14 @@ Browser prices in this catalogue are amount 0 and `verified: false`. The spec re
 
 The spend threshold defaults to 0. A free tool whose amount is 0 is not over that threshold. Any paid or unknown cost class, any missing amount, or any amount above the threshold needs approval.
 
+## Paid approval, caps, and the ledger
+
+A paid run whose cost is over the workspace threshold (the default is 0, so every paid run) returns an approval card. The card follows the shared ApprovalRequest: risk, evidence, expiry, the requesting agent id, and a cost estimate with a verified flag when the quote has a numeric amount. The attached quote is copied into the evidence excerpt. The provider is not called.
+
+A person decides with ApprovalDecision. The user id must not start with `agent_` or `bot_`. Approve places a hold for the quoted amount inside one D1 batch transaction. The hold insert itself checks the per-call, daily, and monthly caps for that app and tenant, so overlapping approvals cannot all pass the same cap. There is no Durable Object for this. After the hold, the provider runs. Settlement writes the quoted amount as the estimate and the charged amount as the reported cost. The charge is the provider amount when it is lower than the quote, and it never exceeds the quote. A provider error releases the hold and reports zero. A decline, an edit, or an expiry never places a charge. Every terminal paid outcome gets its own signed receipt. Several cards can share a `batch_id`; one human decision closes the batch and each card still has its own receipt.
+
+The payment method is an adapter. The only adapter built now is `ledger_hold`, which records the hold in D1. A later method can implement the same hold, settle, and release steps without changing the approval card or the receipt.
+
 ## Runs
 
 `run_tool` accepts an idempotency key, a tenant id, and an actor id that starts with `agent_` or `bot_`. The same app, tenant, and key with the same inputs returns the original run, including the same receipt. The same key with different inputs is rejected and does not call a provider again.
