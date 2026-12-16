@@ -1,14 +1,8 @@
-/**
- * Luminara Browser v5.0.0 - Cloudflare Edge Remote MCP Gateway (Streamable HTTP 2025-06-18 + Legacy SSE)
- * Enforces OAuth 2.1 Bearer tokens, scope checks, DO session owner binding & rate limits, and adaptive 2-tool prefix.
- */
-
 import { unauthorizedChallengeResponse, verifyBearerToken } from "./oauth21.js";
 import { SsrfBlockedError, edgeWebFetch, edgeWebSearch, scrubUntrustedText } from "./edge_search.js";
-
+import { HOSTED_MCP_TOOLS, authenticateHostedBearer, executeHostedTool } from "./hosted_api.js";
 export const MCP_PROTOCOL_VERSION = "2025-06-18";
-
-const SEARCH_READ_TOOLS = new Set(["discover_tools", "web_search", "web_fetch", "verify_claim"]);
+const SEARCH_READ_TOOLS = new Set(["discover_tools", "web_search", "web_fetch", "verify_claim", ...HOSTED_MCP_TOOLS.map((tool) => tool.name)]);
 
 const ADAPTIVE_TOOLS = [
   {
@@ -18,7 +12,7 @@ const ADAPTIVE_TOOLS = [
   },
   {
     name: "execute_tool",
-    description: "Execute a discovered Luminara Edge MCP tool (web_search, web_fetch, deep_research, verify_claim, cognitive_memory).",
+    description: "Execute a discovered Luminara Edge MCP tool (web_search, web_fetch, search, contents, findSimilar, crawl, extract, websets, deep_research, verify_claim, cognitive_memory).",
     inputSchema: { type: "object", properties: { tool_name: { type: "string" }, arguments: { type: "object", default: {} } }, required: ["tool_name"] },
   },
 ];
@@ -54,6 +48,7 @@ const EDGE_CATALOG_TOOLS = [
     keywords: ["memory", "recall", "remember", "cognitive", "context", "store"],
     inputSchema: { type: "object", properties: { action: { type: "string", enum: ["recall", "stats"], default: "stats" }, query: { type: "string" } } },
   },
+  ...HOSTED_MCP_TOOLS,
 ];
 
 const EDGE_PROMPTS = [
@@ -184,6 +179,7 @@ async function executeEdgeTool(name, args, env, extraOpts = {}) {
   if (name === "cognitive_memory") {
     return { ok: true, mode: "edge-stateless", action: cleanArgs.action || "stats", note: "Persistent episodic SQLite memory runs on local desktop Luminara daemon (:8796)." };
   }
+  if (HOSTED_MCP_TOOLS.some((tool) => tool.name === name)) return executeHostedTool(name, cleanArgs, env, extraOpts);
   throw new Error(`Unknown edge MCP tool: ${name}`);
 }
 
@@ -213,7 +209,7 @@ async function dispatchMcpRpc(rpc, { profile = "adaptive", env, claims, extraOpt
     if (!toolName) throw Object.assign(new Error("tools/call requires params.name"), { rpcCode: -32602 });
     const toolArgs = params.arguments && typeof params.arguments === "object" ? params.arguments : {};
     requireToolScope(claims, toolName, toolArgs);
-    const result = await executeEdgeTool(toolName, toolArgs, env, extraOpts);
+    const result = await executeEdgeTool(toolName, toolArgs, env, { ...extraOpts, claims });
     return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result, isError: false };
   }
   if (method === "prompts/list") return { prompts: EDGE_PROMPTS };
@@ -246,13 +242,22 @@ function mapRpcException(err, reqId) {
   if (err instanceof InsufficientScopeError) {
     return jsonReply({ error: "insufficient_scope", error_description: err.message }, 403);
   }
-  if (err instanceof SsrfBlockedError || err?.code === "SSRF_BLOCKED") {
-    return jsonRpcError(reqId, -32003, err.message, 403, { status: "SSRF_BLOCKED", url: err.url || "" });
+  if (err instanceof SsrfBlockedError || err?.code === "SSRF_BLOCKED" || err?.status === 403 || err?.status === 429) {
+    const status = err?.status === 429 ? 429 : 403;
+    const code = err?.code === "SSRF_BLOCKED" || err instanceof SsrfBlockedError ? "SSRF_BLOCKED" : (err.code || "BLOCKED");
+    return jsonRpcError(reqId, status === 429 ? -32029 : -32003, err.message || "Request blocked", status, { status: code, url: err.url || "" });
   }
-  return jsonRpcError(reqId, err?.rpcCode || -32602, err?.message || "Tool execution failed", 400);
+  return jsonRpcError(reqId, err?.rpcCode || -32602, err?.message || "Tool execution failed", err?.status || 400);
 }
 
 async function authenticateRequest(request, env) {
+  const header = request.headers.get("Authorization") || "";
+  const raw = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
+  if (raw.startsWith("lb_")) {
+    const checked = await authenticateHostedBearer(raw, env);
+    if (checked.errStatus) return { err: jsonReply({ error: checked.errStatus === 503 ? "server_error" : "invalid_token" }, checked.errStatus) };
+    return checked;
+  }
   const auth = await verifyBearerToken(request, env);
   if (!auth.ok) {
     if (auth.status === 503) return { err: jsonReply({ error: "server_error", error_description: auth.error }, 503) };

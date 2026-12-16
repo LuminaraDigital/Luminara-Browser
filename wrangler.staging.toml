@@ -1,0 +1,54 @@
+# Staging Worker. No custom domain, so this file cannot attach browser.luminarasuite.com.
+# Deploy only when the owner asks: npx wrangler deploy --config wrangler.staging.toml
+name = "luminara-browser-staging"
+main = "cloudflare/src/worker.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+[assets]
+directory = "./cloudflare/public"
+binding = "ASSETS"
+html_handling = "auto-trailing-slash"
+not_found_handling = "none"
+run_worker_first = true
+
+[[durable_objects.bindings]]
+name = "BROWSER_NODE_RELAY"
+class_name = "BrowserNodeRelay"
+
+[[migrations]]
+tag = "v1-browser-node-relay"
+new_sqlite_classes = ["BrowserNodeRelay"]
+
+[vars]
+APP_NAME = "Luminara Browser"
+APP_VERSION = "5.0.0"
+CHROMIUM_BASE = "157.0.8103.78-1.1"
+PORTABLE_BINARY_BASE = "157.0.8103.50-1.1"
+LOCAL_MCP_ENDPOINT = "http://127.0.0.1:8796/api/agent/mcp"
+GITHUB_REPO = "https://github.com/LuminaraDigital/Luminara-Browser"
+SUITE_URL = "https://luminarasuite.com"
+SUITE_MCP_ENDPOINT = "https://luminarasuite.com/mcp"
+BROWSER_CUSTOM_DOMAIN = "https://browser.luminarasuite.com"
+
+[[durable_objects.bindings]]
+name = "MCP_SESSIONS"
+class_name = "McpSessionDO"
+
+[[migrations]]
+tag = "v2-mcp-session-do"
+new_sqlite_classes = ["McpSessionDO"]
+
+[[durable_objects.bindings]]
+name = "HOSTED_API"
+class_name = "HostedApiDO"
+
+[[migrations]]
+tag = "v3-hosted-api-do"
+new_sqlite_classes = ["HostedApiDO"]
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true

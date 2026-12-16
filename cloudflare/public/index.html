@@ -4,11 +4,11 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="light dark" />
-  <meta name="description" content="Luminara Browser v4.0.0 — Warm Atelier Precision desktop browser fusing Ungoogled-Chromium 157, PiBot Multi-Bot Teams, Loopback CDP, and 28-Tool MCP v2." />
+  <meta name="description" content="Luminara Browser v5.0.0: Warm Atelier Precision desktop browser fusing Ungoogled-Chromium 157, PiBot Multi-Bot Teams, Loopback CDP, and MCP v2." />
   <link rel="icon" type="image/png" sizes="48x48" href="/icon48.png" />
   <link rel="apple-touch-icon" href="/icon128.png" />
   <meta property="og:image" content="/icon128.png" />
-  <title>Luminara Browser v4.0.0 — Warm Atelier Precision × Human + AI Co-Browsing</title>
+  <title>Luminara Browser v5.0.0: Warm Atelier Precision, Human and AI Co-Browsing</title>
   <style>
     :root {
       color-scheme: light dark;
@@ -210,6 +210,7 @@
           <a class="btn" id="btnOpenSuiteBrowserVm" href="https://luminarasuite.com/browser">Open in Luminara Suite VM Studio</a>
           <button class="btn" type="button" id="btnCopyMcp">Copy MCP v2 Config</button>
           <a class="btn" href="/llms-full.txt">Read Agent Spec</a>
+          <a class="btn" href="/console.html">Hosted API on any device</a>
         </div>
       </div>
       <div class="portal-logo-card">
@@ -228,23 +229,23 @@
     <div class="bento">
       <section class="card span-7">
         <div class="kicker">PIBOT MULTI-BOT TEAMS &amp; v4 TEAM HUB APIS</div>
-        <h2>Named local bots grounded in your live tabs — with plain-English approvals.</h2>
+        <h2>Named local bots grounded in your live tabs, with plain-English approvals.</h2>
         <div class="bot-grid">
           <div class="bot-chip">
             <span class="bot-name"><span class="bot-dot" style="background:var(--bot-pi);"></span>Pi</span>
-            <span class="bot-role">General Assistant — page summaries &amp; drafting</span>
+            <span class="bot-role">General Assistant: page summaries and drafting</span>
           </div>
           <div class="bot-chip">
             <span class="bot-name"><span class="bot-dot" style="background:var(--bot-remy);"></span>Remy</span>
-            <span class="bot-role">Web Researcher — cited cross-tab briefs</span>
+            <span class="bot-role">Web Researcher: cited cross-tab briefs</span>
           </div>
           <div class="bot-chip">
             <span class="bot-name"><span class="bot-dot" style="background:var(--bot-dana);"></span>Dana</span>
-            <span class="bot-role">Data &amp; Memory Analyst — tables &amp; pricing</span>
+            <span class="bot-role">Data and Memory Analyst: tables and pricing</span>
           </div>
           <div class="bot-chip">
             <span class="bot-name"><span class="bot-dot" style="background:var(--bot-team);"></span>Research Team</span>
-            <span class="bot-role">Multi-Bot Coordinator — Remy + Dana synthesis</span>
+            <span class="bot-role">Multi-Bot Coordinator: Remy and Dana synthesis</span>
           </div>
         </div>
         <pre>GET  /api/agent/{teams,inbox,llm/config,llm/ollama}
@@ -315,6 +316,7 @@ DPAPI + HKDF-SHA256 AEAD Vault · Zero Secrets in Prompts</pre>
         <div class="mono">Every agent action emits a hash-chained, HMAC-signed receipt auditable via <code>GET /api/agent/ledger/verify</code> with automatic secret scrubbing via <code>LuminaraRedactor</code>.</div>
       </section>
     </div>
+    <iframe title="Hosted API console for phones and non-Windows browsers" src="/console.html" style="width:100%;min-height:480px;border:1px solid var(--hairline);border-radius:16px;background:var(--bg-1);"></iframe>
   </main>
 
   <footer>

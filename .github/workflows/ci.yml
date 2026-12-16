@@ -118,5 +118,5 @@ jobs:
       - name: Validate Cloudflare Worker & Static Assets bundle (--dry-run)
         if: matrix.os == 'ubuntu-latest'
         run: |
-          node --test cloudflare/tests/edge_gateway.test.mjs
+          node --test cloudflare/tests/edge_gateway.test.mjs cloudflare/tests/hosted_api.test.mjs
           npx --yes wrangler@4 deploy --dry-run --outdir /tmp/cf-dry-run

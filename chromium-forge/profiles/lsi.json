@@ -1,0 +1,10 @@
+{
+  "profile_id": "lsi",
+  "display_name": "LSI Browser",
+  "slug": "lsi-browser",
+  "product": "LSI",
+  "accent": "#117A5E",
+  "start_url": "https://luminarasuite.com",
+  "api_base_env": "LUMINARA_API_BASE",
+  "allowed_tools": ["search", "contents", "findSimilar", "crawl", "extract", "websets"]
+}

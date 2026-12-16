@@ -18,11 +18,15 @@
 | Luminara Code Distill | CORS/mesh allowlist (`browser.luminarasuite.com`, `luminarasi.app`) + local daemon WAP runner | `ALLOWED_ORIGIN`, `build_luminara_browser_runner` | `luminara-code-distill/cloudflare/src/guard.js`, `luminara_mesh/node.py`, `luminara_mcp/wap_bridge.py` |
 | Luminara Search Oracle | Clean mesh RPC params + live screenshot & `fetch_spill` viewer | `/browser/rendered-audit`, `/browser/rpc`, Browser VM Studio | `Luminara-Search-Oracle-Agent - Mobile/worker/browserMeshRoute.ts`, `services/browserAction/execute.ts`, `components/suite/BrowserVMView.tsx` |
 
+| Luminara Browser CLI | Runtime brand profile overlays (no Chromium rebuild) | `forge brand-profile [--list|--show ID|--write-fork ID]` | `chromium-forge/forge/brand_profiles.py` |
+| Forge Local Daemon | Visible-plan goal runner with approval & human handoff gates | `GET/POST /api/agent/goal-agents` | `chromium-forge/forge/goal_agents.py` |
+| Edge Gateway Worker | Hosted `/v1` & `/v1/exa/*` search/contents/crawl/extract/websets + console | `POST /v1/{search,contents,findSimilar,crawl,extract,websets}`, `GET /console.html` | `cloudflare/src/hosted_api.js`, `cloudflare/src/hosted_do.js`, `cloudflare/src/policy.js`, `cloudflare/public/console.html` |
+
 ## Repeatable Verify Recipe Across All 4 Repositories
 
 1. `Luminara-Browser` Edge Worker & dry-run bundle:
    ```powershell
-   node --test cloudflare/tests/edge_gateway.test.mjs
+   node --test cloudflare/tests/edge_gateway.test.mjs cloudflare/tests/hosted_api.test.mjs
    npx --yes wrangler@4 deploy --dry-run
    ```
 2. `Luminara-Browser` Python Forge strict suite (`-W error`):
@@ -37,19 +41,28 @@
    cd ..\desktop
    cargo test; cargo build --release
    ```
-4. `LSI` Workspace:
+4. `Luminara-Browser` Tool Gateway (`gateway/`):
+   ```powershell
+   node --disable-warning=ExperimentalWarning --test gateway/tests/*.test.mjs
+   npx --yes wrangler@4 deploy --config gateway/wrangler.jsonc --dry-run
+   ```
+5. `LSI` Workspace:
    ```powershell
    cd C:\Users\lumin\Desktop\LSI
    pnpm typecheck; pnpm lint; pnpm test; pnpm build; npx --yes wrangler@4 deploy --dry-run
    ```
-5. `luminara-code-distill` (`feat/luminara-stack-100x-integration`):
+6. `luminara-code-distill` (`feat/luminara-stack-100x-integration`):
    ```powershell
    py -3.12 scripts/enterprise_check.py
    py -3.12 -W error -m unittest tests/test_luminara_mcp.py tests/test_luminara_mesh.py tests/test_security_audit_fixes.py -v
    node --test tests/test_cloudflare_*.mjs
    npx --yes wrangler@4 deploy --env production --dry-run
    ```
-6. `Luminara-Search-Oracle-Agent - Mobile`:
+7. `Luminara-Search-Oracle-Agent - Mobile`:
    ```powershell
    npm run typecheck; npm run lint; npm test; npm run build; npm run secrets:check; npx --yes wrangler@4 deploy --dry-run
    ```
+
+### Cloudflare Edge & v5 Capabilities
+- **Live Edge Portal (`cloudflare/`)**: `https://browser.luminarasuite.com` and `https://luminara-browser-staging.sparkling-fog-be2d.workers.dev` serve the Warm Atelier portal, `/console.html`, `/api/health`, `/llms.txt`, `/llms-full.txt`, `/.well-known/agent.json`, OAuth 2.1 PKCE (`/oauth/*`), Remote MCP (`/mcp`, `McpSessionDO`, adaptive 2-tool prefix over 11 edge catalog tools including `search`, `contents`, `findSimilar`, `crawl`, `extract`, `websets`), Browser Mesh (`/mesh/*`, `BrowserNodeRelay`), and Hosted Search/Crawl/Extract API (`/v1/*` + `/v1/exa/*`, `HostedApiDO`, SSRF + `robots.txt` + `llms.txt` publisher signals + `LUM-SIG-V2` signed citations).
+- **Local Forge & v5 Protocol OS (`chromium-forge/forge/`, `plugins/`)**: Adaptive 4-primitive MCP gateway (`mcp-stdio`, Streamable HTTP), zero-key search discovery + RL-routed 6-tier fetch + `robots_policy.py`, temporal FTS5 cognitive memory + WAP replay, local-SLM swarm + BRIDGE verifier, visible-plan goal agents, runtime brand profiles, universal `agent-plugins.org` `1.0.0` manifests (`validate-plugins`), and frontier eval (`eval-frontier --offline`).

@@ -10,8 +10,10 @@ import { McpSessionDO } from "./session_do.js";
 import { SsrfBlockedError } from "./edge_search.js";
 import { MCP_PROTOCOL_VERSION, handleLegacySse, handleMcpRequest } from "./mcp_edge.js";
 import { BrowserNodeRelay, handleMeshRoute } from "./browserNodeRelay.js";
+import { HostedApiDO } from "./hosted_do.js";
+import { handleHostedRequest } from "./hosted_api.js";
 
-export { McpSessionDO, BrowserNodeRelay };
+export { McpSessionDO, BrowserNodeRelay, HostedApiDO };
 
 const MCP_TOOLS = [
   "browser_list_tabs",
@@ -49,6 +51,12 @@ const MCP_TOOLS = [
   "deep_research",
   "verify_claim",
   "cognitive_memory",
+  "search",
+  "contents",
+  "findSimilar",
+  "crawl",
+  "extract",
+  "websets",
 ];
 
 const MCP_RESOURCES = [
@@ -235,6 +243,10 @@ export default {
       return withCorsAndSecurity(sseRes);
     }
 
+    if (path === "/v1" || path.startsWith("/v1/")) {
+      return withCorsAndSecurity(await handleHostedRequest(request, env, ctx, extraOpts));
+    }
+
     if (request.method !== "GET" && request.method !== "HEAD") {
       return jsonResponse({ error: "method_not_allowed" }, 405, { Allow: "GET, HEAD, OPTIONS" });
     }
@@ -270,6 +282,7 @@ export default {
           app_user_model_id: "Luminara.Browser.Desktop",
           install_modes: ["v4-desktop-shell", "portable", "per-user-hkcu"],
           browser_mesh: true,
+          hosted_api: true,
           custom_domain: env.BROWSER_CUSTOM_DOMAIN || "https://browser.luminarasuite.com",
           suite_url: env.SUITE_URL || "https://luminarasuite.com",
           suite_mcp_endpoint: env.SUITE_MCP_ENDPOINT || "https://luminarasuite.com/api/mcp",

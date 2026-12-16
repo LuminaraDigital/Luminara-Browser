@@ -45,3 +45,17 @@ class_name = "McpSessionDO"
 [[migrations]]
 tag = "v2-mcp-session-do"
 new_sqlite_classes = ["McpSessionDO"]
+
+[[durable_objects.bindings]]
+name = "HOSTED_API"
+class_name = "HostedApiDO"
+
+[[migrations]]
+tag = "v3-hosted-api-do"
+new_sqlite_classes = ["HostedApiDO"]
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
