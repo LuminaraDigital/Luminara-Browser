@@ -1,3 +1,4 @@
+import { approvalLink } from "./contract.js";
 import { canonicalJson } from "./canonical.js";
 import { sha256Hex } from "./sign.js";
 import { createQuote } from "./quote.js";
@@ -84,6 +85,7 @@ export async function createPaidApproval(ctx) {
     run: { id: runId, tool_id: tool.id, status: "pending_approval", idempotency_key: idempotencyKey },
     approval: card,
     quote,
+    approval_link: approvalLink(card.id),
     ...(ctx.extra || {}),
   };
   await db.prepare(

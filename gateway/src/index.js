@@ -12,6 +12,7 @@ import {
 } from "./catalog.js";
 import { applyBatchDecision, applyDecision, createPaidApproval, usageFor } from "./approvals.js";
 import { answerExcerpt, executeTool, healthReport } from "./routing.js";
+import { handleMcpRequest } from "./mcp.js";
 import { createQuote } from "./quote.js";
 import { buildReceipt, evidenceFromResult } from "./receipt.js";
 import { createLogger, redactText, secretValues } from "./redact.js";
@@ -105,6 +106,15 @@ async function handle(request, env, secrets, log) {
   }
   if (request.method === "GET" && parts.length === 3 && parts[0] === "gw" && parts[1] === "v1" && parts[2] === "health") {
     return providerHealth(auth.app, env, secrets, log);
+  }
+  if (request.method === "POST" && parts.length === 2 && parts[0] === "gw" && parts[1] === "mcp") {
+    return handleMcpRequest({
+      rawBody,
+      env,
+      app: auth.app,
+      clock,
+      dispatch: (req) => handle(req, env, secrets, log),
+    });
   }
   return json(404, { error: { code: "not_found", message: "No such gateway route." } }, secrets);
 }
@@ -286,7 +296,26 @@ async function runTool(id, app, tools, rawBody, env, secrets, log, clock) {
     clock,
     secrets,
   });
-  if (!routed.ok && routed.pricier && routed.pricier.allowlisted === true && isListed(routed.pricier)) {
+  if (routed.stopped && routed.code === "publisher_402") {
+    const outcome = await createPaidApproval({
+      db: env.DB,
+      env,
+      app,
+      tenantId,
+      actorId,
+      tool,
+      input,
+      runId,
+      idempotencyKey,
+      batchId,
+      prevReceiptId,
+      clock,
+      log,
+      extra: { attempts: routed.attempts, stopped: routed.code },
+    });
+    return json(outcome.status, outcome.body, secrets);
+  }
+  if (!routed.stopped && !routed.ok && routed.pricier && routed.pricier.allowlisted === true && isListed(routed.pricier)) {
     const outcome = await createPaidApproval({
       db: env.DB,
       env,

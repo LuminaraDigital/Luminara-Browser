@@ -5,6 +5,7 @@ const CLOSED = "closed";
 const OPEN = "open";
 const HALF = "half_open";
 const PROBING = "probing";
+const STOP_CODES = new Set(["robots_refused", "rate_limited", "blocked_page", "publisher_402"]);
 
 export async function executeTool(ctx) {
   const { db, env, tool, tools, input, app, tenantId, inputSha, clock, secrets } = ctx;
@@ -53,6 +54,21 @@ export async function executeTool(ctx) {
       result: result.ok ? "ok" : "failed",
       code: result.ok ? null : (result.code || "provider_failed"),
     });
+    if (!result.ok && STOP_CODES.has(result.code)) {
+      return {
+        ok: false,
+        stopped: true,
+        cached: false,
+        called: true,
+        body: result.body,
+        cost: null,
+        answered: { id: candidate.id, provider: candidate.provider, docs_url: candidate.docs_url },
+        attempts,
+        pricier: null,
+        status: result.status,
+        code: result.code,
+      };
+    }
     if (result.ok) {
       await writeCache(db, app, tenantId, tool, candidate, inputSha, result.body, clock);
       return {
@@ -69,7 +85,7 @@ export async function executeTool(ctx) {
       };
     }
   }
-  return { ok: false, cached: false, called: attempts.some((item) => item.result === "failed"), body: null, cost: null, answered: null, attempts, pricier, code: "provider_failed", status: 502 };
+  return { ok: false, stopped: false, cached: false, called: attempts.some((item) => item.result === "failed"), body: null, cost: null, answered: null, attempts, pricier, code: "provider_failed", status: 502 };
 }
 
 export async function healthReport(db) {

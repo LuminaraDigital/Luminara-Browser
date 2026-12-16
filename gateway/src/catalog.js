@@ -17,7 +17,7 @@ export function catalogForEnv(env) {
   const extra = Array.isArray(parsed) ? parsed : parsed.tools;
   if (!Array.isArray(extra)) return base;
   const known = new Set(base.tools.map((tool) => tool.id));
-  const added = extra.filter((tool) => tool && typeof tool.provider === "string" && (tool.provider === "test" || tool.provider.startsWith("test-")) && typeof tool.id === "string" && !known.has(tool.id));
+  const added = extra.filter((tool) => tool && typeof tool.provider === "string" && (tool.provider === "test" || tool.provider === "replay" || tool.provider.startsWith("test-")) && typeof tool.id === "string" && !known.has(tool.id));
   return { version: base.version, tools: base.tools.concat(added) };
 }
 

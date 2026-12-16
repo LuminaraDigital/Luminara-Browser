@@ -1,12 +1,55 @@
-// Browser is the only web fetcher. The service key is added on the outbound
-// request and is never returned to the caller or written to a log line.
+// Browser is the only web fetcher. Provider adapters are versioned: v1 is the
+// only built interface. A later version can be added without changing receipts.
+// The service key is added on the outbound request and is never logged.
+
+import library from "../fixtures/recorded/v1/library.json" with { type: "json" };
+import { secretValues } from "./redact.js";
+import { redactRecorded } from "./recorded.js";
+
+export const PROVIDER_INTERFACE_VERSION = "v1";
+
+const adaptersV1 = {
+  browser: { id: "luminara-browser", call: callBrowser },
+  test: { id: "test", call: callTestProvider },
+  replay: { id: "replay", call: callReplay },
+};
+
+export function resolveProviderAdapter(env, tool) {
+  const version = env?.LUMINARA_PROVIDER_INTERFACE_VERSION || PROVIDER_INTERFACE_VERSION;
+  if (version !== PROVIDER_INTERFACE_VERSION) return null;
+  if (!tool) return null;
+  const name = String(tool.provider || "");
+  if (name === "luminara-browser") return adaptersV1.browser;
+  if (name === "replay") return adaptersV1.replay;
+  if (env?.ENVIRONMENT === "test" && (name === "test" || name.startsWith("test-"))) return adaptersV1.test;
+  return null;
+}
 
 export async function callProvider(env, tool, input, secrets) {
-  if (env && env.ENVIRONMENT === "test" && tool && (tool.provider === "test" || String(tool.provider).startsWith("test-"))) {
-    return callTestProvider(env, tool);
+  const adapter = resolveProviderAdapter(env, tool);
+  if (!adapter) return { called: false, ok: false, code: "unknown_provider_interface" };
+  return adapter.call(env, tool, input, secrets);
+}
+
+function callReplay(env, tool, input) {
+  if (Array.isArray(env?.TEST_PROVIDER_CALLS)) {
+    env.TEST_PROVIDER_CALLS.push({ tool_id: tool.id, replay: true });
   }
-  if (tool && tool.provider === "luminara-browser") return callBrowser(env, tool, input, secrets);
-  return { called: false, ok: false, code: "provider_not_configured" };
+  const caseName = input && typeof input.case === "string" ? input.case : "";
+  const entry = library.cases[caseName];
+  if (!entry || entry.kind !== "provider") {
+    return { called: true, ok: false, code: "provider_failed", status: 404, body: { error: "unknown replay case" }, cost: null };
+  }
+  const body = redactRecorded(entry.response.body, secretValues(env));
+  const ok = entry.response.ok === true;
+  return {
+    called: true,
+    ok,
+    code: entry.response.code || (ok ? null : "provider_failed"),
+    status: entry.response.status,
+    body,
+    cost: entry.response.cost || null,
+  };
 }
 
 function callTestProvider(env, tool) {

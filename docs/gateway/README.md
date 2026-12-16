@@ -19,6 +19,7 @@ All routes except the error for a missing signature require HMAC auth. See the h
 | `GET /gw/v1/runs/:id/receipt` | Fetch a receipt that belongs to the calling app. |
 | `GET /gw/v1/usage?tenant_id=` | Ledger rows for the caller app and that tenant, plus cap headroom. |
 | `GET /gw/v1/health` | Per-provider success rate, average latency, recent errors, and circuit state. |
+| `POST /gw/mcp` | Thin MCP adapter pinned to contract v1. `tools/call` uses the same quote, approval link, and receipt as REST. |
 
 `not_allowed` tools never appear. `risky` tools appear only when `reviewer_note` is non-empty.
 
@@ -68,7 +69,7 @@ Non-secret vars (set in the staging Wrangler `vars` block, or overridden for a l
 - `LUMINARA_CAP_DAILY_AMOUNT` (same, per app and tenant)
 - `LUMINARA_CAP_MONTHLY_AMOUNT` (same, per app and tenant)
 - `LUMINARA_CIRCUIT_FAILURES` (shipped as `3`)
-- `LUMINARA_CIRCUIT_OPEN_SECONDS` (shipped as `30`)
+- `LUMINARA_PROVIDER_INTERFACE_VERSION` (shipped as `v1`)
 
 Secrets (set with Wrangler, never committed):
 
