@@ -16,7 +16,7 @@ if str(FORGE_ROOT) not in sys.path:
 
 from forge.luminara_crypto import EphemeralSessionSigner
 from forge.protocol_security import ContextDesensitizer
-from forge.search_rank import verify_citation_envelope
+from forge.search_rank import sanitize_research_result, sign_citation_envelope, verify_citation_envelope
 from forge.swarm_research import (
     SwarmResearchEngine,
     build_local_webset,
@@ -66,6 +66,18 @@ class TestSwarmResearch(unittest.TestCase):
         self.assertLess(len(text.splitlines()), 630)
         for dash in ("\u2013", "\u2014", "\u2015"):
             self.assertNotIn(dash, text)
+
+    def test_citation_signature_with_card_like_digits_survives_redaction(self) -> None:
+        env = sign_citation_envelope("https://example.com", "a" * 64, 1799999000028, "test", 0.5, [], self.signer)
+        private = sign_citation_envelope("https://example.com/ops@example.com", "a" * 64, 12, "test", 0.5, [], self.signer)
+        result = {"citations": [{"citation_envelope": env}, {"citation_envelope": private}],
+                  "highlights": [{"citation_envelope": env}], "text": "ops@example.com 4111111111111111"}
+        clean = sanitize_research_result(result, self.desensitizer, self.signer)
+        for group in ("citations", "highlights"):
+            self.assertEqual(clean[group][0]["citation_envelope"], env)
+        self.assertIsNone(clean["citations"][1]["citation_envelope"])
+        self.assertNotIn("ops@example.com", str(clean))
+        self.assertNotIn("4111111111111111", str(clean))
 
     def test_dag_strategies_parallel_sequential_backtracking_and_tts_budgets(self) -> None:
         engine = SwarmResearchEngine(search_fn=_sample_search, signer=self.signer, desensitizer=self.desensitizer)
