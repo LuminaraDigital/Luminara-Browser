@@ -68,9 +68,9 @@ const electronStubPath = path.join(tmpDir, "electron-stub.cjs");
 fs.writeFileSync(electronStubPath, "module.exports = { session: { fromPartition: () => ({}) } };", "utf8");
 const modulesToTest = ["privacy-shield", "mutation-firewall", "store", "bot-brain", "session-guards", "llm-client"];
 await Promise.all(
-  modulesToTest.map((name) =>
+  [...modulesToTest, "lens-report"].map((name) =>
     build({
-      entryPoints: [path.join(rootDir, `src/main/${name}.ts`)],
+      entryPoints: [path.join(rootDir, "src", name === "lens-report" ? "renderer" : "main", name + ".ts")],
       outfile: path.join(tmpDir, `${name}.cjs`),
       bundle: true,
       platform: "node",
@@ -85,6 +85,46 @@ const shieldMod = require(path.join(tmpDir, "privacy-shield.cjs"));
 const firewallMod = require(path.join(tmpDir, "mutation-firewall.cjs"));
 const storeMod = require(path.join(tmpDir, "store.cjs"));
 const brainMod = require(path.join(tmpDir, "bot-brain.cjs"));
+{
+  const { lensReport, priceSignals } = require(path.join(tmpDir, "lens-report.cjs"));
+  const url = "https://example.org/plan";
+  const tabs = ["a", "b"].map(id => ({ id, url, title:"Plan", webMcpTools:[], hibernated:false }));
+  const snap = { url, captured:true, prices:["$10"], ratings:[], headings:[], wordCount:5, webMcpTools:[] };
+  const table = brainMod.buildLiveLensTable("work", tabs, new Map(tabs.map(tab => [tab.id, snap])));
+  const current = brainMod.buildLiveLensTable("work", tabs, new Map([
+    ["b", snap], ["a", { ...snap, prices:["$12"] }]
+  ]));
+  current.rows.reverse();
+  const report = lensReport(current, table);
+  assert.equal(report.schema, "luminara.lens/v1");
+  assert.deepEqual(report.results.map(r => r.status), ["Unchanged", "Changed"]);
+  assert.deepEqual(report.results[1].changes, [{ field:"prices", before:["$10"], after:["$12"] }]);
+  assert.equal(lensReport(current, {...table, spaceId:"home"}).baselineAt, null);
+  const read = patch => lensReport({...current, rows:[{...current.rows[1], ...patch}]}, table).results[0];
+  assert.equal(read({url:url + "/other"}).status, "Navigated");
+  assert.equal(read({tabId:"c"}).status, "New tab");
+  assert.equal(read({captured:false}).current, null);
+  assert.deepEqual(read({captured:false, hibernated:true}).changes, []);
+  const saved = {...table, saved:true, rows:[table.rows[0]]};
+  const reopened = {...current, rows:[{...current.rows[1], tabId:"reopened"}]};
+  assert.equal(priceSignals(reopened, saved).size, 1);
+  assert.equal(priceSignals(reopened, {...table, saved:true}).size, 0);
+  for (const prices of [[], ["€12"], ["$12/mo"], ["$12", "$9"]]) {
+    assert.equal(priceSignals({...reopened, rows:[{...reopened.rows[0], prices}]}, saved).size, 0);
+  }
+  const dir = path.join(tmpDir, "lens-store");
+  const codec = { isAvailable: () => true, encrypt: s => Buffer.from(s).reverse(), decrypt: b => b.reverse().toString() };
+  const archive = new storeMod.LocalStore(dir, codec).lensHistory;
+  for (let i = 1; i <= 11; i++) archive.update("work", i, {...table, generatedAt:i});
+  const restored = new storeMod.LocalStore(dir, codec).lensHistory;
+  assert.equal(restored.read("work").length, 10);
+  assert.equal(restored.read("work")[0].generatedAt, 11);
+  assert.deepEqual(restored.read("home"), []);
+  assert.throws(() => restored.update("home", table.generatedAt, table));
+  assert.throws(() => new storeMod.LocalStore(dir, {...codec, isAvailable:()=>false}).lensHistory.read("work"));
+  assert.equal(restored.update("work", 11).length, 9);
+  console.log("[smoke] Live Lens history, isolation, retention and price comparisons PASS");
+}
 const guardsMod = require(path.join(tmpDir, "session-guards.cjs"));
 const { permittedResolution } = require(path.join(tmpDir, "llm-client.cjs"));
 assert.equal(permittedResolution("localhost", "::1"), true);

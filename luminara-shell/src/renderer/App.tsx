@@ -43,7 +43,7 @@ export function App(): React.JSX.Element {
   const omniboxRef = useRef<HTMLInputElement | null>(null);
 
   const openOnboarding = useCallback(() => setSettingsOpen(true), []);
-  const { snapshot, toast, showToast, lensTable, lensLoading, lensError, refreshLiveLens } =
+  const { snapshot, toast, showToast, lensTable, baseline, setBaseline, lensLoading, lensError, refreshLiveLens } =
     useShellState(openOnboarding);
   const chat = useTeamChat(snapshot?.activeSpaceId ?? '');
   const drawerOpen = snapshot?.settings.drawerOpen ?? false;
@@ -306,6 +306,7 @@ export function App(): React.JSX.Element {
               allowlistedOrigins={snapshot.allowlistedOrigins}
               firewallAlwaysOn={snapshot.settings.firewallAlwaysOn}
               lensTable={lensTable}
+              baseline={baseline} onBaseline={setBaseline}
               lensLoading={lensLoading}
               lensError={lensError}
               routines={snapshot.routines}

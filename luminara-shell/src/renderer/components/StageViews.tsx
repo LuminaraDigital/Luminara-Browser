@@ -1,3 +1,4 @@
+import { triggerDownload } from "../download";
 import React, { useMemo, useState } from "react";
 import type {
   ApprovalCard,
@@ -12,6 +13,8 @@ import type {
 } from "../../shared/types";
 import { DownloadIcon, ReloadIcon, SearchIcon, SparklesIcon } from "./Icons";
 import { LuminaraLogo } from "./LuminaraLogo";
+import { LensHistoryPanel } from "./LensHistoryPanel";
+import { lensReport } from "../lens-report";
 import { InboxView, RoutinesView } from "./InboxRoutinesViews";
 
 interface StageViewsProps {
@@ -23,6 +26,8 @@ interface StageViewsProps {
   allowlistedOrigins: string[];
   firewallAlwaysOn: boolean;
   lensTable: LiveLensTable | null;
+  baseline: LiveLensTable | null;
+  onBaseline: (table: LiveLensTable | null) => void;
   lensLoading: boolean;
   lensError: string;
   routines: RoutineItem[];
@@ -53,21 +58,9 @@ const SPEED_DIALS = [
   { title: "GitHub", url: "https://github.com", note: "Repositories" }
 ];
 
-function triggerDownload(filename: string, content: string, mime: string): void {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-}
-
 export function StageViews(props: StageViewsProps): React.JSX.Element {
   if (props.mode === "home") return <CalmHomeView {...props} />;
-  if (props.mode === "lens") return <LiveLensView {...props} />;
+  if (props.mode === "lens") return <LiveLensView key={props.activeSpace.id} {...props} />;
   if (props.mode === "inbox") {
     return (
       <InboxView
@@ -232,6 +225,11 @@ function LiveLensView(props: StageViewsProps): React.JSX.Element {
     });
   }, [props.lensTable, filter, sortBy, asc]);
 
+  const fullReport = useMemo(() => props.lensTable && lensReport(props.lensTable, props.baseline),
+    [props.lensTable, props.baseline]);
+  const readings = new Map(fullReport?.results.map(result => [result.tabId, result]));
+  const report = fullReport && { ...fullReport, results: rows.map(row => readings.get(row.tabId)) };
+
   const toggleSort = (col: "title" | "domain" | "wordCount") => {
     if (sortBy === col) setAsc((v) => !v);
     else {
@@ -292,6 +290,32 @@ function LiveLensView(props: StageViewsProps): React.JSX.Element {
           </div>
         </div>
 
+        <div className="studio-card" style={{display:"flex", alignItems:"center", gap:12, flexWrap:"wrap"}}>
+          <div style={{flex:"1 1 260px"}}>
+            <strong>{props.baseline
+              ? "Baseline · " + new Date(props.baseline.generatedAt).toLocaleString()
+              : "Track changes across tabs"}</strong>
+            <div style={{color:"var(--ink-secondary)", fontSize:13, marginTop:4}}>
+              {props.baseline
+                ? "Refresh to compare open tabs. Switching Spaces clears the baseline."
+                : "Pin all rows in memory, then refresh to compare prices, ratings and page details."}
+            </div>
+          </div>
+          <button type="button" className="btn-ghost"
+            disabled={!props.baseline && (props.lensLoading || !props.lensTable?.rows.some(row => row.captured))}
+            onClick={() => props.onBaseline(props.baseline ? null : props.lensTable)}>
+            {props.baseline ? "Clear baseline" : "Pin baseline"}
+          </button>
+          <button type="button" className="btn-ghost" disabled={!rows.length || props.lensLoading}
+            title="Export visible rows with full URLs and observed changes"
+            onClick={() => triggerDownload("luminara-lens.json", JSON.stringify(report, null, 2), "application/json")}>
+            <DownloadIcon size={14} /> JSON
+          </button>
+        </div>
+
+        <LensHistoryPanel spaceId={props.activeSpace.id} table={props.lensTable} baseline={props.baseline}
+          select={props.onBaseline} refresh={props.onRefreshLens} loading={props.lensLoading} />
+
         {props.lensError && (
           <div className="approval-card" style={{ borderColor: "var(--status-danger)" }}>
             <span style={{ color: "var(--status-danger)", fontWeight: 600 }}>{props.lensError}</span>
@@ -305,6 +329,8 @@ function LiveLensView(props: StageViewsProps): React.JSX.Element {
           <div className="studio-card" style={{ color: "var(--ink-secondary)" }}>
             Reading live text, prices, and WebMCP tools across open tabs in {props.activeSpace.name}…
           </div>
+        ) : props.lensError ? null : rows.length === 0 && filter.trim() ? (
+          <div className="studio-card">No matching tabs. Clear the filter to see all rows.</div>
         ) : rows.length === 0 ? (
           <div className="studio-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div style={{ fontWeight: 600 }}>No tabs to compare in {props.activeSpace.name} yet</div>
@@ -333,9 +359,17 @@ function LiveLensView(props: StageViewsProps): React.JSX.Element {
                       <div style={{ fontSize: 12, color: "var(--ink-secondary)", marginTop: 2 }}>{row.summary}</div>
                     </td>
                     <td className="mono">{row.domain}</td>
-                    <td className="mono">{row.priceOrMetric}</td>
+                    <td className="mono">{row.captured ? row.priceOrMetric : "-"}</td>
                     <td>
-                      <span className="pill">{row.ratingOrSignal}</span>
+                      {row.captured && <span className="pill">{row.ratingOrSignal}</span>}
+                      {(props.baseline || !row.captured) && <div style={{marginTop:4}}>
+                        <strong>{readings.get(row.tabId)?.status}</strong>
+                        {readings.get(row.tabId)?.changes.map(change => (
+                          <div key={change.field} style={{overflowWrap:"anywhere", fontSize:12, marginTop:4}}>
+                            <b>{change.field}</b> {String(change.before) || "-"} → {String(change.after) || "-"}
+                          </div>
+                        ))}
+                      </div>}
                     </td>
                     <td className="mono">{row.wordCount.toLocaleString()}</td>
                     <td>

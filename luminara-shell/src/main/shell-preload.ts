@@ -56,6 +56,7 @@ const api: LuminaraShellApi = {
     ipcRenderer.invoke("bot:worktree", { botId, spaceId, urls }),
   takeWheel: () => ipcRenderer.invoke("bot:take-wheel"),
   buildLiveLens: (spaceId: string) => ipcRenderer.invoke("lens:build", { spaceId }),
+  lensHistory: (spaceId, action, timestamp) => ipcRenderer.invoke("lens:history", spaceId, action, timestamp),
   toggleTeachMode: (tabId: string) => ipcRenderer.invoke("skills:toggle-teach", { tabId }),
   saveWebSkill: (name: string, description: string) =>
     ipcRenderer.invoke("skills:save", { name, description }),

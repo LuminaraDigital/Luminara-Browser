@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { LensHistory } from "./lens-history";
 import { isMemoryList, isProfileState } from "./profile-validation";
 import type {
   LlmProvider,
@@ -119,6 +120,7 @@ const REDACT_SECRET_RE =
   /(sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|ghp_[A-Za-z0-9]{16,}|Bearer\s+[A-Za-z0-9._-]{10,})/g;
 
 export class LocalStore {
+  readonly lensHistory: LensHistory;
   private readonly configPath: string;
   private readonly statePath: string;
   private readonly cipher: SecretCipher;
@@ -130,6 +132,7 @@ export class LocalStore {
   private readonly unreadableFiles = new Set<string>();
 
   constructor(userDataDir: string, cipher: SecretCipher) {
+    this.lensHistory = new LensHistory(userDataDir, cipher);
     fs.mkdirSync(userDataDir, { recursive: true });
     this.configPath = path.join(userDataDir, "luminara-v4-config.json");
     this.statePath = path.join(userDataDir, "luminara-v4-state.json");

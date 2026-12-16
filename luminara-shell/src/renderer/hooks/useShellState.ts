@@ -10,6 +10,15 @@ export function useShellState(onFirstRunOnboarding: () => void) {
   const [snapshot, setSnapshot] = useState<ShellSnapshot | null>(null);
   const [toast, setToast] = useState("");
   const [lensTable, setLensTable] = useState<LiveLensTable | null>(null);
+  const [baseline, setBaseline] = useState<LiveLensTable | null>(null);
+  const lensRequest = useRef(0);
+  useEffect(() => {
+    setBaseline(null);
+    setLensTable(null);
+    setLensError("");
+    setLensLoading(false);
+    lensRequest.current++;
+  }, [snapshot?.activeSpaceId]);
   const [lensLoading, setLensLoading] = useState(false);
   const [lensError, setLensError] = useState("");
   const onboardingCheckedRef = useRef(false);
@@ -58,16 +67,22 @@ export function useShellState(onFirstRunOnboarding: () => void) {
 
   const refreshLiveLens = useCallback(async () => {
     if (!snapshot) return;
+    const request = ++lensRequest.current;
     setLensLoading(true);
     setLensError("");
     try {
-      setLensTable(await window.luminaraShell.buildLiveLens(snapshot.activeSpaceId));
+      const table = await window.luminaraShell.buildLiveLens(snapshot.activeSpaceId);
+      if (request === lensRequest.current) setLensTable(table);
     } catch {
+      if (request !== lensRequest.current) return;
+      setLensTable(null);
       setLensError("Could not extract live comparison data from open tabs.");
     } finally {
-      setLensLoading(false);
+      if (request === lensRequest.current) setLensLoading(false);
     }
   }, [snapshot?.activeSpaceId]);
 
-  return { snapshot, toast, showToast, lensTable, lensLoading, lensError, refreshLiveLens };
+  return { snapshot, toast, showToast, lensLoading, lensError, refreshLiveLens, setBaseline,
+    lensTable: lensTable?.spaceId === snapshot?.activeSpaceId ? lensTable : null,
+    baseline: baseline?.spaceId === snapshot?.activeSpaceId ? baseline : null };
 }

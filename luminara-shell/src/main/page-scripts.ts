@@ -7,6 +7,20 @@ export const PAGE_EXTRACT_SCRIPT = `(() => {
   const words = bodyText ? bodyText.split(' ').length : 0;
   const priceMatches = bodyText.match(/(?:\\$|€|£|¥)\\s?\\d[\\d,]*(?:\\.\\d{1,2})?(?:\\s?\\/\\s?(?:mo|month|yr|year|seat))?/gi) || [];
   const ratingMatches = bodyText.match(/\\b[1-5](?:\\.\\d)?\\s?(?:\\/\\s?5|out of 5|stars|★)/gi) || [];
+  // Use explicitly marked product data only when visible currency patterns are absent.
+  if (!priceMatches.length) {
+    const value = el => (el?.getAttribute('content') || el?.textContent || '').trim();
+    const currency = value(document.querySelector('[itemprop="priceCurrency"],meta[property="product:price:currency"]'));
+    const offers = document.querySelectorAll('[itemprop="price"],meta[property="product:price:amount"]');
+    for (const offer of Array.from(offers).slice(0, 12)) {
+      const amount = value(offer);
+      const local = value(offer.closest('[itemscope]')?.querySelector('[itemprop="priceCurrency"]'));
+      const code = local || currency;
+      if (/^[A-Z]{3}$/.test(code) && /^[0-9]{1,12}(?:[.][0-9]{1,4})?$/.test(amount)) {
+        priceMatches.push(code + ' ' + amount + ' (metadata)');
+      }
+    }
+  }
   const headings = Array.from(document.querySelectorAll('h1,h2'))
     .map((el) => (el.textContent || '').replace(/\\s+/g, ' ').trim())
     .filter((t) => t.length > 2 && t.length < 120)

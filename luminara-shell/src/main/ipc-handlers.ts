@@ -1,3 +1,4 @@
+import { registerLensIpc } from "./lens-ipc";
 import crypto from "node:crypto";
 import { ipcMain, type IpcMainInvokeEvent, type BaseWindow, type WebContentsView } from "electron";
 import type {
@@ -17,7 +18,6 @@ import type { MutationFirewallManager } from "./mutation-firewall";
 import type { LocalStore } from "./store";
 import {
   BotBrain,
-  buildLiveLensTable,
   detectOllamaModels,
   formatSearchUrl,
   sanitizeRecordedStep,
@@ -286,17 +286,7 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
     }
   });
 
-  handleShell("lens:build", async (_ev, { spaceId }: { spaceId: string }) => {
-    const spaceTabs = ctx.getTabManager().listTabs().filter((t) => t.spaceId === spaceId);
-    const snapMap = new Map();
-    await Promise.all(
-      spaceTabs.map(async (tab) => {
-        const snap = await ctx.getTabManager().readTabSnapshot(tab.id);
-        if (snap) snapMap.set(tab.id, snap);
-      })
-    );
-    return buildLiveLensTable(spaceId, spaceTabs, snapMap);
-  });
+  registerLensIpc(ctx, handleShell);
 
   handleShell("skills:toggle-teach", (_ev, { tabId }: { tabId: string }) => {
     const st = ctx.getState();
