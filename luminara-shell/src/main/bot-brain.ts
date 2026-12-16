@@ -19,6 +19,7 @@ import { callLlmProvider, detectOllamaModels, SECRET_REDACT_RE, validateEndpoint
 export { loadBotProfiles, detectOllamaModels, validateEndpointUrl };
 
 export interface PageSnapshot {
+  captured?: boolean;
   tabId: string;
   url: string;
   title: string;
@@ -120,6 +121,9 @@ export function buildLiveLensTable(
       title: tab.title || domain,
       domain,
       url: tab.url,
+      captured: snap?.captured === true && snap.url === tab.url && !tab.hibernated,
+      prices: snap?.prices ?? [],
+      ratings: snap?.ratings ?? [],
       priceOrMetric,
       ratingOrSignal,
       summary,

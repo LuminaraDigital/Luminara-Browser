@@ -337,6 +337,8 @@ async function runElectronSmokeVerification(): Promise<void> {
   const fallback = tabManager.recentTab("research") === testTab.id;
   tabManager.closeTab(other.id);
   tabManager.closeTab(testTab.id);
+  const { verifyLens } = await import("./smoke-lens");
+  await verifyLens(shellView.webContents, tabManager);
   await verifyBrowserFlows(mainWindow, shellView.webContents, store, tabManager, app.getPath("userData"));
   await verifySharedTab(shellView.webContents, tabManager);
 

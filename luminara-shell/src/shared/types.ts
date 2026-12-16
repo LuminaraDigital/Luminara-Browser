@@ -102,6 +102,9 @@ export interface ApprovalCard {
 }
 
 export interface LiveLensRow {
+  captured: boolean;
+  prices: string[];
+  ratings: string[];
   tabId: string;
   title: string;
   domain: string;
@@ -116,6 +119,7 @@ export interface LiveLensRow {
 }
 
 export interface LiveLensTable {
+  saved?: boolean;
   spaceId: string;
   generatedAt: number;
   rows: LiveLensRow[];
@@ -290,6 +294,7 @@ export interface LuminaraShellApi {
   openBotWorktree: (botId: string, spaceId: string, urls: string[]) => Promise<TabRecord[]>;
   takeWheel: () => Promise<void>;
   buildLiveLens: (spaceId: string) => Promise<LiveLensTable>;
+  lensHistory: (spaceId: string, action: "list" | "save" | "delete", timestamp?: number) => Promise<LiveLensTable[]>;
   toggleTeachMode: (tabId: string) => Promise<{ recording: boolean; steps: RecordedStep[] }>;
   saveWebSkill: (name: string, description: string) => Promise<WebSkill | null>;
   replayWebSkill: (skillId: string, tabId: string) => Promise<{ ok: boolean; message: string }>;

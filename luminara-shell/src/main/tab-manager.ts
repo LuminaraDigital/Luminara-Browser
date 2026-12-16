@@ -326,7 +326,6 @@ export class TabManager {
     };
     const wc = this.getTabWebContents(tabId);
     if (!wc || entry.record.hibernated) return base;
-
     try {
       const data = (await wc.executeJavaScript(PAGE_EXTRACT_SCRIPT, true)) as Partial<PageSnapshot>;
       if (data.url !== base.url || wc.isDestroyed() || data.url !== wc.getURL()) return null;
@@ -335,6 +334,7 @@ export class TabManager {
       return {
         ...base,
         title: data.title || entry.record.title,
+        captured: true,
         textExcerpt: data.textExcerpt ?? "",
         wordCount: data.wordCount ?? 0,
         prices: data.prices ?? [],

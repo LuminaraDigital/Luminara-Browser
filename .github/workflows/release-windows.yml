@@ -108,11 +108,36 @@ jobs:
             python -m forge check-updates --manifest dist/release-manifest.json --artifact dist/Luminara-Browser-win64-portable.zip --allow-unsigned
           }
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build and test Live Lens desktop ZIP
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        working-directory: luminara-shell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm ci
+          npm run typecheck
+          npm run build
+          node -e "require('electron')"
+          python scripts/package-windows.py $env:GITHUB_REF_NAME
+
       - name: Publish GitHub Release Assets
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          fail_on_unmatched_files: true
+          body: |
+            For Live Lens, extract Luminara-Desktop-win64.zip and run LuminaraDesktop.exe.
+            Choose Compare tabs to save encrypted snapshots and watch prices.
+            Shared-tab tools require Python 3.12 and the Windows py launcher.
+            Luminara-Browser-win64-portable.zip is the separate Chromium host.
           files: |
+            luminara-shell/dist/Luminara-Desktop-win64.zip
+            luminara-shell/dist/Luminara-Desktop-win64.zip.sha256
             chromium-forge/dist/Luminara-Browser-win64-portable.zip
             chromium-forge/dist/SHA256SUMS.txt
             chromium-forge/dist/release-manifest.json
