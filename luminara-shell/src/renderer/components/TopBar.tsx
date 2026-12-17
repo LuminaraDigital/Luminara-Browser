@@ -26,6 +26,7 @@ interface TopBarProps {
   teachingActive: boolean;
   onToggleTeach: () => void;
   onOpenLens: () => void;
+  onOpenRea: () => void;
   splitActive: boolean;
   onToggleSplit: () => void;
   drawerOpen: boolean;
@@ -145,9 +146,13 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
           <span className="topbar-action-label">Stop recording</span>
         </button> : <select className="topbar-pill" aria-label="Tab actions" value=""
           disabled={!props.activeTab || props.stageMode !== "web"}
-          onChange={() => props.onToggleTeach()}>
+          onChange={(e) => {
+            if (e.target.value === "rea") props.onOpenRea();
+            else if (e.target.value === "record") props.onToggleTeach();
+          }}>
           <option value="" disabled>Tab actions</option>
           <option value="record">Record steps</option>
+          <option value="rea">Inspect with REA</option>
         </select>}
 
         <button

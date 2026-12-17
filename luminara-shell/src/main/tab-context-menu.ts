@@ -5,6 +5,7 @@ export function attachTabContextMenu(
   opts: {
     spaceId: string;
     onShare: (allowBatch: boolean) => void;
+    onInspectRea?: () => void;
     onOpenLinkNewTab: (spaceId: string, url: string, background: boolean) => void;
   }
 ): void {
@@ -53,6 +54,11 @@ export function attachTabContextMenu(
         label: "Share this site for signed-out batch reads and copy agent connection",
         enabled: /^https?:\/\//i.test(wc.getURL()) && !wc.isLoadingMainFrame(),
         click: () => opts.onShare(true)
+      },
+      {
+        label: "Inspect this tab with REA",
+        enabled: Boolean(opts.onInspectRea) && /^https?:\/\//i.test(wc.getURL()) && !wc.isLoadingMainFrame(),
+        click: () => opts.onInspectRea?.()
       },
       {
         label: "Back",

@@ -98,9 +98,11 @@ export function InboxView(props: InboxViewProps): React.JSX.Element {
                   <button type="button" className="btn-primary" onClick={() => props.onResolveApproval(card.id, "allow-once")}>
                     Allow once
                   </button>
-                  <button type="button" className="btn-ghost" onClick={() => props.onResolveApproval(card.id, "always-site")}>
-                    Always allow for {card.domain}
-                  </button>
+                  {(card.origin.startsWith("http://") || card.origin.startsWith("https://")) && (
+                    <button type="button" className="btn-ghost" onClick={() => props.onResolveApproval(card.id, "always-site")}>
+                      Always allow for {card.domain}
+                    </button>
+                  )}
                 </div>
               </article>
             ))}

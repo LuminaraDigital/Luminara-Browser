@@ -9,6 +9,7 @@ import "./styles/logo.css";
 import { App } from "./App";
 import "./styles/horizon.css";
 import "./styles/machine.css";
+import "./styles/rea.css";
 
 const rootEl = document.getElementById("root");
 if (rootEl) {

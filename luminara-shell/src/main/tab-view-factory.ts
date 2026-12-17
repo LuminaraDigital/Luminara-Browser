@@ -29,6 +29,7 @@ export interface TabViewFactoryOpts {
   onCaptureMemory: (tabId: string) => void;
   onChanged: () => void;
   onToast: (message: string) => void;
+  onInspectRea?: (tabId: string) => void;
   sharing: SharedTab;
 }
 
@@ -50,6 +51,7 @@ export function createManagedWebView(opts: TabViewFactoryOpts): WebContentsView 
   attachTabContextMenu(wc, {
     spaceId: record.spaceId,
     onShare: allowBatch => opts.sharing.copyConnection(record.id, wc, opts.onToast, allowBatch),
+    onInspectRea: opts.onInspectRea ? () => opts.onInspectRea!(record.id) : undefined,
     onOpenLinkNewTab: opts.onOpenNewTab
   });
 

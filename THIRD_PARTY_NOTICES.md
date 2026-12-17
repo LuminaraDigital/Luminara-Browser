@@ -2,7 +2,37 @@
 
 Luminara Browser's clean-room Python Forge (`chromium-forge/`), Cloudflare edge worker (`cloudflare/`), and agent skill (`skills/luminara-browser/`) are licensed under the MIT License (see `LICENSE`).
 
-This repository includes upstream Quilt patch sets and build metadata from `ungoogled-software/ungoogled-chromium` and `ungoogled-software/ungoogled-chromium-windows` under the BSD 3-Clause License (and prebuilt portable binary bundles under `dist/.../App/` package upstream Chromium binaries governed by Chromium's BSD 3-Clause License and `chrome://credits`):
+This repository includes upstream Quilt patch sets and build metadata from `ungoogled-software/ungoogled-chromium` and `ungoogled-software/ungoogled-chromium-windows` under the BSD 3-Clause License (and prebuilt portable binary bundles under `dist/.../App/` package upstream Chromium binaries governed by Chromium's BSD 3-Clause License and `chrome://credits`).
+
+Luminara Shell's optional **REA Inspector** integrates with the external `rea-agents` (`morluto/rea`, pinned version `6.5.0`) package over stdio MCP (installed only via explicit user action into an isolated `rea-runtime` folder or via the user's own local copy; MIT License).
+
+---
+
+## morluto/rea (`rea-agents`)
+
+```text
+MIT License
+
+Copyright (c) 2026 morluto
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ---
 
