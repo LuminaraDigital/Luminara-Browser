@@ -35,6 +35,8 @@ export class TabManager {
   private onRecordedNavStep: (tabId: string, url: string) => void;
   private onRecordingCleared: (tabId: string) => void;
   private onToast: (message: string) => void;
+  private onInspectRea?: (tabId: string) => void;
+  private onTabDestroyed?: (tabId: string) => void;
 
   constructor(opts: {
     win: BaseWindow;
@@ -49,21 +51,14 @@ export class TabManager {
     onOpenNewTab: (spaceId: string, url: string, background: boolean) => void;
     onRecordedNavStep: (tabId: string, url: string) => void;
     onRecordingCleared: (tabId: string) => void;
-    onToast: (message: string) => void;
+    onToast: (message: string) => void; onInspectRea?: (tabId: string) => void; onTabDestroyed?: (tabId: string) => void;
   }) {
-    this.win = opts.win;
-    this.sharing = opts.sharing;
-    this.webPreloadPath = opts.webPreloadPath;
-    this.shield = opts.shield;
-    this.firewall = opts.firewall;
-    this.shortcutHost = opts.shortcutHost;
-    this.allowDataHtml = Boolean(opts.allowDataHtml);
-    this.onChanged = opts.onChanged;
-    this.onPageLoaded = opts.onPageLoaded;
-    this.onOpenNewTab = opts.onOpenNewTab;
-    this.onRecordedNavStep = opts.onRecordedNavStep;
-    this.onRecordingCleared = opts.onRecordingCleared;
-    this.onToast = opts.onToast;
+    this.win = opts.win; this.sharing = opts.sharing; this.webPreloadPath = opts.webPreloadPath;
+    this.shield = opts.shield; this.firewall = opts.firewall; this.shortcutHost = opts.shortcutHost;
+    this.allowDataHtml = Boolean(opts.allowDataHtml); this.onChanged = opts.onChanged;
+    this.onPageLoaded = opts.onPageLoaded; this.onOpenNewTab = opts.onOpenNewTab;
+    this.onRecordedNavStep = opts.onRecordedNavStep; this.onRecordingCleared = opts.onRecordingCleared;
+    this.onToast = opts.onToast; this.onInspectRea = opts.onInspectRea; this.onTabDestroyed = opts.onTabDestroyed;
   }
 
   private focusClock = 0;
@@ -188,10 +183,7 @@ export class TabManager {
     this.destroyView(entry);
     entry.record.hibernated = true;
     entry.record.loading = false;
-    if (this.recordingTabId === tabId) {
-      this.recordingTabId = null;
-      this.onRecordingCleared(tabId);
-    }
+    if (this.recordingTabId === tabId) { this.recordingTabId = null; this.onRecordingCleared(tabId); }
     this.onChanged();
     return true;
   }
@@ -204,10 +196,7 @@ export class TabManager {
     this.destroyView(entry);
     this.shield.removeTab(tabId);
     this.tabs.delete(tabId);
-    if (this.recordingTabId === tabId) {
-      this.recordingTabId = null;
-      this.onRecordingCleared(tabId);
-    }
+    if (this.recordingTabId === tabId) { this.recordingTabId = null; this.onRecordingCleared(tabId); }
     this.onChanged();
     return true;
   }
@@ -307,24 +296,11 @@ export class TabManager {
     const entry = this.tabs.get(tabId);
     if (!entry) return null;
     let domain = entry.record.url;
-    try {
-      domain = new URL(entry.record.url).hostname.replace(/^www\./, "");
-    } catch {
-      // keep raw
-    }
+    try { domain = new URL(entry.record.url).hostname.replace(/^www\./, ""); } catch { /* keep raw */ }
     const base: PageSnapshot = {
-      tabId,
-      url: entry.record.url,
-      title: entry.record.title,
-      domain,
-      textExcerpt: "",
-      wordCount: 0,
-      prices: [],
-      ratings: [],
-      headings: [],
-      webMcpTools: entry.record.webMcpTools,
-      botName: entry.record.botName,
-      hibernated: entry.record.hibernated
+      tabId, url: entry.record.url, title: entry.record.title, domain,
+      textExcerpt: "", wordCount: 0, prices: [], ratings: [], headings: [],
+      webMcpTools: entry.record.webMcpTools, botName: entry.record.botName, hibernated: entry.record.hibernated
     };
     const wc = this.getTabWebContents(tabId);
     if (!wc || entry.record.hibernated) return base;
@@ -367,6 +343,7 @@ export class TabManager {
 
   private destroyView(entry: LiveTabEntry): void {
     if (this.sharing.target === entry.record.id) this.sharing.revoke();
+    this.onTabDestroyed?.(entry.record.id);
     this.replayGuards.delete(entry.record.id);
     if (!entry.view) return;
     const wc = entry.view.webContents;
@@ -393,7 +370,7 @@ export class TabManager {
       onRecordedNavStep: this.onRecordedNavStep,
       onCaptureMemory: (id) => void this.captureMemoryAfterLoad(id),
       onChanged: this.onChanged,
-      onToast: this.onToast,
+      onToast: this.onToast, onInspectRea: this.onInspectRea,
       sharing: this.sharing
     });
     this.webContentsToTabId.set(view.webContents.id, record.id);

@@ -1,42 +1,23 @@
-import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { pathToFileURL } from "node:url";
-import { app, BaseWindow, Menu, nativeTheme, safeStorage, WebContentsView } from "electron";
+import { app, BaseWindow, Menu, safeStorage, WebContentsView } from "electron";
 import { SharedTab } from "./shared-tab";
-import { verifySharedTab } from "./shared-tab-smoke";
-import { runBatchFixture } from "./shared-benchmark";
-import type {
-  CoPresenceState,
-  RecordedStep,
-  RoutineItem,
-  ShellSnapshot,
-  ThemeMode
-} from "../shared/types";
+import type { CoPresenceState, RecordedStep, RoutineItem, ShellSnapshot } from "../shared/types";
 import { PrivacyShieldManager } from "./privacy-shield";
 import { MutationFirewallManager } from "./mutation-firewall";
 import { LocalStore } from "./store";
-import { assertSmokeProfile, verifyBrowserFlows, verifySettingsFailure, verifySingleInstance } from "./smoke-flows";
+import { assertSmokeProfile, runElectronSmokeVerification } from "./smoke-runner";
 import { BotBrain, sanitizeRecordedStep } from "./bot-brain";
 import { TabManager } from "./tab-manager";
-import { IDLE_COPRESENCE, registerShellIpc } from "./ipc-handlers";
+import { IDLE_COPRESENCE, resolveBackgroundColor, resolveWindowIcon } from "./shell-context";
+import { registerShellIpc } from "./ipc-handlers";
 import { hardenShellSession } from "./session-guards";
-import { verifySplashAndLogo } from "./smoke-splash";
 import { attachWindowShortcuts, type ShortcutHost } from "./window-shortcuts";
 
 const IS_SMOKE = process.env.LUMINARA_SMOKE_TEST === "1";
 const rendererHtml = path.resolve(__dirname, "../renderer/index.html");
 const shellDocumentUrl = pathToFileURL(rendererHtml).href;
-
-function resolveBackgroundColor(theme: ThemeMode): string {
-  const dark = theme === "dark" || (theme === "system" && nativeTheme.shouldUseDarkColors);
-  return dark ? "#141519" : "#FAF9F6";
-}
-
-function resolveWindowIcon(): string | undefined {
-  const iconPath = path.resolve(__dirname, "../../src/renderer/assets/luminara-icon-256.png");
-  return fs.existsSync(iconPath) ? iconPath : undefined;
-}
 
 let mainWindow: BaseWindow | null = null;
 let shellView: WebContentsView | null = null;
@@ -46,8 +27,19 @@ let firewall: MutationFirewallManager;
 let brain: BotBrain;
 let tabManager: TabManager;
 const sharing = new SharedTab(() => broadcastSnapshot());
+let reaHooks: {
+  stopForSpace: () => void;
+  detachForTab: (tabId: string) => void;
+  isTabAttached: (tabId: string) => boolean;
+  presence: (fallback: CoPresenceState) => CoPresenceState;
+} | null = null;
+const effectivePresence = (): CoPresenceState => {
+  const base = replayPresence ?? sharing.presence(coPresence);
+  return reaHooks ? reaHooks.presence(base) : base;
+};
 
 let activeSpaceId = "research";
+let spaceEpoch = 0;
 let activeTabId: string | null = null;
 let splitTabId: string | null = null;
 let recordingTabId: string | null = null;
@@ -86,7 +78,7 @@ function buildSnapshot(): ShellSnapshot {
     memories: store.getMemories(),
     settings,
     shield: shield.getStatus(activeTabId, activeTab?.url ?? ""),
-    coPresence: replayPresence ?? sharing.presence(coPresence),
+    coPresence: effectivePresence(),
     recordingTabId,
     recordingSteps,
     windowMaximized: mainWindow?.isMaximized() ?? false,
@@ -112,7 +104,7 @@ function setCoPresence(next: CoPresenceState, isReplay = false): void {
   if (isReplay) replayPresence = next.active ? { ...next, canTakeWheel: true } : null;
   else coPresence = next;
   if (shellView && !shellView.webContents.isDestroyed()) {
-    shellView.webContents.send("bot:co-presence", replayPresence ?? sharing.presence(coPresence));
+    shellView.webContents.send("bot:co-presence", effectivePresence());
   }
   broadcastSnapshot();
 }
@@ -185,7 +177,7 @@ function createWindow(): void {
     minHeight: 620,
     frame: false,
     show: !IS_SMOKE,
-    icon: resolveWindowIcon(),
+    icon: resolveWindowIcon(__dirname),
     backgroundColor: resolveBackgroundColor(settings.theme)
   });
 
@@ -212,7 +204,7 @@ function createWindow(): void {
     onNavAction: (action) => {
       if (activeTabId) tabManager.navAction(activeTabId, action);
     },
-    isEscapeBlocking: () => replayPresence !== null || sharing.target !== null
+    isEscapeBlocking: () => replayPresence !== null || sharing.target !== null || effectivePresence().canTakeWheel === true
   };
   attachWindowShortcuts(shellView.webContents, shortcutHost, true);
 
@@ -262,7 +254,7 @@ function createWindow(): void {
     onOpenNewTab: (spaceId, url, background) => {
       const tab = tabManager.openTab(spaceId, url, null);
       if (!background) {
-        activeSpaceId = tab.spaceId;
+        if (activeSpaceId !== tab.spaceId) { spaceEpoch++; activeSpaceId = tab.spaceId; reaHooks?.stopForSpace(); }
         activeTabId = tab.id;
       }
       broadcastSnapshot();
@@ -286,84 +278,16 @@ function createWindow(): void {
     onRecordingCleared: (tabId) => {
       if (recordingTabId === tabId) recordingTabId = null;
     },
-    onToast: sendToast
+    onToast: sendToast,
+    onInspectRea: (tabId) => { if (shellView && !shellView.webContents.isDestroyed()) shellView.webContents.send("rea:open", tabId); },
+    onTabDestroyed: (tabId) => { reaHooks?.detachForTab(tabId); }
   });
 
   void shellView.webContents.loadFile(rendererHtml);
-  if (IS_SMOKE) void runElectronSmokeVerification().catch(error => {
+  if (IS_SMOKE && shellView && mainWindow) void runElectronSmokeVerification({ mainWindow, shellWc: shellView.webContents, store, tabManager, brain }).catch(error => {
     console.error("Electron smoke failed:", error);
     app.exit(1);
   });
-}
-
-async function runElectronSmokeVerification(): Promise<void> {
-  if (!shellView || !mainWindow) return;
-  const consoleErrors: string[] = [];
-  shellView.webContents.on("console-message", (event) => {
-    if (event.level === 'error') consoleErrors.push(event.message);
-  });
-  await new Promise<void>((resolve) => {
-    shellView?.webContents.once("did-finish-load", () => resolve());
-  });
-  if (await runBatchFixture(shellView.webContents, tabManager)) return;
-  await new Promise((r) => setTimeout(r, 700));
-
-  const domCheck = (await shellView.webContents.executeJavaScript(
-    `(() => ({
-      rootChildren: document.getElementById('root')?.children.length ?? 0,
-      title: document.title,
-      hasApi: typeof window.luminaraShell?.getSnapshot === 'function',
-      bodyTextLen: (document.body.innerText || '').trim().length
-    }))()`
-  )) as { rootChildren: number; title: string; hasApi: boolean; bodyTextLen: number };
-
-  const splashAndLogoOk = await verifySplashAndLogo(shellView.webContents);
-  const settingsFailureVisible = await verifySettingsFailure(shellView.webContents);
-  await verifySingleInstance(app.getPath("userData"));
-
-  const testTab = tabManager.openTab("research", "data:text/html,<h1>Luminara%20Tab%20OK</h1><p>$49/mo</p>");
-  tabManager.syncLayout({ x: 248, y: 48, width: 820, height: 760, visible: true, activeTabId: testTab.id, splitTabId: null });
-  await tabManager.waitForTabLoad(testTab.id, 4000);
-  const snap = await tabManager.readTabSnapshot(testTab.id);
-  const hibernated = tabManager.hibernateTab(testTab.id);
-  const woke = tabManager.ensureAwake(testTab.id);
-  const second = tabManager.openTab("research", "about:blank");
-  const other = tabManager.openTab("work", "about:blank");
-  tabManager.rememberFocus(testTab.id);
-  tabManager.rememberFocus(second.id);
-  tabManager.rememberFocus(other.id);
-  const restored = tabManager.recentTab("research") === second.id;
-  tabManager.closeTab(second.id);
-  const fallback = tabManager.recentTab("research") === testTab.id;
-  tabManager.closeTab(other.id);
-  tabManager.closeTab(testTab.id);
-  const { verifyLens } = await import("./smoke-lens");
-  await verifyLens(shellView.webContents, tabManager);
-  const { verifyMachine } = await import("./smoke-machine");
-  await verifyMachine(shellView.webContents, app.getPath("userData"));
-  await verifyBrowserFlows(mainWindow, shellView.webContents, store, tabManager, app.getPath("userData"));
-  await verifySharedTab(shellView.webContents, tabManager);
-
-  const ok =
-    domCheck.rootChildren > 0 && domCheck.hasApi && domCheck.bodyTextLen > 40 &&
-    consoleErrors.length === 0 && hibernated && woke && restored && fallback &&
-    splashAndLogoOk && settingsFailureVisible && Boolean(snap?.prices.includes("$49/mo"));
-
-  console.log(JSON.stringify({
-    event: ok ? "SMOKE_OK" : "SMOKE_FAIL",
-    domCheck,
-    consoleErrors,
-    splashAndLogoOk,
-    settingsFailureVisible,
-    replayVerified: true,
-    workspaceVerified: true,
-    sharedTabVerified: true,
-    tabExtractedPrices: snap?.prices ?? [],
-    hibernated,
-    woke,
-    botsLoaded: brain.getBots().length
-  }));
-  app.exit(ok ? 0 : 1);
 }
 
 if (!app.requestSingleInstanceLock()) app.exit(0);
@@ -405,20 +329,23 @@ app.whenReady().then(() => {
     brain,
     getTabManager: () => tabManager,
     getState: () => ({
-      activeSpaceId,
+      spaceEpoch, activeSpaceId,
       activeTabId,
       splitTabId,
       recordingTabId,
       recordingSteps
     }),
     setState: (patch) => {
-      if (patch.activeSpaceId !== undefined) activeSpaceId = patch.activeSpaceId;
+      if (patch.activeSpaceId !== undefined && activeSpaceId !== patch.activeSpaceId) {
+        spaceEpoch++; activeSpaceId = patch.activeSpaceId; reaHooks?.stopForSpace();
+      }
       if (patch.activeTabId !== undefined) activeTabId = patch.activeTabId;
       if (patch.splitTabId !== undefined) splitTabId = patch.splitTabId;
       if (patch.recordingTabId !== undefined) recordingTabId = patch.recordingTabId;
       if (patch.recordingSteps !== undefined) recordingSteps = patch.recordingSteps;
     },
     setCoPresence,
+    setReaHooks: (hooks) => { reaHooks = hooks; },
     buildSnapshot,
     broadcastSnapshot,
     runRoutine,

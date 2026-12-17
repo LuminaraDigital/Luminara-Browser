@@ -11,7 +11,7 @@ export type LlmProvider =
   | "openai"
   | "custom";
 
-export type StageMode = "home" | "web" | "lens" | "inbox" | "routines" | "machine";
+export type StageMode = "home" | "web" | "lens" | "inbox" | "routines" | "machine" | "rea";
 export type BotMode = "execute" | "plan";
 export const MAX_CHAT_SOURCES = 6;
 export type ApprovalDecision = "deny" | "allow-once" | "always-site";
@@ -315,6 +315,9 @@ export interface LuminaraShellApi {
   machineInput: (inputs: import("./machine").MachineInput[]) => Promise<void>;
   machineFrame: (last: string) => Promise<import("./machine").MachineFrame | null>;
   onMachine: (cb: (state: import("./machine").MachineState) => void) => () => void;
+  rea: import("./rea").ReaApi;
+  onReaState: (cb: (state: import("./rea").ReaStateSnapshot) => void) => () => void;
+  onReaOpen: (cb: (tabId: string) => void) => () => void;
   toggleTeachMode: (tabId: string) => Promise<{ recording: boolean; steps: RecordedStep[] }>;
   saveWebSkill: (name: string, description: string) => Promise<WebSkill | null>;
   replayWebSkill: (skillId: string, tabId: string) => Promise<{ ok: boolean; message: string }>;

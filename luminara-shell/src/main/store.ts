@@ -1,3 +1,4 @@
+import { SpaceFiles } from "./space-files";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -124,6 +125,7 @@ const REDACT_SECRET_RE = SECRET_REDACT_RE;
 
 export class LocalStore {
   readonly lensHistory: LensHistory;
+  readonly files: SpaceFiles;
   private readonly configPath: string;
   private readonly statePath: string;
   private readonly cipher: SecretCipher;
@@ -136,6 +138,7 @@ export class LocalStore {
 
   constructor(userDataDir: string, cipher: SecretCipher) {
     this.lensHistory = new LensHistory(userDataDir, cipher);
+    this.files = new SpaceFiles(userDataDir, cipher);
     fs.mkdirSync(userDataDir, { recursive: true });
     this.configPath = path.join(userDataDir, "luminara-v4-config.json");
     this.statePath = path.join(userDataDir, "luminara-v4-state.json");

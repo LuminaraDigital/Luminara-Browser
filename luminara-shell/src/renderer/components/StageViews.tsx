@@ -18,8 +18,12 @@ import { HomeSearch } from "./HomeSearch";
 import { LensHistoryPanel } from "./LensHistoryPanel";
 import { lensReport } from "../lens-report";
 import { InboxView, RoutinesView } from "./InboxRoutinesViews";
+import { ReaView } from "./ReaView";
 
 export interface StageViewsProps {
+  reaTabId?: string | null;
+  onToggleReaDock?: () => void;
+  onToast?: (msg: string) => void;
   mode: Exclude<StageMode, "web">;
   activeSpace: Space;
   tabs: TabRecord[];
@@ -38,7 +42,7 @@ export interface StageViewsProps {
   onReplaySplash?: () => void;
   agent: { name: string; busy: boolean; mode: "plan" | "execute" };
   onAgentMode: (mode: "plan" | "execute") => void;
-  onAsk: (input: string, sources: string[]) => void;
+  onAsk: (input: string, sources: string[], modeOverride?: "plan" | "execute") => void;
   homeSettings: Pick<SettingsPublic, "homeScene" | "rememberPages" | "memoriesLocked" | "encryptionAvailable">;
   onSettings: () => void;
   onOpenUrl: (url: string) => void;
@@ -58,6 +62,7 @@ export interface StageViewsProps {
 }
 
 export function StageViews(props: StageViewsProps): React.JSX.Element {
+  if (props.mode === "rea") return <ReaView key={props.activeSpace.id} space={props.activeSpace} tabs={props.tabs} preferredTabId={props.reaTabId} onToggleDock={props.onToggleReaDock} onActivateTab={props.onActivateTab} onSendToTeam={(p) => props.onAsk(p, [], "plan")} onToast={props.onToast} />;
   if (props.mode === "home") return <HomeSearch key={props.activeSpace.id} {...props} />;
   if (props.mode === "lens") return <LiveLensView key={props.activeSpace.id} {...props} />;
   if (props.mode === "machine") return <MachineView key={props.activeSpace.id} spaceNote={props.activeSpace.name} />;

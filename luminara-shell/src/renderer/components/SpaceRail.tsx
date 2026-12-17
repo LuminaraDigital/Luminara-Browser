@@ -6,6 +6,7 @@ import {
   GloveboxIcon,
   HomeIcon,
   InboxIcon,
+  InspectIcon,
   PanelLeftIcon,
   PlusIcon,
   SearchIcon,
@@ -144,6 +145,16 @@ export function SpaceRail(props: SpaceRailProps): React.JSX.Element {
             );
           })}
         </nav>
+        <button
+          type="button"
+          className="rail-icon-btn"
+          title="REA Inspector (reverse engineer apps)"
+          aria-label="REA Inspector"
+          aria-current={props.stageMode === "rea" ? "page" : undefined}
+          onClick={() => props.onSelectStage("rea")}
+        >
+          <InspectIcon size={16} />
+        </button>
         <button
           type="button"
           className="rail-icon-btn"
@@ -380,6 +391,24 @@ export function SpaceRail(props: SpaceRailProps): React.JSX.Element {
               </button>
             ))}
           </div>
+        </section>
+
+        <section>
+          <div className="rail-section-head">
+            <span className="kicker">Tools</span>
+          </div>
+          <button
+            type="button"
+            className={`rail-item ${props.stageMode === "rea" ? "active" : ""}`}
+            onClick={() => props.onSelectStage("rea")}
+            title="Inspect logged-in tabs, JS bundles, captures, and binaries with REA"
+          >
+            <span className="rail-item-main">
+              <InspectIcon size={14} />
+              <span className="rail-item-label">REA Inspector</span>
+            </span>
+            <span className="mono" style={{ fontSize: 10.5, color: "var(--ink-muted)" }}>RE</span>
+          </button>
         </section>
       </div>
 

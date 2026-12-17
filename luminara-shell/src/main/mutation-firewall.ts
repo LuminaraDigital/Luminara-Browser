@@ -254,6 +254,63 @@ export class MutationFirewallManager {
     });
   }
 
+  public requestToolApproval(opts: {
+    title: string;
+    domain: string;
+    origin: string;
+    method: string;
+    path: string;
+    why: string;
+    diffPreview: string;
+    tabId: string | null;
+    botName?: string;
+    botColor?: string;
+    signal?: AbortSignal;
+  }): Promise<boolean> {
+    if (opts.signal?.aborted) return Promise.resolve(false);
+    const id = `apr_${crypto.randomUUID().slice(0, 8)}`;
+    const card: ApprovalCard = {
+      id,
+      botId: null,
+      botName: opts.botName ?? "REA Inspector",
+      botColor: opts.botColor ?? "#117A5E",
+      tabId: opts.tabId,
+      title: opts.title,
+      domain: opts.domain,
+      origin: opts.origin,
+      method: opts.method,
+      path: opts.path,
+      why: opts.why,
+      diffPreview: scrubPayloadPreview(opts.diffPreview),
+      createdAt: Date.now()
+    };
+    return new Promise<boolean>((resolve) => {
+      const cleanup = () => {
+        clearTimeout(timer);
+        opts.signal?.removeEventListener("abort", onAbort);
+      };
+      const finish = (allowed: boolean) => {
+        cleanup();
+        resolve(allowed);
+      };
+      const onAbort = () => {
+        if (!this.pending.delete(id)) return;
+        finish(false);
+        this.onStateChanged?.();
+      };
+      const timer = setTimeout(() => {
+        if (this.pending.delete(id)) {
+          finish(false);
+          this.onStateChanged?.();
+        }
+      }, this.timeoutMs);
+      opts.signal?.addEventListener("abort", onAbort, { once: true });
+      this.pending.set(id, { card, resolve: finish, timer });
+      this.onCardCreated?.(card);
+      this.onStateChanged?.();
+    });
+  }
+
   public createDemoCard(): ApprovalCard {
     const id = `apr_${crypto.randomUUID().slice(0, 8)}`;
     const card: ApprovalCard = {
@@ -300,7 +357,9 @@ export class MutationFirewallManager {
     this.pending.delete(id);
 
     if (decision === "always-site") {
-      this.allowlistedOrigins.add(entry.card.origin);
+      if (entry.card.origin.startsWith("http://") || entry.card.origin.startsWith("https://")) {
+        this.allowlistedOrigins.add(entry.card.origin);
+      }
       entry.resolve(true);
     } else if (decision === "allow-once") {
       entry.resolve(true);

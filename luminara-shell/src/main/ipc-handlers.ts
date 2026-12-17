@@ -1,74 +1,15 @@
-import { registerCouncil } from "./council";
+import { registerCouncil } from "./council"; import { registerReaIpc } from "./rea-ipc";
 import { registerLensIpc } from "./lens-ipc";
 import { registerMachineIpc } from "./machine-ipc";
 import crypto from "node:crypto";
-import { ipcMain, type IpcMainInvokeEvent, type BaseWindow, type WebContentsView } from "electron";
-import type {
-  ApprovalDecision,
-  ChatRequest,
-  CoPresenceState,
-  RecordedStep,
-  RoutineItem,
-  SettingsUpdate,
-  ShellSnapshot,
-  StageLayoutRect,
-  ThemeMode
-} from "../shared/types";
-import type { PrivacyShieldManager } from "./privacy-shield";
+import { ipcMain, type IpcMainInvokeEvent } from "electron";
+import type { ApprovalDecision, ChatRequest, RecordedStep, RoutineItem, SettingsUpdate, StageLayoutRect } from "../shared/types";
 import { MAX_CHAT_SOURCES } from "../shared/types";
-import type { MutationFirewallManager } from "./mutation-firewall";
-import type { LocalStore } from "./store";
-import {
-  BotBrain,
-  detectOllamaModels,
-  formatSearchUrl,
-  sanitizeRecordedStep,
-  validateHttpUrl
-} from "./bot-brain";
-import type { TabManager } from "./tab-manager";
+import { detectOllamaModels, formatSearchUrl, sanitizeRecordedStep, validateHttpUrl } from "./bot-brain";
 import { isTrustedShellSender } from "./session-guards";
 import { registerStackIpc } from "./stack-ipc";
-
-export const IDLE_COPRESENCE: CoPresenceState = {
-  active: false,
-  tabId: null,
-  botId: null,
-  botName: "",
-  botColor: "#16A095",
-  activity: ""
-};
-
-export interface ShellRuntimeContext {
-  shellDocumentUrl: string;
-  getWindow: () => BaseWindow | null;
-  getShellView: () => WebContentsView | null;
-  store: LocalStore;
-  shield: PrivacyShieldManager;
-  firewall: MutationFirewallManager;
-  brain: BotBrain;
-  getTabManager: () => TabManager;
-  getState: () => {
-    activeSpaceId: string;
-    activeTabId: string | null;
-    splitTabId: string | null;
-    recordingTabId: string | null;
-    recordingSteps: RecordedStep[];
-  };
-  setState: (
-    patch: Partial<{
-      activeSpaceId: string;
-      activeTabId: string | null;
-      splitTabId: string | null;
-      recordingTabId: string | null;
-      recordingSteps: RecordedStep[];
-    }>
-  ) => void;
-  setCoPresence: (next: CoPresenceState, isReplay?: boolean) => void;
-  buildSnapshot: () => ShellSnapshot;
-  broadcastSnapshot: () => void;
-  runRoutine: (id: string) => Promise<{ routine: RoutineItem; summary: string }>;
-  resolveBg: (theme: ThemeMode) => string;
-}
+import { IDLE_COPRESENCE, type ShellRuntimeContext } from "./shell-context";
+export { IDLE_COPRESENCE, type ShellRuntimeContext };
 
 export function registerShellIpc(ctx: ShellRuntimeContext): void {
   let replay: { tabId: string; controller: AbortController; done: Promise<unknown> } | null = null;
@@ -280,7 +221,7 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
   );
 
   handleShell("bot:take-wheel", async () => {
-    remy.stop();
+    remy.stop(); rea.detachOnly();
     ctx.getTabManager().sharing.revoke();
     const active = replay;
     if (active) {
@@ -294,6 +235,7 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
   registerCouncil(ctx, handleShell);
   registerLensIpc(ctx, handleShell);
   const remy = registerMachineIpc(ctx, handleShell);
+  const rea = registerReaIpc(ctx, handleShell);
 
   handleShell("skills:toggle-teach", (_ev, { tabId }: { tabId: string }) => {
     const st = ctx.getState();

@@ -191,14 +191,16 @@ export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
               >
                 Allow once
               </button>
-              <button
-                type="button"
-                className="btn-ghost"
-                style={{ padding: "5px 9px" }}
-                onClick={() => props.onResolveApproval(card.id, "always-site")}
-              >
-                Always for site
-              </button>
+              {(card.origin.startsWith("http://") || card.origin.startsWith("https://")) && (
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  style={{ padding: "5px 9px" }}
+                  onClick={() => props.onResolveApproval(card.id, "always-site")}
+                >
+                  Always for site
+                </button>
+              )}
             </div>
           </div>
         ))}

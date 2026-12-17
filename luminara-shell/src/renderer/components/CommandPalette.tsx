@@ -19,7 +19,7 @@ interface CommandPaletteProps {
   onActivateTab: (tabId: string) => void;
   onOpenUrl: (input: string, spaceId?: string) => void;
   onAskTeam: (prompt: string) => void;
-  onRunAction: (action: "new-tab" | "lens" | "inbox" | "routines" | "machine" | "settings" | "theme" | "split") => void;
+  onRunAction: (action: "new-tab" | "lens" | "inbox" | "routines" | "machine" | "rea" | "settings" | "theme" | "split") => void;
   onReplaySkill: (skillId: string) => void;
 }
 
@@ -72,9 +72,10 @@ export function CommandPalette(props: CommandPaletteProps): React.JSX.Element | 
       id: string;
       title: string;
       subtitle: string;
-      action: "new-tab" | "lens" | "inbox" | "routines" | "machine" | "settings" | "theme" | "split";
+      action: "new-tab" | "lens" | "inbox" | "routines" | "machine" | "rea" | "settings" | "theme" | "split";
     }> = [
       { id: "act-lens", title: "Open Live Lens comparison table", subtitle: "Compare all tabs in this Space", action: "lens" },
+      { id: "act-rea", title: "Open REA Inspector", subtitle: "Reverse engineer the active tab, JS bundles, or local binaries", action: "rea" },
       { id: "act-inbox", title: "Open Approval Inbox", subtitle: "Review Network Mutation Firewall cards", action: "inbox" },
       { id: "act-routines", title: "Open Routines & Taught Skills", subtitle: "24-hour web scheduler and replays", action: "routines" },
       { id: "act-machine", title: "Open a file in a disposable machine", subtitle: "No network, deletes itself when closed", action: "machine" },
