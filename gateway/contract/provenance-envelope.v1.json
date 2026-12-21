@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://luminarasuite.com/contracts/provenance-envelope.v1.json",
+  "title": "Luminara signed provenance and authority envelope",
+  "version": "1.0.0",
+  "description": "Every cross-app message carries this envelope. Receivers verify the HMAC instead of trusting a text label. Outside content and agent messages are information only and can never count as human owner approval.",
+  "$defs": {
+    "ProvenanceEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "id",
+        "sender_app",
+        "sender_id",
+        "origin",
+        "trust_tier",
+        "authority_class",
+        "carries_human_owner_authority",
+        "issued_at",
+        "expires_at",
+        "nonce",
+        "body_sha256",
+        "signature"
+      ],
+      "properties": {
+        "version": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^prv_.+$"
+        },
+        "sender_app": {
+          "type": "string",
+          "enum": ["suite", "lsi", "browser"]
+        },
+        "sender_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "origin": {
+          "type": "string",
+          "enum": ["person", "schedule", "agent", "outside"],
+          "description": "person is a human owner action. schedule is an app timer. agent is another Luminara agent. outside is web, email, webhook, or other untrusted text."
+        },
+        "trust_tier": {
+          "type": "string",
+          "enum": ["owner", "app", "agent", "untrusted"]
+        },
+        "authority_class": {
+          "type": "string",
+          "enum": ["human_owner", "delegated_agent", "information_only"]
+        },
+        "carries_human_owner_authority": {
+          "type": "boolean",
+          "description": "True only when a human owner is acting. Agents, schedules, and outside text must set this false."
+        },
+        "issued_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "nonce": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "body_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "signature": {
+          "type": "string",
+          "pattern": "^t=[0-9]+,v1=[0-9a-fA-F]{64}$",
+          "description": "HMAC-SHA256 over unix time, a period, and canonical JSON of the envelope without signature. Same scheme as X-Luminara-Signature."
+        }
+      }
+    }
+  }
+}

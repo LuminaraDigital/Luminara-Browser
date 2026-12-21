@@ -5,6 +5,7 @@ import { createQuote } from "./quote.js";
 import { buildReceipt } from "./receipt.js";
 import { executeTool } from "./routing.js";
 import { completeRun, insertReceipt, isUniqueError } from "./store.js";
+import { actionKindForTool } from "./team_layer.js";
 import {
   capsReady,
   fromCents,
@@ -48,6 +49,15 @@ export function approvalShapeOk(card) {
   if (!Number.isFinite(Date.parse(card.created_at || ""))) return false;
   if (!Number.isFinite(Date.parse(card.expires_at || ""))) return false;
   return true;
+}
+
+const ASK_KINDS = new Set(["send", "delete", "publish", "spend", "handoff", "other"]);
+
+export function highImpactCardOk(card) {
+  if (!card || typeof card !== "object" || Array.isArray(card)) return false;
+  const copy = { ...card, action_kind: "spend" };
+  if (!approvalShapeOk(copy)) return false;
+  return ASK_KINDS.has(card.action_kind);
 }
 
 export function isHumanUserId(id) {
@@ -121,6 +131,66 @@ export async function createPaidApproval(ctx) {
   return { status: 202, body };
 }
 
+export async function createAskApproval(ctx) {
+  const { db, env, app, tenantId, actorId, tool, input, runId, idempotencyKey, batchId, clock } = ctx;
+  const kind = actionKindForTool(tool);
+  const expiresUnix = clock + positiveInt(env.LUMINARA_APPROVAL_TTL_SECONDS, 900);
+  const card = {
+    id: newId("apr_"),
+    app,
+    action_kind: ASK_KINDS.has(kind) ? kind : "other",
+    title: `Approve ${kind} for ${tool.id}`.slice(0, 120),
+    summary: `A person must approve this ${kind} action before it runs. Default access is ask.`.slice(0, 600),
+    evidence: [{
+      source_url: tool.docs_url,
+      excerpt: `tool ${tool.id} action ${kind} default ask`.slice(0, 500),
+    }],
+    risk: "high",
+    requested_by: actorId,
+    created_at: new Date(clock * 1000).toISOString(),
+    expires_at: new Date(expiresUnix * 1000).toISOString(),
+  };
+  if (batchId) card.batch_id = batchId;
+  const quote = await createQuote(tool, env, clock);
+  const body = {
+    run: { id: runId, tool_id: tool.id, status: "pending_approval", idempotency_key: idempotencyKey },
+    approval: card,
+    quote,
+    approval_link: approvalLink(card.id),
+  };
+  await db.prepare(
+    `INSERT INTO approvals (
+       id, app, tenant_id, tool_id, run_id, batch_id, status, request_json, quote_json,
+       input_json, prev_receipt_id, amount_cents, currency, expires_at, created_at
+     ) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).bind(
+    card.id,
+    app,
+    tenantId,
+    tool.id,
+    runId,
+    batchId,
+    JSON.stringify(card),
+    JSON.stringify(quote),
+    JSON.stringify(input ?? {}),
+    ctx.prevReceiptId || null,
+    0,
+    quote.currency || "USD",
+    card.expires_at,
+    card.created_at,
+  ).run();
+  await completeRun(db, {
+    id: runId,
+    status: "pending_approval",
+    resultJson: null,
+    responseJson: JSON.stringify(body),
+    httpStatus: 202,
+    receiptId: null,
+  });
+  ctx.log.info({ event: "ask_approval_created", app, tool_id: tool.id, request_id: card.id, run_id: runId, action_kind: card.action_kind });
+  return { status: 202, body };
+}
+
 export async function applyDecision(ctx) {
   const row = await readApproval(ctx.db, ctx.requestId, ctx.app);
   if (!row) return { status: 404, body: { error: { code: "not_found", message: "Approval not found." } } };
@@ -134,6 +204,10 @@ export async function applyDecision(ctx) {
   }
   if (ctx.decision.decision !== "approve") {
     return { status: 400, body: { error: { code: "invalid_decision", message: "Decision must be approve, reject, or edit." } } };
+  }
+  const card = JSON.parse(row.request_json);
+  if (card.action_kind && card.action_kind !== "spend") {
+    return applyAskApproval(ctx, row, card);
   }
   if (row.amount_cents === null || row.amount_cents === undefined) {
     return finishWithoutHold(ctx, row, "unpriced", "quote_amount_required", 409, "skipped");
@@ -272,6 +346,79 @@ export async function usageFor(db, app, tenantId, env, clock) {
   };
 }
 
+async function applyAskApproval(ctx, row, card) {
+  const tool = ctx.tools.find((item) => item.id === row.tool_id);
+  if (!tool || tool.allowlisted !== true) {
+    return finishWithoutHold(ctx, row, "not_allowlisted", "tool_not_allowlisted", 403, "skipped");
+  }
+  try {
+    await ctx.db.prepare(
+      `INSERT INTO approval_decisions (request_id, decision, decided_by_user_id, decided_at, edited_payload_sha256)
+       VALUES (?, 'approve', ?, ?, ?)`,
+    ).bind(row.id, ctx.decision.decided_by_user_id.trim(), new Date(ctx.clock * 1000).toISOString(), ctx.decision.edited_payload_sha256 || null).run();
+  } catch (err) {
+    if (!isUniqueError(err)) throw err;
+    return reread(ctx.db, row.id, ctx.app);
+  }
+  const input = JSON.parse(row.input_json);
+  const inputSha = await sha256Hex(canonicalJson(input));
+  let routed;
+  try {
+    routed = await executeTool({
+      db: ctx.db,
+      env: ctx.env,
+      tool,
+      tools: ctx.tools,
+      input,
+      app: row.app,
+      tenantId: row.tenant_id,
+      inputSha,
+      clock: ctx.clock,
+      secrets: ctx.secrets,
+    });
+  } catch {
+    routed = { ok: false, called: true, body: null, answered: null, attempts: [] };
+  }
+  const outcome = routed.ok ? "done" : "failed";
+  const evidence = [{
+    source_url: card.evidence[0].source_url,
+    excerpt: `approved ${card.action_kind} for ${tool.id}`.slice(0, 500),
+  }];
+  const receipt = await buildReceipt({
+    app: row.app,
+    actionKind: card.action_kind,
+    outcome,
+    input,
+    evidence,
+    requestId: row.id,
+    prevReceiptId: row.prev_receipt_id || undefined,
+    nowUnix: ctx.clock,
+    secret: ctx.env.LUMINARA_GATEWAY_SIGNING_SECRET,
+  });
+  const httpStatus = routed.ok ? 200 : 502;
+  const body = routed.ok
+    ? { run: runView(row, "done"), result: routed.body || null, receipt, decision: decisionView(ctx, row) }
+    : { error: { code: "provider_failed", message: "The provider did not return a successful result." }, run: runView(row, "failed"), receipt };
+  const text = JSON.stringify(body);
+  const updated = await ctx.db.prepare(
+    `UPDATE approvals SET status = ?, result_json = ?, http_status = ? WHERE id = ? AND status = 'pending'`,
+  ).bind(outcome === "done" ? "approved" : "failed", text, httpStatus, row.id).run();
+  if (!updated.meta || updated.meta.changes !== 1) return reread(ctx.db, row.id, row.app);
+  await insertReceipt(ctx.db, {
+    id: receipt.id, runId: row.run_id, app: row.app, payloadJson: JSON.stringify(receipt), createdAt: receipt.occurred_at,
+  });
+  await completeRun(ctx.db, {
+    id: row.run_id,
+    status: outcome === "done" ? "done" : "failed",
+    resultJson: routed.body ? JSON.stringify(routed.body) : null,
+    responseJson: text,
+    httpStatus,
+    receiptId: receipt.id,
+  });
+  ctx.log.info({ event: "ask_approval_closed", app: row.app, request_id: row.id, outcome });
+  return { status: httpStatus, body };
+}
+
 async function finishWithoutHold(ctx, row, status, code, httpStatus, outcome) {
   const receipt = await buildPaidReceipt(ctx, row, outcome, 0);
   const message = messageFor(code);
@@ -330,14 +477,17 @@ async function finishAfterHold(ctx, row, adapter, provider, chargedCents, outcom
 
 async function buildPaidReceipt(ctx, row, outcome, chargedCents) {
   const card = JSON.parse(row.request_json);
+  const kind = card.action_kind && card.action_kind !== "spend" ? card.action_kind : "spend";
   const quoted = row.amount_cents === null || row.amount_cents === undefined ? "unknown" : String(fromCents(row.amount_cents));
   const evidence = [{
     source_url: card.evidence[0].source_url,
-    excerpt: `quoted ${quoted} ${row.currency} reported ${fromCents(chargedCents)} ${row.currency} verified ${card.cost_estimate ? card.cost_estimate.verified : false}${ctx.answered ? ` answered by ${ctx.answered.id} provider ${ctx.answered.provider}` : ""}`.slice(0, 500),
+    excerpt: kind === "spend"
+      ? `quoted ${quoted} ${row.currency} reported ${fromCents(chargedCents)} ${row.currency} verified ${card.cost_estimate ? card.cost_estimate.verified : false}${ctx.answered ? ` answered by ${ctx.answered.id} provider ${ctx.answered.provider}` : ""}`.slice(0, 500)
+      : `closed ${kind} for ${row.tool_id} outcome ${outcome}`.slice(0, 500),
   }];
   return buildReceipt({
     app: row.app,
-    actionKind: "spend",
+    actionKind: kind,
     outcome,
     input: JSON.parse(row.input_json),
     evidence,

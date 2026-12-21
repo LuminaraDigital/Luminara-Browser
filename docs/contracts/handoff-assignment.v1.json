@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://luminarasuite.com/contracts/handoff-assignment.v1.json",
+  "title": "Luminara signed handoff assignment",
+  "version": "1.0.0",
+  "description": "One record for every job handed between Browser, Suite, and LSI. Each transition is a signed event in a hash chain. A retry with the same idempotency key returns the original signed receipt.",
+  "$defs": {
+    "BudgetHold": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["amount", "currency"],
+      "properties": {
+        "amount": { "type": "number", "minimum": 0 },
+        "currency": { "type": "string", "minLength": 3, "maxLength": 3 }
+      }
+    },
+    "HandoffEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "seq",
+        "kind",
+        "at",
+        "actor_id",
+        "prev_event_sha256",
+        "event_sha256",
+        "signature"
+      ],
+      "properties": {
+        "seq": { "type": "integer", "minimum": 1 },
+        "kind": {
+          "type": "string",
+          "enum": ["offered", "awaiting_approval", "accepted", "running", "done", "failed", "cancelled"]
+        },
+        "at": { "type": "string", "format": "date-time" },
+        "actor_id": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "note": { "type": "string", "maxLength": 400 },
+        "prev_event_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "event_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "signature": {
+          "type": "string",
+          "pattern": "^t=[0-9]+,v1=[0-9a-fA-F]{64}$"
+        }
+      }
+    },
+    "HandoffReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "handoff_id",
+        "app",
+        "outcome",
+        "occurred_at",
+        "inputs_sha256",
+        "history_sha256",
+        "signature"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^hrc_.+$" },
+        "handoff_id": { "type": "string", "pattern": "^hnd_.+$" },
+        "app": { "type": "string", "enum": ["suite", "lsi", "browser"] },
+        "outcome": {
+          "type": "string",
+          "enum": ["offered", "awaiting_approval", "accepted", "running", "done", "failed", "cancelled"]
+        },
+        "occurred_at": { "type": "string", "format": "date-time" },
+        "inputs_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "history_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "result_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "evidence_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "signature": {
+          "type": "string",
+          "pattern": "^t=[0-9]+,v1=[0-9a-fA-F]{64}$"
+        }
+      }
+    },
+    "HandoffAssignment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "id",
+        "from_app",
+        "to_app",
+        "from_agent_id",
+        "to_agent_id",
+        "job",
+        "payload_sha256",
+        "deadline_at",
+        "approval_required",
+        "status",
+        "created_at",
+        "updated_at",
+        "history",
+        "signature"
+      ],
+      "properties": {
+        "version": { "type": "string", "const": "1.0.0" },
+        "id": { "type": "string", "pattern": "^hnd_.+$" },
+        "parent_id": { "type": "string", "pattern": "^hnd_.+$" },
+        "from_app": { "type": "string", "enum": ["suite", "lsi", "browser"] },
+        "to_app": { "type": "string", "enum": ["suite", "lsi", "browser"] },
+        "from_agent_id": {
+          "type": "string",
+          "pattern": "^(agent_|bot_).+$"
+        },
+        "to_agent_id": {
+          "type": "string",
+          "pattern": "^(agent_|bot_).+$"
+        },
+        "job": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "payload_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "deadline_at": { "type": "string", "format": "date-time" },
+        "budget_hold": { "$ref": "#/$defs/BudgetHold" },
+        "approval_required": { "type": "boolean" },
+        "status": {
+          "type": "string",
+          "enum": ["offered", "awaiting_approval", "accepted", "running", "done", "failed", "cancelled"]
+        },
+        "result_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "evidence_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" },
+        "history": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/HandoffEvent" }
+        },
+        "signature": {
+          "type": "string",
+          "pattern": "^t=[0-9]+,v1=[0-9a-fA-F]{64}$"
+        }
+      }
+    }
+  }
+}
