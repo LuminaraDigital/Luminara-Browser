@@ -2,7 +2,7 @@
  * Runs between Luminara and the engine. When Luminara goes away for any reason, including a crash,
  * this end of the pipe closes: the machine is killed and its working folder deleted straight away.
  */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -12,7 +12,15 @@ if (exe !== process.execPath) delete env.ELECTRON_RUN_AS_NODE;
 
 const engine = spawn(exe, args, { env, windowsHide: true, stdio: ["pipe", "inherit", "inherit"] });
 let abandoned = false;
-const abandon = () => { abandoned = true; engine.kill("SIGKILL"); };
+const abandon = () => {
+  if (abandoned) return;
+  abandoned = true;
+  if (process.platform === "win32" && engine.pid) {
+    const killer = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "taskkill.exe");
+    spawnSync(killer, ["/PID", String(engine.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+  }
+  engine.kill("SIGKILL");
+};
 
 engine.once("error", error => { console.error(error.message); process.exit(1); });
 engine.once("exit", code => {

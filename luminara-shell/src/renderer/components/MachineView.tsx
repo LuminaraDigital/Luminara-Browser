@@ -1,3 +1,4 @@
+import { PiPanel } from "./PiPanel";
 import React, { useEffect, useRef, useState } from "react";
 import {
   formatBytes, formatLeft,
@@ -132,25 +133,27 @@ function Receipt({ receipt, onSave, onAgain }: { receipt: MachineReceipt; onSave
     ["File", receipt.file ? `${receipt.file.name}, ${formatBytes(receipt.file.bytes)}` : "None"],
     ["Ran for", `${ran < 60_000 ? `${Math.max(1, Math.round(ran / 1000))}\u00a0sec` : `${Math.round(ran / 60_000)}\u00a0min`} on ${receipt.image}`],
     ["Network", "Off the whole time"],
-    ["Working files", receipt.workingFilesDeleted ? "Deleted and checked" : "Some are still locked. They are removed at the next launch."],
+    ["Temporary files", receipt.workingFilesDeleted ? "Deleted and checked" : "Some are still locked. They are removed at the next launch."],
     ["System image", receipt.imageUnchanged ? "Size and modification time unchanged" : "Changed or moved while the machine ran"]
   ];
   return (
     <div className="machine-receipt" role="status">
-      <h2>{clean ? "The machine is gone" : "The machine closed with something to check"}</h2>
+      <h2>{clean ? receipt.suspended ? "Desktop suspended · Memory and drives encrypted" : receipt.persistent ? "Drive and Pi tasks kept" : "The machine is gone" : "The machine closed with something to check"}</h2>
       <dl>{rows.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
       <div className="machine-actions">
-        <button type="button" className="btn-primary" onClick={onAgain}>Set up another</button>
+        <button type="button" className="btn-primary" onClick={onAgain}>{receipt.suspended ? "Back to setup" : "Set up another"}</button>
         <button type="button" className="btn-ghost" onClick={onSave}>Save receipt</button>
       </div>
     </div>
   );
 }
 
-export function MachineView({ spaceNote }: { spaceNote: string }): React.JSX.Element {
+export function MachineView({ spaceNote, draft, clearDraft }: { spaceNote: string; draft: string; clearDraft: () => void }): React.JSX.Element {
   const [state, setState] = useState<MachineState | null>(null);
   const [failure, setFailure] = useState("");
   const [wide, setWide] = useState(false);
+  const [desktop, setDesktop] = useState(true);
+  const [saved, setSaved] = useState(false);
   const [software, setSoftware] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -195,32 +198,41 @@ export function MachineView({ spaceNote }: { spaceNote: string }): React.JSX.Ele
   const receipt = phase === "idle" && state.receipt && state.receipt.endedBy !== "start failure" && state.receipt.endedAt !== dismissed ? state.receipt : null;
   const error = failure || state.error;
   const open = phase === "running" || phase === "starting" || phase === "closing";
-  const title = phase === "running" ? "Machine · Offline" : phase === "starting" ? "Getting the machine ready"
+  const keep = open ? state.persistent : (saved || state.suspended) && !state.file;
+  const full = open ? state.full : keep && (state.suspended || (desktop && state.image?.name.toLowerCase().endsWith(".iso")));
+  const title = full ? "Machine · Persistent desktop" : keep ? "Machine · Saved drive" : phase === "running" ? "Machine · Offline" : phase === "starting" ? "Getting the machine ready"
     : phase === "closing" ? "Closing and deleting" : "Disposable machine";
 
   return (
-    <section className="machine" data-wide={wide && phase === "running"} data-phase={phase} data-low={low} aria-label="Disposable machine">
+    <section className="machine" data-wide={wide && phase === "running"} data-phase={phase} data-low={low} aria-label={title}>
       <header className="machine-head">
         <div>
           <h1>{title}</h1>
-          <p>{open
+          <p>{full ? state.checkpointing ? "Saving in the background · Keep working" : state.checkpointAt ? "Encrypted recovery point · " + new Date(state.checkpointAt).toLocaleString() : "Offline · Automatic checkpoints protect open apps and unsaved work." : keep ? "Offline · Save to LUMINARA. Other changes and open windows are temporary." : open
             ? `No network. ${state.file ? `${state.file.name} is a read-only copy.` : "Nothing from this computer is shared."}`
             : "Explore a file in an offline desktop. Closing it discards all guest changes."}</p>
         </div>
         {phase === "running" && (
           <div className="machine-actions">
             <button className="btn-ghost" aria-pressed={wide} onClick={() => setWide(!wide)}>{wide ? "Show activity" : "Expand display"}</button>
-            <span className="machine-left"><span>Closes in</span> <span className="mono">{formatLeft(left)}</span></span>
+            <span className="machine-left"><span>{full ? "Suspends in" : "Closes in"}</span> <span className="mono">{formatLeft(left)}</span></span>
             <button type="button" className="btn-ghost" onClick={() => void act("extend")}>Add 15 min</button>
-            <button type="button" className="btn-danger" onClick={() => confirming ? void act("stop") : setConfirming(true)}>
-              {confirming ? "Discard and close" : "Close machine"}
+            <button type="button" className={full ? "btn-primary" : "btn-danger"} onClick={() => confirming ? void act("stop") : setConfirming(true)}>
+              {full ? confirming ? "Confirm suspend" : "Suspend desktop" : confirming ? keep ? "Close desktop" : "Discard and close" : "Close machine"}
             </button>
           </div>
         )}
-        {phase === "starting" && <button type="button" className="btn-ghost" onClick={() => void act("stop")}>Cancel</button>}
+        {state.warm && <div className="machine-actions">
+          <button type="button" className="btn-ghost" disabled={busy} onClick={()=>void act("stop")}>Release memory</button>
+          <button type="button" className="btn-primary" disabled={busy} onClick={()=>void act("start","desktop")}>Resume desktop</button>
+        </div>}
+        {phase === "starting" && !state.suspended && <button type="button" className="btn-ghost" onClick={() => void act("stop")}>Cancel</button>}
       </header>
 
       {error && <p className="machine-error" role="alert">{error}</p>}
+
+      {phase === "running" ? <PiPanel persistent={!!state.persistent} memory={state.memory ?? []} key={state.startedAt} session={state.startedAt} attached={Boolean(state.file)} draft={draft} clearDraft={clearDraft} />
+        : draft && phase === "idle" && <p role="status">Pi has your task. Start the machine and wait for the desktop to run it. <button className="btn-ghost" onClick={clearDraft}>Dismiss</button></p>}
 
       <div className="machine-body">
         <div className="machine-chamber">
@@ -230,7 +242,7 @@ export function MachineView({ spaceNote }: { spaceNote: string }): React.JSX.Ele
           </svg>
 
           {phase === "running" ? <Screen label={state.image?.name ?? "Machine screen"} />
-            : phase === "starting" || phase === "closing" ? <p className="machine-wait" role="status">{phase === "starting" ? "Starting" : "Deleting everything it wrote"}</p>
+            : phase === "starting" || phase === "closing" ? <p className="machine-wait" role="status">{full ? phase === "starting" ? state.warm==="ready" ? "Ready to resume · Desktop paused" : state.warm ? "Preparing recovery · Desktop paused" : state.suspended ? "Restoring desktop…" : "Starting desktop…" : "Encrypting desktop…" : phase === "starting" ? "Starting" : keep ? "Closing desktop" : "Deleting everything it wrote"}</p>
             : receipt ? <Receipt receipt={receipt} onSave={() => void act("save-receipt")} onAgain={() => setDismissed(receipt.endedAt)} />
             : phase === "elsewhere" ? (
               <div className="machine-note"><h2>A machine is open in another Space</h2><p>Only one can run at a time. Switch to that Space and close it first.</p></div>
@@ -256,9 +268,11 @@ export function MachineView({ spaceNote }: { spaceNote: string }): React.JSX.Ele
                     <span>{state.file ? `${formatBytes(state.file.bytes)}, read-only copy` : "Optional, up to 400 MB"}</span>
                   </button>
                 </div>
-                <label className="machine-mode"><input type="checkbox" checked={software} disabled={busy} onChange={e => setSoftware(e.target.checked)} /> Software boot (slower)</label>
+                <label className="machine-mode"><input type="checkbox" checked={!!keep} disabled={busy || !!state.file || state.suspended} onChange={e => setSaved(e.target.checked)} /> Keep files · {state.legacy ? "64 MiB + 1 GiB STORAGE" : "1 GiB LUMINARA"} · Encrypt drives and Pi history</label>
+                {keep && state.image?.name.toLowerCase().endsWith(".iso") ? <label className="machine-mode"><input type="checkbox" checked={!!full} disabled={busy || state.suspended} onChange={e => setDesktop(e.target.checked)} /> Automatically checkpoint open apps and unsaved work</label> :
+                <label className="machine-mode"><input type="checkbox" checked={software} disabled={busy} onChange={e => setSoftware(e.target.checked)} /> Software boot (slower)</label>}
                 <div className="machine-actions">
-                  <button type="button" className="btn-primary machine-start" disabled={busy || !state.image} onClick={() => void act("start", software ? "software" : undefined)}>Start machine</button>
+                  <button type="button" className="btn-primary machine-start" disabled={busy || !state.image} onClick={() => void act("start", full ? "desktop" : keep ? software ? "saved-software" : "saved" : software ? "software" : undefined)}>{full && state.suspended ? "Resume desktop" : "Start machine"}</button>
                   {state.file && <button type="button" className="machine-clear" onClick={() => void act("clear-file")}>Remove file</button>}
                 </div>
               </div>
@@ -267,9 +281,21 @@ export function MachineView({ spaceNote }: { spaceNote: string }): React.JSX.Ele
         </div>
 
         <aside className="machine-side" aria-label="Machine activity">
+          {!open && phase === "idle" && !!state.memory?.length && <section>
+            <h2>Last task in this Space</h2><p>{state.memory[0].task}</p><p>{state.memory[0].result}</p>
+            {!state.suspended && <button className="btn-ghost" disabled={!!state.file} onClick={() => { setSaved(true); if (receipt) setDismissed(receipt.endedAt); }}>Use saved drive</button>}
+            <button className="btn-ghost" onClick={() => { if (window.confirm("Forget Pi tasks in this Space? Files on LUMINARA will stay.")) void act("forget-tasks"); }}>Forget tasks</button>
+          </section>}
           {state.engineReady && phase !== "elsewhere" && <section className="machine-guide">
             <h2>Machine guide</h2>
-            <p aria-live="polite">{low ? "Less than five minutes left. Add time before the desktop is discarded."
+            {(state.suspended||full&&open)&&<label className="machine-mode">
+              <input type="checkbox" checked={!!state.preload} disabled={busy}
+                onChange={e=>void act("preload",e.target.checked?"on":"off")} />
+              Prepare recovery at launch
+            </label>}
+            {state.preload&&<p>When Luminara opens in this Space, reserve {state.resources.memoryMb/1024} GB for up to 10 minutes. The desktop stays paused until you resume.</p>}
+            <p aria-live="polite">{full && state.suspended ? "Resume the last complete checkpoint with the same ISO and OS account. Review recent tasks before continuing. Pi waits for you." : full ? "First checkpoint after one minute, then two minutes after each save. Keep working during the save. Machine reuses unchanged blocks. Input may pause briefly at the final handoff. Close normally to save your latest changes. Recovery restores the last completed checkpoint." : low ? "Less than five minutes left. Add time before the desktop is discarded."
+              : keep ? "Only start a trusted system. It can read and change everything on this drive. Eject LUMINARA in the guest before closing. Drives and Pi tasks are encrypted locally."
               : receipt ? "Save a JSON receipt to keep the activity record outside this session."
               : phase === "closing" ? "Checking the system image and clearing temporary files…"
               : open ? "At a boot menu, use the arrow keys and Enter below the screen. Choose Live mode if offered."

@@ -1,14 +1,13 @@
 import { RemyScreen } from "./RemyScreen";
 import { describe } from "../../shared/remy-actions";
 import { useEffect, useRef, useState } from "react";
-import { localChoice, type Observation, type RemyRequest, type Suggestion, type Surface } from "../../shared/remy";
+import { localChoice, mergeRemyTrail, type Observation, type RemyRequest, type RemyTrailNote, type Suggestion, type Surface } from "../../shared/remy";
 import type { BotMode, SettingsPublic, TabRecord } from "../../shared/types";
 import { destination } from "../../shared/council";
 import { triggerDownload } from "../download";
 import "../styles/remy.css";
 
 interface Props { space:string; active:TabRecord|null; settings:SettingsPublic; draft:string; mode:BotMode }
-interface Note { at:string; surface:Surface; title:string; action:string; result:string }
 export function RemyPanel({space,active,settings,draft,mode}:Props) {
   const [surface, change] = useState<Surface>("browser");
   const [windows, list] = useState<{id:string;label:string}[]>([]);
@@ -20,7 +19,10 @@ export function RemyPanel({space,active,settings,draft,mode}:Props) {
   const [steps,limit]=useState(4);
   const [running,run]=useState(false);
   const [busy, pending] = useState(false);
-  const [notes, record] = useState<Note[]>([]);
+  const [notes, record] = useState<RemyTrailNote[]>([]);
+  const notesRef = useRef(notes);
+  notesRef.current = notes;
+  const fileRef = useRef<HTMLInputElement | null>(null);
   const sequence = useRef(0);
   const endpoint = destination(settings);
   const cancel = () => {
@@ -95,7 +97,7 @@ export function RemyPanel({space,active,settings,draft,mode}:Props) {
         {windows.map(w => <option key={w.id} value={w.id}>{w.label}</option>)}
       </select>}
     </>}
-    {surface==="machine" && <div>Start a disposable Machine in this Space first. Inspection displays the guest screen here.</div>}
+    {surface==="machine" && <div>Start a disposable Machine in this Space first. Inspection stops Pi and displays the guest screen here.</div>}
     <button className="pill" disabled={busy || (surface==="browser" && !active) || ((surface==="windows"||surface==="desktop") && !target)}
       onClick={inspect}>{view?"Refresh preview":"Inspect locally"}</button>
     {busy && <div role="status">{running?"Research in progress · Stop to take over":"Working on one step…"}</div>}
@@ -142,11 +144,28 @@ export function RemyPanel({space,active,settings,draft,mode}:Props) {
         <button className="pill" disabled={busy} onClick={() => propose(undefined)}>Dismiss</button>
       </div>}
     </>}
-    {!!notes.length && <details><summary>Research trail · {notes.length}</summary>
+    <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = "";
+      if (!file) return;
+      try {
+        if (file.size > 512 * 1024) throw new Error("Trail file is too large.");
+        const text = await file.text();
+        const { notes: next, added } = mergeRemyTrail(text, notesRef.current);
+        record(next);
+        report(`Imported ${added} trail note(s) (${next.length} in panel).`);
+      } catch (err) {
+        report(err instanceof Error ? err.message : "Could not read trail file.");
+      }
+    }} />
+    <details open={notes.length > 0}><summary>Research trail · {notes.length}</summary>
       {notes.map((n,i) => <p key={i}>{n.surface} · {n.title} · {n.action} · {n.result}</p>)}
-      <button className="pill" onClick={() => triggerDownload("remy-research.json",JSON.stringify({schema:"luminara.remy/v1",notes},null,2),"application/json")}>Export JSON</button>
-      <button className="pill" onClick={() => record([])}>Clear trail</button>
-    </details>}
+      <button className="pill" onClick={() => fileRef.current?.click()}>Import JSON</button>
+      {!!notes.length && <>
+        <button className="pill" onClick={() => triggerDownload("remy-research.json",JSON.stringify({schema:"luminara.remy/v1",notes},null,2),"application/json")}>Export JSON</button>
+        <button className="pill" onClick={() => record([])}>Clear trail</button>
+      </>}
+    </details>
     <small>Each preview lasts two minutes. Closing this panel clears notes and pending steps. Export before leaving. Files may contain sensitive labels.</small>
   </section>;
 }

@@ -15,11 +15,20 @@ export interface MachineReceipt {
   shared: "nothing" | "one read-only copy";
   acceleration: string;
   imageUnchanged: boolean;
-  workingFilesDeleted: boolean;
+  workingFilesDeleted: boolean; suspended?: boolean; persistent?: boolean;
   steps: MachineStep[];
 }
 
+export interface PiCheckpoint {
+  task: string; at: number; updatedAt?:number; steps: string[]; result: string; file?: string; session: number;
+}
 export interface MachineState {
+  warm?:"preparing"|"ready"; preload?:boolean;
+  checkpointAt?: number; checkpointing?: boolean;
+  desktopId?: number;
+  full?: boolean; suspended?: boolean; legacy?: boolean;
+  persistent?: boolean;
+  memory?: PiCheckpoint[];
   phase: MachinePhase;
   resources: Pick<MachineProfile, "cpus" | "memoryMb" | "minutes">;
   engineReady: boolean;
@@ -36,7 +45,7 @@ export interface MachineState {
 
 export type MachineAction =
   | "state" | "pick-image" | "pick-file" | "use-waiting" | "clear-file"
-  | "start" | "stop" | "extend" | "save-receipt";
+  | "preload" | "forget-tasks" | "start" | "stop" | "extend" | "save-receipt";
 
 export type MachineInput =
   | { type: "move"; x: number; y: number }

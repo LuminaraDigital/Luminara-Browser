@@ -1,0 +1,27 @@
+.pi-desk { padding: 10px 14px; border: 1px solid var(--hairline); border-radius: 17px; background: linear-gradient(115deg,#42caae12,transparent 70%),var(--bg-surface); }
+.pi-desk form,.pi-meta { display: flex; align-items: center; gap: 10px; }
+.pi-desk strong { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; color: #062421; background: radial-gradient(circle at 32% 22%,#e1fff6,#71eaca 46%,#5ba0df); }
+.pi-desk input { background: transparent; color: var(--ink-primary); border: none; flex: 1; min-width: 0; padding: 6px; font: inherit; }
+.pi-meta { color: var(--ink-secondary); font-size: 12px; margin-top: 7px; flex-wrap: wrap; }
+.pi-meta span:first-child { margin-right: auto; }
+.pi-meta button { border-radius: 12px; padding: 3px 9px; border: 1px solid var(--hairline); color: var(--ink-primary); }
+.pi-meta button:hover { background: #56d6b92b; }
+.pi-report { font-size: 13px; padding-top: 8px; overflow-wrap: anywhere; max-height: 86px; overflow-y: auto; user-select: text; }
+.pi-report span { color: var(--ink-secondary); }
+.pi-desk[data-active=true] { border-color: #48c6a880; }
+@media (prefers-reduced-motion: no-preference) {
+  .pi-desk[data-active=true] strong { animation: pi-signal 1.6s ease-in-out infinite alternate; }
+}
+@keyframes pi-signal { to { box-shadow: 0 0 0 5px #5beec62a, 0 0 22px #59dab358; } }
+.pi-meta select {
+  max-width: min(22vw, 180px);
+  padding: 4px 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  font: inherit;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  text-overflow: ellipsis;
+}
+.pi-meta select:focus-visible { outline: 2px solid #59cbb0; }
+.machine-side p { overflow-wrap: anywhere; }

@@ -38,7 +38,7 @@ function inspect(id: string, url: string, index: number) {
     .filter(el=>{const r=el.getBoundingClientRect();return r.bottom>0&&r.top<innerHeight&&r.width>0;})
     .map(el=>(el as HTMLElement).innerText).join("\n");
   const text = (scrollY && visible || document.body?.innerText || "").slice(0,3000);
-  const stamp = JSON.stringify([choices,destinations,text,scrollY,innerWidth,innerHeight]);
+  const stamp = JSON.stringify([choices,destinations,text,scrollY]);
   if (index < 0) {
     state.remy?.clear();
     const controller = new AbortController();

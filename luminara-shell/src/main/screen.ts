@@ -73,7 +73,10 @@ export class Screen {
     const timer = setTimeout(() => fail(new Error("The machine did not send a picture.")), WAIT_MS);
     this.stopCurrent = fail;
     try {
-      await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(name, resolve); });
+      await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen({ path: name, readableAll: false, writableAll: false, exclusive: true }, resolve);
+      });
       await Promise.race([qmp.run("screendump", { filename: name, format: "ppm" }), received]);
       return await received;
     } finally {

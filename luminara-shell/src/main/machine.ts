@@ -1,15 +1,16 @@
-/** Lifecycle of one disposable machine: start, lease, limits, disposal and the receipt that proves it. */
-import { createHash, randomUUID } from "node:crypto";
-import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+/** Lifecycle of a disposable or persistent machine, scoped to a single Space. */
+import { randomUUID } from "node:crypto";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { promisify } from "node:util";
-import {
-  DEFAULT_PROFILE, formatBytes, readProfile,
-  type MachineFrame, type MachineInput, type MachinePhase, type MachineProfile, type MachineReceipt,
-  type MachineState, type MachineStep
-} from "../shared/machine";
-import { accelerators, assertSelfContained, diskFormat, engineCandidates, inputEvents, isDiscImage, machineArgs, Qmp } from "./qemu";
+import { halt, engineEnv } from "./machine-engine";
+export { engineEnv, launchGuarded, systemEngine } from "./machine-engine";
+import { DEFAULT_PROFILE, formatBytes, readProfile, type MachineFrame, type MachineInput,
+  type MachinePhase, type MachineProfile, type MachineReceipt, type MachineState, type MachineStep } from "../shared/machine";
+import { accelerators, assertSelfContained, diskFormat, sendInput, isDiscImage, machineArgs, Qmp } from "./qemu";
+import { Drives } from "./machine-drives";
+import { bindingConfig, DesktopSnapshot, type Vault } from "./desktop-snapshot";
+import { Workspace } from "./workspace";
 import { Screen } from "./screen";
 
 export interface Engine {
@@ -18,7 +19,8 @@ export interface Engine {
   image(args: string[]): Promise<string>;
 }
 
-export const MAX_FILE_BYTES = 400 * 1024 * 1024;
+import { copyAndHash, MAX_FILE_BYTES } from "./machine-copy";
+export { MAX_FILE_BYTES };
 const MAX_OVERLAY_BYTES = 8 * 1024 ** 3;
 const MAX_STEPS = 60;
 const MAX_WAITING = 5;
@@ -34,49 +36,13 @@ interface Desk {
 }
 
 interface Run {
-  spaceId: string;
-  phase: "starting" | "running" | "closing";
-  folder: string;
-  child: ChildProcessWithoutNullStreams | null;
-  qmp: Qmp | null;
-  screen: Screen;
-  startedAt: number;
-  endsAt: number;
-  acceleration: string;
-  imageStamp: string;
-  imageName: string;
-  file: MachineReceipt["file"];
-  ended: MachineReceipt["endedBy"] | null;
-  stderr: string;
-  frame: Promise<MachineFrame | null> | null;
-  closed: Promise<void> | null;
-  started: Promise<void> | null;
-}
-
-/** Starts an engine behind the guard, which outlives a crash of this process just long enough to clean up. */
-export function launchGuarded(guard: string, exe: string, args: string[], env: NodeJS.ProcessEnv, folder: string) {
-  return spawn(process.execPath, [guard, folder, exe, ...args],
-    // Detached: Windows otherwise kills the guard together with this process, before it can clean up.
-    { env: { ...env, ELECTRON_RUN_AS_NODE: "1" }, detached: true, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
-}
-
-/** Closing the pipe makes the guard kill the engine. Killing the guard itself would strand the engine. */
-const halt = (child: ChildProcessWithoutNullStreams | null) => { child?.stdin.end(); };
-
-export function systemEngine(guard: string, platform = process.platform, env = process.env): Engine | null {
-  const exe = engineCandidates(platform, env).find(candidate => fs.existsSync(candidate));
-  if (!exe) return null;
-  const imageTool = path.join(path.dirname(exe), platform === "win32" ? "qemu-img.exe" : "qemu-img");
-  return {
-    launch: (args, childEnv, folder) => launchGuarded(guard, exe, args, childEnv, folder),
-    image: async args => (await promisify(execFile)(imageTool, args, { windowsHide: true, timeout: 20_000 })).stdout
-  };
-}
-
-/** The engine gets a working folder and the variables it needs to load. No keys or tokens are inherited. */
-export function engineEnv(folder: string, env = process.env): NodeJS.ProcessEnv {
-  const kept = Object.fromEntries(["PATH", "Path", "SystemRoot", "LD_LIBRARY_PATH"].flatMap(k => env[k] ? [[k, env[k]]] : []));
-  return { ...kept, TMPDIR: folder, TEMP: folder, TMP: folder };
+  drives?: Drives; workspace?: string; extra?: string; desktop?: DesktopSnapshot; suspended?: boolean;
+  spaceId: string; phase: "starting" | "running" | "closing"; folder: string;
+  child: ChildProcessWithoutNullStreams | null; qmp: Qmp | null; screen: Screen;
+  startedAt: number; endsAt: number; acceleration: string; imageStamp: string; imageName: string;
+  file: MachineReceipt["file"]; ended: MachineReceipt["endedBy"] | null; stderr: string;
+  bufferedInput?: { events: object[]; sent: Promise<void> };
+  frame: Promise<MachineFrame | null> | null; closed: Promise<void> | null; started: Promise<void> | null;
 }
 
 const message = (error: unknown) => error instanceof Error ? error.message : "The machine could not start.";
@@ -86,23 +52,8 @@ const remove = (folder: string) => {
   return !fs.existsSync(folder);
 };
 
-async function copyAndHash(source: string, target: string, stopped: () => boolean): Promise<{ bytes: number; sha256: string }> {
-  const hash = createHash("sha256");
-  let bytes = 0;
-  const output = await fs.promises.open(target, "wx", 0o600);
-  try {
-    for await (const chunk of fs.createReadStream(source)) {
-      if (stopped()) throw new Error("The machine was closed while starting.");
-      bytes += chunk.length;
-      if (bytes > MAX_FILE_BYTES) throw new Error(`Choose a file smaller than ${formatBytes(MAX_FILE_BYTES)}.`);
-      hash.update(chunk);
-      await output.write(chunk);
-    }
-  } finally { await output.close(); }
-  return { bytes, sha256: hash.digest("hex") };
-}
-
 export class MachineManager {
+  readonly workspace: Workspace;
   private readonly desks = new Map<string, Desk>();
   private readonly runs: string;
   private readonly profilePath: string;
@@ -112,12 +63,9 @@ export class MachineManager {
   private timer: ReturnType<typeof setInterval> | null = null;
   readonly leftovers: number;
 
-  constructor(
-    root: string,
-    private readonly findEngine: () => Engine | null,
-    private readonly changed: () => void,
-    private readonly platform: NodeJS.Platform = process.platform
-  ) {
+  constructor(root: string, private readonly findEngine: () => Engine | null, private readonly changed: () => void,
+    private readonly platform: NodeJS.Platform = process.platform, vault?: Vault) {
+    this.workspace = new Workspace(root,vault);
     this.runs = path.join(root, "runs");
     this.profilePath = path.join(root, "profile.json");
     fs.mkdirSync(this.runs, { recursive: true, mode: 0o700 });
@@ -146,17 +94,27 @@ export class MachineManager {
     const desk = this.desk(spaceId);
     const mine = this.run?.spaceId === spaceId ? this.run : null;
     const phase: MachinePhase = mine ? mine.phase : this.run ? "elsewhere" : "idle";
+    let memory: MachineState["memory"] = [];
+    let memoryError = "";
+    if (!mine || mine.workspace) {
+      try { memory = this.workspace.history(spaceId,mine?.startedAt); }
+      catch { memoryError = "Pi tasks could not be read. Unlock secure storage or restore the task backup or use disposable mode."; }
+    }
     let image: MachineState["image"] = null;
     try {
       if (this.profile.image) image = { name: path.basename(this.profile.image), bytes: fs.statSync(this.profile.image).size };
     } catch { /* moved or deleted: ask again */ }
     return {
       resources: { cpus: this.profile.cpus, memoryMb: this.profile.memoryMb, minutes: this.profile.minutes },
+      warm:mine?.desktop?.warm,preload:this.workspace.preload(spaceId),
+      desktopId: mine?.desktop?.desktopId, full: !!mine?.desktop, checkpointAt:this.workspace.time(spaceId), checkpointing:!!mine?.desktop?.pending,
+      suspended: mine?.phase !== "running" && this.workspace.suspended(spaceId), legacy: this.workspace.legacy(spaceId),
+      persistent: Boolean(mine?.workspace), memory,
       phase, image, engineReady: this.findEngine() !== null,
       file: desk.file && { name: desk.file.name, bytes: desk.file.bytes },
       waiting: desk.waiting.map(({ id, name, from }) => ({ id, name, from })),
       startedAt: mine?.startedAt ?? 0, endsAt: mine?.endsAt ?? 0, acceleration: mine?.acceleration ?? "",
-      steps: desk.steps, receipt: desk.receipt, error: desk.error || this.profileError
+      steps: desk.steps, receipt: desk.receipt, error: desk.error || this.profileError || memoryError
     };
   }
 
@@ -204,18 +162,38 @@ export class MachineManager {
     this.setFile(spaceId, item.path);
   }
 
-  async start(spaceId: string, software = false): Promise<void> {
+  async start(spaceId: string, software = false, persistent = false, full = false, warm=false): Promise<void> {
+    if(full&&!warm&&this.run?.spaceId===spaceId&&this.run.desktop?.warm){
+      this.run.desktop.resume();this.changed();return this.run.started??Promise.resolve();
+    }
     if (this.run) throw new Error("A machine is already open.");
     const engine = this.findEngine();
     if (!engine) throw new Error("Install QEMU first.");
     if (!this.profile.image || !fs.existsSync(this.profile.image)) throw new Error("Choose a system image first.");
     const desk = this.desk(spaceId);
+    if (full && (!isDiscImage(this.profile.image) || !this.workspace.vault)) throw Error("Choose a live ISO and unlock secure storage.");
+    if (full) persistent = software = true;
+    if (persistent && !full && this.workspace.suspended(spaceId)) throw Error("Resume your suspended desktop first.");
+    if (persistent && desk.file) throw Error("Remove the attachment before connecting your saved drive.");
+    if (persistent) this.workspace.read(spaceId);
+    if (persistent && !this.workspace.vault) throw Error("Unlock OS secure storage before starting a saved drive.");
+    const dir = this.workspace.folder(spaceId);
+    if (persistent && !fs.existsSync(path.join(dir,"drives.key"))) {
+      this.workspace.drive(spaceId);
+      this.workspace.extra(spaceId);
+    }
     Object.assign(desk, { steps: [], receipt: null, error: "" });
     const folder = path.join(this.runs, randomUUID());
+    const imageStamp = stamp(this.profile.image);
+    const drives = persistent ? new Drives(dir,folder,this.workspace.vault!,engine,full,this.workspace.legacy(spaceId)) : undefined;
+    const [workspace,extra] = drives?.disks ?? [];
+    const desktop = full ? new DesktopSnapshot(this.workspace.vault!,drives!,bindingConfig(dir,this.profile,imageStamp)) : undefined;
+    if(warm&&desktop?.restoring)desktop.warm="preparing";
+    else if(warm)throw Error("No recovery point.");
     const run: Run = this.run = {
-      spaceId, phase: "starting", folder, child: null, qmp: null, screen: new Screen(folder, this.platform),
+      drives, desktop, extra, workspace, spaceId, phase: "starting", folder, child: null, qmp: null, screen: new Screen(folder, this.platform),
       startedAt: Date.now(), endsAt: Date.now() + this.profile.minutes * 60_000, acceleration: "",
-      imageName: path.basename(this.profile.image), imageStamp: stamp(this.profile.image),
+      imageName: path.basename(this.profile.image), imageStamp,
       file: null, ended: null, stderr: "", frame: null, closed: null, started: null
     };
     await (run.started = this.prepare(run, engine, desk, software));
@@ -226,6 +204,12 @@ export class MachineManager {
     try {
       fs.mkdirSync(run.folder, { mode: 0o700 });
       this.step(spaceId, "Made an empty working folder");
+      if (run.drives) {
+        this.step(spaceId,"Opening encrypted drives");
+        await run.drives.prepare(bindingConfig(run.drives.dir,this.profile,run.imageStamp));
+        if(run.drives.interrupted)this.step(spaceId,run.desktop?.restoring?"Interrupted save skipped · Restoring the last complete checkpoint":"Interrupted save skipped · No complete desktop to restore","warn");
+        this.workspace.active = {space:spaceId,drives:run.drives};
+      }
       let inbox: string | null = null;
       if (desk.file) {
         inbox = path.join(run.folder, "file");
@@ -246,6 +230,7 @@ export class MachineManager {
       run.phase = "running";
       run.startedAt = Date.now();
       run.endsAt = run.startedAt + this.profile.minutes * 60_000;
+      if (run.desktop) run.desktop.next = Date.now()+60000;
       this.timer = setInterval(() => this.check(), 1000);
       this.step(spaceId, run.acceleration === "tcg" ? "Started without hardware acceleration, so it will be slow" : "Started with hardware acceleration",
         run.acceleration === "tcg" ? "warn" : undefined);
@@ -260,7 +245,8 @@ export class MachineManager {
     let failure: unknown;
     for (const accel of software ? ["tcg"] : accelerators(this.platform)) {
       if (run.ended) return;
-      const child = engine.launch(machineArgs(this.profile, paths, accel), engineEnv(run.folder), run.folder);
+      const secret = await run.drives?.key();
+      const child = engine.launch(machineArgs(this.profile, { ...paths, layers:run.drives?.layers, secret:secret?.object, workspace: run.workspace, extra: run.extra, paused: run.desktop?.restoring }, accel), engineEnv(run.folder), run.folder);
       run.child = child;
       run.stderr = "";
       child.stderr.on("data", (chunk: Buffer) => { run.stderr = (run.stderr + chunk.toString()).slice(-2000); });
@@ -268,13 +254,33 @@ export class MachineManager {
       let late = false;
       const timeout = setTimeout(() => { late = true; halt(child); }, 20_000);
       try {
-        await qmp.ready;
+        const configured=qmp.ready.finally(()=>{
+          clearTimeout(timeout);
+          secret?.close();
+        }).then(async()=>{
+          if(run.drives?.layers){
+            await run.drives.layers.track(qmp);
+            if(!run.desktop?.restoring)await qmp.run("cont");
+          }
+        });
+        if (run.desktop?.restoring) {
+          // Verify immutable layers and prepare the reader alongside QEMU startup.
+          // No migration command can pass the configuration gate on failure.
+          configured.catch(()=>{});
+          this.step(run.spaceId,"Verifying and restoring the encrypted desktop");
+          const cancel=()=>run.desktop?.resume();
+          child.once("exit",cancel);
+          const timeout=setTimeout(()=>{if(run.desktop?.warm)void this.stop("time limit")},600000);
+          try {await run.desktop.restore(qmp,()=>this.step(run.spaceId,"Ready to resume · Desktop paused"),()=>!!run.ended||this.run!==run,configured)}
+          finally {clearTimeout(timeout);child.off("exit",cancel)}
+          this.workspace.reconcile(run.spaceId);
+        } else await configured;
         if (child.exitCode !== null) throw new Error("The machine stopped.");
         run.acceleration = accel;
         child.once("exit", () => { if (this.run === run && run.child === child) void this.stop("machine"); });
         return;
       } catch (error) {
-        failure = run.stderr.trim() ? new Error(`The engine refused to start: ${run.stderr.trim().split("\n").pop()}`) : error;
+        failure = !run.desktop?.restoring && run.stderr.trim() ? new Error(`The engine refused to start: ${run.stderr.trim().split("\n").pop()}`) : error;
         halt(child);
         if (late) throw new Error("The engine took too long to start.");
       } finally { clearTimeout(timeout); }
@@ -286,6 +292,7 @@ export class MachineManager {
     const run = this.run;
     if (!run || run.phase !== "running") return;
     if (Date.now() >= run.endsAt) { void this.stop("time limit"); return; }
+    run.desktop?.tick(run.qmp!, (text,tone)=>this.step(run.spaceId,text,tone));
     const overlay = path.join(run.folder, "changes.qcow2");
     try { if (fs.statSync(overlay).size > MAX_OVERLAY_BYTES) void this.stop("storage limit"); } catch { /* disc images have no overlay */ }
   }
@@ -307,34 +314,64 @@ export class MachineManager {
 
   async input(spaceId: string, inputs: MachineInput[]): Promise<void> {
     const run = this.owned(spaceId);
-    if (!Array.isArray(inputs) || inputs.length > 64) throw new Error("Invalid machine input");
-    // A slow engine must not build an endless queue of stale pointer positions; the next move carries the latest.
-    if (run.qmp!.backlog > 4 && inputs.every(input => input?.type === "move")) return;
-    const events = inputs.flatMap(inputEvents);
-    if (events.length) await run.qmp!.run("input-send-event", { events });
+    return sendInput(run,inputs,()=>this.run===run&&!run.ended&&run.phase==="running");
   }
 
   /** The view asks for each picture, so a slow view slows capture instead of queueing frames. */
   frame(spaceId: string, last: string): Promise<MachineFrame | null> {
+    // The display may have one last poll in flight when suspension begins.
+    if (this.run?.spaceId === spaceId && this.run.phase === "closing") return Promise.resolve(null);
     const run = this.owned(spaceId);
+    if (run.desktop?.paused) return run.desktop.ready.then(()=>this.run === run && !run.ended ? this.frame(spaceId,last) : null);
     run.frame ??= run.screen.capture(run.qmp!).finally(() => { run.frame = null; });
     return run.frame.then(frame => frame?.id === last ? null : frame);
   }
+
+  get savingRequired() { return !!this.run?.desktop && this.run.phase !== "starting"; }
 
   stop(endedBy: MachineReceipt["endedBy"]): Promise<void> {
     const run = this.run;
     if (!run) return Promise.resolve();
     run.ended ??= endedBy;
     if (run.phase === "starting") {
+      run.desktop?.resume();
       // Preparation owns the folder, so it also cleans up once it notices.
       halt(run.child);
       return run.started ?? Promise.resolve();
     }
-    return run.closed ??= this.dispose(run);
+    return run.closed ??= this.suspendThenClose(run);
+  }
+
+  private async suspendThenClose(run: Run) {
+    if (run.desktop?.pending) { run.phase = "closing"; await run.desktop.pending; }
+    if (run.desktop && run.ended !== "machine") {
+      run.phase = "closing";
+      this.step(run.spaceId,"Saving open windows and encrypting memory…");
+      try {
+        await run.desktop.save(run.qmp!);
+        run.suspended = true;
+      } catch (error) {
+        if (run.child?.exitCode === null && run.child.signalCode === null) {
+          run.phase = "running";
+          run.closed = run.ended = null;
+          run.endsAt = Math.max(run.endsAt, Date.now() + 300000);
+          this.desk(run.spaceId).error = "Could not suspend. Save files and retry. " + message(error);
+          this.step(run.spaceId,"Suspension failed","warn");
+          return;
+        }
+      }
+    }
+    if (run.desktop && run.ended === "machine") {
+      if (run.qmp?.poweredOff) {
+        try { await run.drives!.keepFiles(); }
+        catch { this.desk(run.spaceId).error = "Guest shut down. Could not commit the latest files. Check your last recovery point."; }
+      } else this.desk(run.spaceId).error = "Machine stopped unexpectedly. Only the last completed checkpoint is available.";
+    }
+    await this.dispose(run);
   }
 
   private async dispose(run: Run): Promise<void> {
-    const answers = run.phase === "running";
+    const answers = run.phase === "running" || !!run.suspended;
     run.phase = "closing";
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
@@ -351,19 +388,26 @@ export class MachineManager {
     }
     await Promise.race([run.frame?.catch(() => undefined), new Promise(r => setTimeout(r, 1000))]);
     run.screen.close();
+    this.workspace.active = undefined;
     const deleted = remove(run.folder);
     let imageUnchanged = false;
     try { imageUnchanged = stamp(this.profile.image) === run.imageStamp; } catch { /* image moved */ }
     const desk = this.desk(run.spaceId);
-    this.step(run.spaceId, deleted ? "Deleted everything the machine wrote" : "Some working files could not be deleted yet", deleted ? undefined : "warn");
+    this.step(run.spaceId, deleted ? run.workspace ? "Kept LUMINARA and Pi tasks. Removed temporary files." : "Deleted everything the machine wrote" : "Some working files could not be deleted yet", deleted ? undefined : "warn");
     desk.receipt = {
       schema: "luminara.machine-receipt/v1", image: run.imageName, file: run.file,
       startedAt: new Date(run.startedAt).toISOString(), endedAt: new Date().toISOString(), endedBy: run.ended!,
       network: "off", shared: run.file ? "one read-only copy" : "nothing", acceleration: run.acceleration,
-      imageUnchanged, workingFilesDeleted: deleted, steps: desk.steps
+      suspended: run.suspended, persistent: Boolean(run.workspace), imageUnchanged, workingFilesDeleted: deleted, steps: desk.steps
     };
     desk.file = null;
     this.run = null;
+    this.changed();
+  }
+
+  checkpoint(spaceId: string, item: import("../shared/machine").PiCheckpoint) {
+    if (!this.run?.workspace || this.run.spaceId !== spaceId || this.run.startedAt !== item.session) return;
+    this.workspace.record(spaceId, { ...item, updatedAt: Date.now(), session: this.run.desktop?.desktopId ?? item.session });
     this.changed();
   }
 
@@ -372,7 +416,11 @@ export class MachineManager {
     if (!receipt) throw new Error("There is no receipt to save.");
     return receipt;
   }
-
+  async purgeSpace(spaceId: string): Promise<void> {
+    if (this.run?.spaceId === spaceId) { this.run.desktop = undefined; await this.stop("you"); }
+    this.desks.delete(spaceId);
+    this.workspace.purge(spaceId);
+  }
   /** App exit: the guard kills the engine and deletes the folder after this process is gone. */
   abandon(): void {
     if (this.timer) clearInterval(this.timer);

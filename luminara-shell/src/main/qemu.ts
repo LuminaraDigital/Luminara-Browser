@@ -1,10 +1,11 @@
-/** QEMU process driver. Control and display use the child's own stdin/stdout, so no port is ever opened. */
+/** QEMU process driver. Control and display use the child's own stdin/stdout, with a separate authenticated loopback connection during desktop transfer. */
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { encryptedDisk } from "./machine-drives";
 import path from "node:path";
 import type { MachineInput, MachineProfile } from "../shared/machine";
 
 /** The overlay and the copied file live here. Nothing else on the host is visible to the machine. */
-export interface RunPaths { overlay: string | null; inbox: string | null }
+export interface RunPaths { layers?:import("./drive-layers").Layers; secret?: string; workspace?: string; extra?: string; paused?: boolean; overlay: string | null; inbox: string | null }
 
 export const isDiscImage = (image: string) => image.toLowerCase().endsWith(".iso");
 export const diskFormat = (image: string) => image.toLowerCase().endsWith(".qcow2") ? "qcow2" : "raw";
@@ -16,6 +17,7 @@ export function accelerators(platform: NodeJS.Platform): string[] {
 
 /** Block devices are JSON, so commas, colons and drive letters in user paths are never parsed as options. */
 export function machineArgs(profile: MachineProfile, paths: RunPaths, accel: string): string[] {
+  const disk = paths.secret ? encryptedDisk : {driver:"raw"};
   const drive = (node: object) => ["-blockdev", JSON.stringify(node)];
   const boot = isDiscImage(profile.image)
     ? [...drive({ driver: "raw", "node-name": "boot", "read-only": true,
@@ -34,7 +36,12 @@ export function machineArgs(profile: MachineProfile, paths: RunPaths, accel: str
     "-display", "none", "-vga", "std", "-nic", "none",
     // Keys use the board's own PS/2 keyboard. A USB one loses letters when typing is fast.
     "-device", "qemu-xhci,id=usb", "-device", "usb-tablet,bus=usb.0",
-    ...boot, ...inbox, "-qmp", "stdio"
+    ...boot, ...inbox, ...(paths.secret ? ["-object",paths.secret] : []), ...(paths.paused ? ["-S","-incoming","defer"] : paths.layers?["-S"]:[]),
+    ...(paths.extra ? [...(paths.layers?.args(1)??drive({ ...disk, "node-name":"extra", file:{driver:"file",filename:paths.extra} })),
+      "-device","usb-storage,drive=extra,bus=usb.0,removable=on"] : []),
+    ...(paths.workspace ? [...(paths.layers?.args(0)??drive({ ...disk, "node-name": "workspace",
+      file: { driver: "file", filename: paths.workspace } })),
+      "-device", "usb-storage,drive=workspace,bus=usb.0,removable=on"] : []), "-qmp", "stdio"
   ];
 }
 
@@ -100,10 +107,14 @@ export class Qmp {
   private last: Promise<unknown> = Promise.resolve();
   /** Commands sent or waiting their turn. */
   backlog = 0;
+  poweredOff = false;
+  onCheckpointStop?:()=>void;
+  onRunState?:(event:"STOP"|"RESUME",timeUs:number)=>void;
+  onMigrationComplete?:()=>void;
 
   constructor(private readonly child: ChildProcessWithoutNullStreams) {
     const greeting = new Promise<void>((resolve, reject) => { this.greet = resolve; this.greetFail = reject; });
-    this.ready = greeting.then(() => this.run("qmp_capabilities")).then(() => undefined);
+    this.ready = greeting.then(() => this.run("qmp_capabilities",undefined,20_000)).then(() => undefined);
     this.ready.catch(() => undefined);
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => this.receive(chunk));
@@ -120,6 +131,13 @@ export class Qmp {
     for (const line of lines) {
       let message: any;
       try { message = JSON.parse(line); } catch { continue; }
+      if (message?.event === "MIGRATION" && message.data?.status==="completed") this.onMigrationComplete?.();
+      if (message?.event === "STOP" || message?.event === "RESUME") {
+        const ts=message.timestamp;
+        if(ts)this.onRunState?.(message.event,ts.seconds*1e6+ts.microseconds);
+      }
+      if (message?.event === "STOP") this.onCheckpointStop?.();
+      if (message?.event === "SHUTDOWN" && message.data?.reason === "guest-shutdown") this.poweredOff = true;
       if (message?.QMP) this.greet();
       const call = this.waiting.get(message?.id);
       if (!call) continue;
@@ -169,4 +187,36 @@ export function engineCandidates(platform: NodeJS.Platform, env: NodeJS.ProcessE
     ...(env.PATH ?? env.Path ?? "").split(platform === "win32" ? ";" : ":")
   ];
   return folders.filter(folder => tools.isAbsolute(folder)).map(folder => tools.join(folder, exe));
+}
+
+interface InputTarget {
+  qmp: Qmp | null;
+  desktop?: { paused:boolean; ready:Promise<void> };
+  bufferedInput?: { events:object[]; sent:Promise<void> };
+}
+
+export async function sendInput(run:InputTarget,inputs:MachineInput[],current:()=>boolean) {
+  if (!Array.isArray(inputs) || inputs.length > 64) throw new Error("Invalid machine input");
+  if (run.desktop?.paused) {
+    // One ordered QMP write for a burst during the disk switch. Keep clicks,
+    // releases and keys paired. Never replay a burst into another session.
+    const events=inputs.flatMap(inputEvents);
+    if(!events.length)return;
+    const prior=run.bufferedInput;
+    if(prior && prior.events.length+events.length<=128){
+      prior.events.push(...events);
+      return prior.sent;
+    }
+    const sent=run.desktop.ready.then(async()=>{
+      if(run.bufferedInput?.events===events)run.bufferedInput=undefined;
+      if(current())
+        await run.qmp!.run("input-send-event",{events});
+    });
+    run.bufferedInput={events,sent};
+    return sent;
+  }
+  // A slow engine must not build an endless queue of stale pointer positions; the next move carries the latest.
+  if (run.qmp!.backlog > 4 && inputs.every(input => input?.type === "move")) return;
+  const events = inputs.flatMap(inputEvents);
+  if (events.length) await run.qmp!.run("input-send-event", { events });
 }
