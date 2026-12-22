@@ -23,7 +23,7 @@ from .luminara_logo3d import (
 )
 from .luminara_workspace_ui import build_luminara_workspace_html
 from .models import ForkProfile
-from .native_home import HOME_ACTIONS, HOME_STYLE, PI_CHAT, PI_PANEL, PI_SCRIPT, PI_STYLE
+from .native_home import HOME_ACTIONS, HOME_STYLE, PI_CHAT, PI_PANEL, PI_SCRIPT, PI_STYLE, search_stage
 
 ENCODING = "utf-8"
 
@@ -189,41 +189,7 @@ def build_luminara_newtab_html(
       <div style="font-size:12px;color:var(--ink-2);" id="onboardMsg" role="status" aria-live="polite"></div>
     </section>
 
-    <section class="hero-stage" aria-label="Intent bar">
-      <h1 id="greetingTitle"><img src="{favicon_uri}" alt="" />Luminara</h1>
-      <form class="omni-shell" id="omniForm">
-        <div class="omni-row">
-          <label class="sr-only" for="omniInput">Search the web, enter a website, or ask your AI team</label>
-          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
-          <input class="omni-input" id="omniInput" type="text" placeholder="Search the web or enter a URL" autofocus autocomplete="off" />
-          <button type="button" id="openPi" title="Ask Pi about this search">✧</button>
-          <button class="btn primary" type="submit" id="omniSubmit" aria-label="Go">→</button>
-        </div>
-        <div class="omni-pills">
-          <div class="pill-group" role="tablist" aria-label="Intent mode">
-            <button type="button" class="mode-pill active" role="tab" aria-selected="true" data-mode="auto">Smart Auto</button>
-            <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="team">Ask Team</button>
-            <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="bulk">Compare URLs</button>
-          </div>
-          <span style="font-size:12px;color:var(--ink-2);" id="omniStatus" role="status" aria-live="polite">Private search · Local-first team</span>
-        </div>
-      </form>
-
-      <article class="card reply-card" id="teamReplyCard" aria-live="polite">
-        <div class="card-head">
-          <span class="card-title" id="teamReplySender">Research Team</span>
-          <div style="display:flex;gap:6px;">
-            <button type="button" class="btn subtle" id="btnReplySetup" style="display:none;">Connect AI Provider →</button>
-            <button type="button" class="btn subtle" id="btnCloseReply">Dismiss</button>
-          </div>
-        </div>
-        <div id="teamReplyText" style="white-space:pre-wrap;"></div>
-        <details id="teamReplyReceipt" style="display:none;font-size:12px;color:var(--ink-2);">
-          <summary style="cursor:pointer;" id="teamReplyReceiptSummary">Work receipt</summary>
-          <div id="teamReplyReceiptBody" class="mono" style="margin-top:6px;"></div>
-        </details>
-      </article>
-    </section>
+{search_stage(favicon_uri)}
 
     <section id="favorites" aria-label="Pinned favorites">
       <div class="card-head" style="margin-bottom:8px;">
