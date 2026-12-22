@@ -138,7 +138,7 @@ def _audit_cloudflare_tree(repo_root: Path) -> list[str]:
         reachable.add(pub_index)
         q.append(all_cf[pub_index])
 
-    ref_re = re.compile(r"""(?:from\s+|import\s+|src=)["']([^"']+\.(?:js|html)|/[A-Za-z0-9_/-]+)["']""")
+    ref_re = re.compile(r"""(?:from\s+|import\s+|(?:src|href)\s*=\s*)["']([^"']+\.(?:js|html)|/[A-Za-z0-9_/-]+)(?:[?#][^"']*)?["']""")
     while q:
         cur = q.popleft()
         txt = cur.read_text(encoding=ENCODING, errors="replace")

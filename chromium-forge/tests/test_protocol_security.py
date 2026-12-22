@@ -281,6 +281,20 @@ class TestProtocolSecurity(unittest.TestCase):
         filtered = custom_acl.filter_tools("bob", "analyst", tools)
         self.assertEqual([t["name"] for t in filtered], ["web_search", "db_query"])
 
+    def test_cloudflare_setup_links_and_orphans(self) -> None:
+        from forge.arch_ratchet import _audit_cloudflare_tree
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            public = root / "cloudflare/public"
+            public.mkdir(parents=True)
+            (root / "wrangler.toml").write_text('[assets]\ndirectory = "./cloudflare/public"')
+            (public / "index.html").write_text('<a href="/windows#install">Windows</a>')
+            (public / "windows.html").write_text('<script src="/windows.js"></script>')
+            (public / "windows.js").touch()
+            (public / "orphan.html").touch()
+            self.assertEqual(_audit_cloudflare_tree(root), ["cloudflare/public/orphan.html"])
+
     def test_arch_ratchet_and_file_hygiene(self) -> None:
         mod_path = FORGE_ROOT / "forge" / "protocol_security.py"
         test_path = Path(__file__).resolve()
