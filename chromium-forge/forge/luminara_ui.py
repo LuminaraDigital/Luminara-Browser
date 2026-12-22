@@ -23,6 +23,7 @@ from .luminara_logo3d import (
 )
 from .luminara_workspace_ui import build_luminara_workspace_html
 from .models import ForkProfile
+from .native_home import HOME_ACTIONS, HOME_STYLE, PI_CHAT, PI_PANEL, PI_SCRIPT, PI_STYLE
 
 ENCODING = "utf-8"
 
@@ -115,10 +116,14 @@ def build_luminara_newtab_html(
     .toast {{ background:var(--bg-1); border:1px solid var(--accent); box-shadow:var(--card-shadow); border-radius:var(--r-control); padding:10px 14px; font-size:12.5px; color:var(--ink-0); display:flex; justify-content:space-between; align-items:center; gap:10px; }}
     footer {{ font-size:12px; color:var(--ink-2); padding-top:8px; }}
 {LOGO_3D_CSS}
+{HOME_STYLE}
+{PI_STYLE}
     @media (prefers-reduced-motion: reduce) {{ *, *::before, *::after {{ transition:none !important; animation:none !important; }} }}
   </style>
 </head>
 <body>
+{HOME_ACTIONS}
+{PI_PANEL}
 {logo_splash_html}
   <template id="lumHero3dTpl">{logo_hero_badge_html}</template>
 
@@ -185,12 +190,14 @@ def build_luminara_newtab_html(
     </section>
 
     <section class="hero-stage" aria-label="Intent bar">
-      <h1 id="greetingTitle">Good day</h1>
+      <h1 id="greetingTitle"><img src="{favicon_uri}" alt="" />Luminara</h1>
       <form class="omni-shell" id="omniForm">
         <div class="omni-row">
           <label class="sr-only" for="omniInput">Search the web, enter a website, or ask your AI team</label>
-          <input class="omni-input" id="omniInput" type="text" placeholder="Search privately ({eng_esc}), open a site, or ask your team..." autofocus autocomplete="off" />
-          <button class="btn primary" type="submit" id="omniSubmit" style="min-height:44px;padding:10px 18px;">Go ↵</button>
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+          <input class="omni-input" id="omniInput" type="text" placeholder="Search the web or enter a URL" autofocus autocomplete="off" />
+          <button type="button" id="openPi" title="Ask Pi about this search">✧</button>
+          <button class="btn primary" type="submit" id="omniSubmit" aria-label="Go">→</button>
         </div>
         <div class="omni-pills">
           <div class="pill-group" role="tablist" aria-label="Intent mode">
@@ -218,7 +225,7 @@ def build_luminara_newtab_html(
       </article>
     </section>
 
-    <section aria-label="Pinned favorites">
+    <section id="favorites" aria-label="Pinned favorites">
       <div class="card-head" style="margin-bottom:8px;">
         <span class="card-title">Speed Dial</span>
         <button type="button" class="btn subtle" id="btnToggleDialForm">+ Pin site</button>
@@ -431,7 +438,7 @@ def build_luminara_newtab_html(
       document.getElementById('swCountBadge').textContent = SWITCHES.length + ' active';
       const hr = new Date().getHours(), part = hr < 12 ? 'Good morning' : (hr < 18 ? 'Good afternoon' : 'Good evening');
       const name = (s.operator || '').trim();
-      document.getElementById('greetingTitle').textContent = name ? (part + ', ' + name) : part;
+      document.getElementById('greetingTitle').title = name ? (part + ', ' + name) : part;
     }}
     document.querySelectorAll('[data-theme-pick]').forEach(btn => btn.addEventListener('click', () => {{ const m = btn.getAttribute('data-theme-pick') || 'system'; saveSettingsPatch({{ theme: m }}); applyTheme(m); }}));
     window.addEventListener('storage', ev => {{
@@ -637,7 +644,7 @@ def build_luminara_newtab_html(
       const submitBtn = document.getElementById('omniSubmit'), statusEl = document.getElementById('omniStatus');
       if (activeAbort) {{
         activeAbort.abort(); activeAbort = null; apiFetch('/api/agent/act', {{ action: 'human_takeover' }}).catch(() => {{}});
-        submitBtn.textContent = 'Go ↵'; submitBtn.classList.replace('stop', 'primary'); statusEl.textContent = 'Stopped. You are in control.'; return;
+        submitBtn.textContent = '→'; submitBtn.classList.replace('stop', 'primary'); statusEl.textContent = 'Stopped. You are in control.'; return;
       }}
       const val = document.getElementById('omniInput').value.trim(); if (!val) return;
       if (omniMode === 'auto') {{
@@ -678,7 +685,7 @@ def build_luminara_newtab_html(
           statusEl.textContent = 'Ready · Completed in ' + secs; syncDaemon();
         }}
       }} catch (err) {{ if (err && err.name !== 'AbortError') statusEl.textContent = humanError(err); }}
-      finally {{ if (activeAbort === runCtrl) {{ activeAbort = null; submitBtn.textContent = 'Go ↵'; submitBtn.classList.replace('stop', 'primary'); }} }}
+      finally {{ if (activeAbort === runCtrl) {{ activeAbort = null; submitBtn.textContent = '→'; submitBtn.classList.replace('stop', 'primary'); }} }}
     }});
 
     // === Single-Source Unified Plain-English Inbox (POST /api/agent/inbox) ===
@@ -949,8 +956,11 @@ def build_luminara_newtab_html(
     }};
     document.getElementById('btnReplayIntro').addEventListener('click', openLuminara3DEmblem, {{ once: true }});
 
+    {PI_SCRIPT}
+    {PI_CHAT}
     function handleHashRoute(hashStr) {{
       const h = hashStr || '';
+      if (/(?:^#|&)(ask=|routines|setup|inbox)/.test(h)) setTools(true);
       const askMatch = h.match(/(?:^#|&)ask=([^&]+)/);
       if (askMatch) {{
         const q = decodeURIComponent(askMatch[1]), inp = document.getElementById('omniInput');
@@ -971,7 +981,7 @@ def build_luminara_newtab_html(
     }}
     window.addEventListener('hashchange', () => handleHashRoute(location.hash));
 
-    applySettings(); syncProviderFields(); renderDial(); renderTodos(); syncOnboarding(false); syncDaemon(); syncSchedules();
+    applySettings(); syncProviderFields(); renderDial(); renderTodos(); syncDaemon(); syncSchedules();
     handleHashRoute(INITIAL_HASH);
     if (COBROWSE_ENABLED) setInterval(syncDaemon, 5000);
     const updateClock = () => {{ document.getElementById('clock').textContent = new Date().toLocaleTimeString([], {{ hour: '2-digit', minute: '2-digit' }}); }};

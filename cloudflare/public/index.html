@@ -1,336 +1,166 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="color-scheme" content="light dark" />
-  <meta name="description" content="Luminara Browser v5.3.0: Warm Atelier Precision desktop browser fusing Ungoogled-Chromium 157, PiBot Multi-Bot Teams, REA Inspector 7.2.0 Studio, Research Board, Controlled Mail, Pi Virtual Desktop, and MCP v2." />
-  <link rel="canonical" href="https://browser.luminarasuite.com/" />
-  <link rel="icon" type="image/png" sizes="48x48" href="/icon48.png" />
-  <link rel="apple-touch-icon" href="/icon128.png" />
-  <meta property="og:type" content="website" />
-  <meta property="og:url" content="https://browser.luminarasuite.com/" />
-  <meta property="og:title" content="Luminara Browser v5.3.0: Human and AI Co-Browsing" />
-  <meta property="og:description" content="Privacy-hardened desktop browser with PiBot Multi-Bot Teams, REA 7.2.0 Studio, Research Board, Controlled Mail, Pi Virtual Desktop, 41-tool MCP v2, and a hosted search API." />
-  <meta property="og:image" content="https://browser.luminarasuite.com/icon128.png" />
-  <meta name="twitter:card" content="summary" />
-  <title>Luminara Browser v5.3.0: Warm Atelier Precision, Human and AI Co-Browsing</title>
-  <style>
-    :root {
-      color-scheme: light dark;
-      --bg-0: light-dark(#FAF9F6, #141519);
-      --bg-1: light-dark(#FFFFFF, #1F2229);
-      --bg-2: light-dark(#F3F1EC, #1A1C22);
-      --bg-3: light-dark(#ECEAE3, #282C35);
-      --ink-0: light-dark(#1C1E24, #F6F5F0);
-      --ink-1: light-dark(#4B505C, #B5BAC6);
-      --ink-2: light-dark(#565B68, #9AA1B0);
-      --accent: light-dark(#117A5E, #3CD0A3);
-      --accent-ink: light-dark(#FFFFFF, #0D1412);
-      --bot-pi: #7C4DFF;
-      --bot-remy: #16A095;
-      --bot-dana: #2E7CF6;
-      --bot-team: #C46B3B;
-      --hairline: light-dark(#E4E2DB, #2C303A);
-      --border-control: light-dark(#8C8980, #676E82);
-      --surface-shadow: light-dark(0 10px 28px -14px rgba(20, 22, 28, 0.14), inset 0 1px 0 0 rgba(255, 255, 255, 0.08));
-      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-    body {
-      min-height: 100dvh;
-      background:
-        radial-gradient(960px 440px at 18% -6%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%),
-        var(--bg-0);
-      color: var(--ink-0);
-      font-family: var(--font-sans);
-      line-height: 1.55;
-      padding: clamp(1rem, 3vw, 2.5rem);
-      -webkit-font-smoothing: antialiased;
-    }
-    header, main, footer { max-width: 1220px; width: 100%; margin: 0 auto; min-width: 0; }
-    header, footer {
-      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
-      font-family: var(--font-mono); font-size: 12px; color: var(--ink-2);
-    }
-    main { display: grid; gap: 24px; margin-block: clamp(1.5rem, 4vw, 3rem); }
-    .kicker { font: 600 11px/1.2 var(--font-mono); letter-spacing: 0.09em; text-transform: uppercase; color: var(--accent); }
-    h1 {
-      font-size: clamp(1.85rem, 3.4vw, 2.75rem); font-weight: 600;
-      letter-spacing: -0.035em; line-height: 1.07; text-wrap: balance; max-width: 19ch;
-    }
-    h2 { font-size: 1.15rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; }
-    .lede { color: var(--ink-1); max-width: 65ch; text-wrap: pretty; font-size: clamp(0.95rem, 1.05vw, 1.06rem); }
-    .cta-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-    .btn {
-      min-height: 40px; padding: 9px 16px; border-radius: 10px;
-      border: 1px solid var(--border-control); background: var(--bg-1); color: var(--ink-0);
-      font: 600 12.5px var(--font-sans); text-decoration: none; cursor: pointer;
-      display: inline-flex; align-items: center; gap: 8px;
-      transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), border-color 140ms ease;
-    }
-    .btn:hover { transform: translateY(-1px); border-color: var(--accent); }
-    .btn:active { transform: scale(0.97); }
-    .btn.primary {
-      border-color: var(--accent);
-      background: var(--accent);
-      color: var(--accent-ink);
-    }
-    .bento { display: grid; grid-template-columns: repeat(12, 1fr); gap: 16px; min-width: 0; }
-    .card {
-      background: var(--bg-1); border: 1px solid var(--hairline); box-shadow: var(--surface-shadow);
-      border-radius: 16px; padding: 20px; display: grid; gap: 12px; min-width: 0; align-content: start;
-    }
-    .span-7 { grid-column: span 7; }
-    .span-5 { grid-column: span 5; }
-    @media (max-width: 880px) { .span-7, .span-5 { grid-column: span 12; } }
-    .metrics {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 136px), 1fr)); gap: 10px;
-      font-variant-numeric: tabular-nums;
-    }
-    .metric-box { background: var(--bg-2); border-radius: 10px; padding: 12px; border: 1px solid var(--hairline); }
-    .metric-val { font-size: 20px; font-weight: 700; color: var(--accent); font-family: var(--font-mono); }
-    .metric-lbl { font-size: 11px; color: var(--ink-2); font-family: var(--font-mono); text-transform: uppercase; margin-top: 2px; }
-    .bot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); gap: 10px; }
-    .bot-chip {
-      background: var(--bg-2); border: 1px solid var(--hairline); border-radius: 10px; padding: 10px 12px;
-      display: grid; gap: 3px;
-    }
-    .bot-name { font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 7px; }
-    .bot-dot { width: 9px; height: 9px; border-radius: 999px; display: inline-block; flex-shrink: 0; }
-    .bot-role { font-size: 11.5px; color: var(--ink-1); }
-    pre {
-      background: var(--bg-2); border: 1px solid var(--hairline); border-radius: 10px;
-      padding: 12px; overflow-x: auto; font: 11.5px/1.55 var(--font-mono); color: var(--ink-0);
-    }
-    input[type="range"] { width: 100%; accent-color: var(--accent); }
-    .mono { font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-    .pill-row { display: flex; flex-wrap: wrap; gap: 8px; }
-    .pill {
-      display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
-      border: 1px solid var(--hairline); background: var(--bg-2); font: 500 11px var(--font-mono); color: var(--ink-1);
-    }
-    .hero-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(240px, 320px); gap: clamp(18px, 3vw, 36px); align-items: center; }
-    @media (max-width: 820px) { .hero-grid { grid-template-columns: 1fr; } }
-    .portal-logo-card {
-      position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px;
-      padding: 18px; border-radius: 20px; border: 1px solid var(--hairline);
-      background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--accent) 16%, #141519), #0D0F14 74%);
-      box-shadow: var(--surface-shadow);
-      color: #F6F5F0;
-    }
-    .portal-logo-stage {
-      position: relative; width: min(260px, 68vw); aspect-ratio: 1 / 1; cursor: grab; touch-action: none; user-select: none;
-    }
-    .portal-logo-stage:active { cursor: grabbing; }
-    .portal-logo-canvas { width: 100%; height: 100%; display: block; border-radius: 22px; }
-    .portal-logo-controls { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
-    .portal-logo-card .btn { background: #1F2229; color: #F6F5F0; border-color: #596073; }
-    .portal-logo-card .mono { color: #B5BAC6; }
-    .brand-mark { display: inline-flex; align-items: center; gap: 8px; }
-    .brand-mark img { width: 20px; height: 20px; border-radius: 6px; border: 1px solid var(--hairline); }
-    .portal-splash {
-      position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; align-items: center; justify-content: center;
-      gap: 16px; padding: 24px; text-align: center;
-      background: radial-gradient(560px 320px at 50% 42%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 72%), var(--bg-0);
-      transition: opacity 260ms cubic-bezier(0.16, 1, 0.3, 1), transform 260ms cubic-bezier(0.16, 1, 0.3, 1);
-    }
-    .portal-splash.hidden { opacity: 0; transform: scale(1.015); pointer-events: none; visibility: hidden; }
-    .portal-splash-logo {
-      --tx: 0deg; --ty: 0deg; position: relative; width: 112px; height: 112px; padding: 0; border: none; background: transparent;
-      cursor: pointer; perspective: 520px; display: inline-flex; align-items: center; justify-content: center;
-    }
-    .portal-splash-img {
-      width: 100%; height: 100%; object-fit: contain; pointer-events: none;
-      transform: rotateX(var(--tx)) rotateY(var(--ty)); transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
-      filter: drop-shadow(0 18px 36px rgba(17, 122, 94, 0.28)); animation: portalFloat 4s ease-in-out infinite;
-    }
-    .portal-splash-ring {
-      position: absolute; inset: -16%; width: 132%; height: 132%; pointer-events: none;
-      animation: portalSpin 12s linear infinite;
-    }
-    .portal-splash-pulse {
-      position: absolute; inset: -10%; border-radius: 28%; border: 1.5px solid var(--accent); opacity: 0; pointer-events: none;
-    }
-    .portal-splash-logo.is-pulsing .portal-splash-pulse { animation: portalPulse 600ms cubic-bezier(0.16, 1, 0.3, 1) forwards; }
-    .portal-splash-track { width: 180px; height: 2px; border-radius: 999px; background: var(--hairline); overflow: hidden; }
-    .portal-splash-bar { height: 100%; width: 100%; background: linear-gradient(90deg, var(--accent), var(--bot-remy)); transform-origin: left; animation: portalBar 950ms cubic-bezier(0.16, 1, 0.3, 1) both; }
-    @keyframes portalSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-    @keyframes portalFloat { 0%, 100% { transform: rotateX(var(--tx)) rotateY(var(--ty)) translateY(0px); } 50% { transform: rotateX(var(--tx)) rotateY(var(--ty)) translateY(-4px); } }
-    @keyframes portalPulse { 0% { opacity: 0.72; transform: scale(0.92); } 100% { opacity: 0; transform: scale(1.34); } }
-    @keyframes portalBar { from { transform: scaleX(0.18); } to { transform: scaleX(1); } }
-    @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
-    }
-  </style>
-</head>
-<body>
-  <div class="portal-splash hidden" id="portalSplash" role="dialog" aria-modal="true" aria-label="Luminara Browser startup loading screen">
-    <button class="portal-splash-logo" type="button" id="portalSplashLogo" aria-label="Luminara Browser emblem, move cursor to tilt or click to pulse">
-      <svg class="portal-splash-ring" viewBox="0 0 120 120" fill="none" aria-hidden="true">
-        <circle cx="60" cy="60" r="52" stroke="var(--accent)" stroke-opacity="0.34" stroke-width="1.4" stroke-dasharray="10 8" />
-        <circle cx="60" cy="8" r="2.6" fill="var(--accent)" />
-      </svg>
-      <img class="portal-splash-img" src="/luminara-logo.webp" alt="" draggable="false" />
-      <span class="portal-splash-pulse" aria-hidden="true"></span>
-    </button>
-    <div style="display:grid;gap:4px;">
-      <div style="font-size:1.5rem;font-weight:600;letter-spacing:-0.03em;">Luminara Browser</div>
-      <div class="lede" style="font-size:0.88rem;">Calm Spatial OS · Private AI Co-Browsing</div>
-    </div>
-    <div class="portal-splash-track" aria-hidden="true"><div class="portal-splash-bar"></div></div>
-    <div class="kicker" id="portalSplashStatus">Privacy Shield &amp; 41-Tool MCP v2 Ready</div>
-    <button class="btn" type="button" id="btnPortalSplashEnter">Enter workspace</button>
-  </div>
-
-  <header>
-    <span class="brand-mark"><img src="/icon48.png" alt="Luminara Browser emblem" width="20" height="20" /> LUMINARA BROWSER v5.3.0 · WARM ATELIER PRECISION</span>
-    <nav style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
-      <a href="/llms.txt" style="color:inherit;display:inline-flex;align-items:center;min-height:28px;">/llms.txt</a>
-      <a href="/.well-known/agent.json" style="color:inherit;display:inline-flex;align-items:center;min-height:28px;">/.well-known/agent.json</a>
-      <a href="/api/mcp-spec" style="color:inherit;display:inline-flex;align-items:center;min-height:28px;">/api/mcp-spec</a>
-      <a href="/api/health" style="color:inherit;display:inline-flex;align-items:center;min-height:28px;">/api/health</a>
-    </nav>
-  </header>
-
-  <main>
-    <section class="hero-grid">
-      <div style="display:grid;gap:14px;min-width:0;">
-        <div class="kicker">ZERO GOOGLE TELEMETRY · PIBOT MULTI-BOT TEAMS · 41-TOOL MCP v2</div>
-        <h1>One calm browser studio. Humans and AI teams side by side.</h1>
-        <p class="lede">
-          Luminara Browser v5.3.0 fuses 134 Ungoogled-Chromium privacy patches with a Warm Atelier 3-Zone Spatial OS
-          (<code>Launch-Luminara-v4.cmd</code>), named PiBot Multi-Bot Teams (<strong>Pi</strong>, <strong>Remy</strong>,
-          <strong>Dana</strong>, <strong>Research Team</strong>), REA Inspector 7.2.0 Studio (288 tools), Lens Research Board,
-          Controlled Mail, Pi Virtual Desktop, OS-encrypted Saved Logins, W3C WebMCP, Approval Inbox, and signed <code>LUM-*</code> receipts.
-        </p>
-        <div class="pill-row">
-          <span class="pill">Patch Track: 157.0.8103.78-1.1</span>
-          <span class="pill">Portable Base: 157.0.8103.50-1.1</span>
-          <span class="pill">MCP Protocol: 2025-06-18</span>
-        </div>
-        <div class="cta-row">
-          <a class="btn primary" href="https://github.com/LuminaraDigital/Luminara-Browser/releases/latest/download/Luminara-Desktop-win64.zip">Download Windows x64 (Latest)</a>
-          <a class="btn" id="btnDownloadRelease" href="https://github.com/LuminaraDigital/Luminara-Browser/releases/latest">All release files</a>
-          <a class="btn" id="btnOpenSuiteBrowserVm" href="https://luminarasuite.com/browser">Open in Luminara Suite VM Studio</a>
-          <button class="btn" type="button" id="btnCopyMcp">Copy MCP v2 Config</button>
-          <a class="btn" href="/llms-full.txt">Read Agent Spec</a>
-          <a class="btn" href="/console">Hosted API on any device</a>
-        </div>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>New tab · Luminara Browser</title>
+    <meta
+      name="description"
+      content="Search the web, ask Pi, or download Luminara Browser for Windows."
+    />
+    <link rel="icon" href="/icon48.png" />
+    <link rel="stylesheet" href="/browser.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="strip">
+        <button
+          data-icon="down"
+          title="List tabs"
+          popovertarget="list"
+        ></button>
+        <div id="tabs"></div>
+        <button data-icon="plus" title="New tab" id="add"></button>
+        <a
+          class="download"
+          data-icon="download"
+          title="Luminara Browser for Windows x64"
+          href="/windows"
+          >Get desktop app</a
+        >
       </div>
-      <div class="portal-logo-card">
-        <div class="portal-logo-stage" id="portalLogoStage" tabindex="0" role="button" aria-label="Interactive 3D Luminara Browser Emblem - drag to orbit, click to pulse">
-          <canvas class="portal-logo-canvas" id="portalLogoCanvas" width="320" height="320"></canvas>
-        </div>
-        <div class="portal-logo-controls">
-          <button class="btn" type="button" id="btnPortalPulse" style="min-height:32px;padding:5px 12px;">Pulse</button>
-          <button class="btn" type="button" id="btnPortalSpin" style="min-height:32px;padding:5px 12px;">360° Spin</button>
-          <button class="btn" type="button" id="btnPortalReplaySplash" style="min-height:32px;padding:5px 12px;">Replay Intro</button>
-        </div>
-        <div class="mono" style="font-size:10px;text-align:center;">DRAG TO ORBIT · CLICK TO PULSE</div>
-      </div>
-    </section>
-
-    <div class="bento">
-      <section class="card span-7">
-        <div class="kicker">PIBOT MULTI-BOT TEAMS &amp; v4 TEAM HUB APIS</div>
-        <h2>Named local bots grounded in your live tabs, with plain-English approvals.</h2>
-        <div class="bot-grid">
-          <div class="bot-chip">
-            <span class="bot-name"><span class="bot-dot" style="background:var(--bot-pi);"></span>Pi</span>
-            <span class="bot-role">General Assistant: page summaries and drafting</span>
-          </div>
-          <div class="bot-chip">
-            <span class="bot-name"><span class="bot-dot" style="background:var(--bot-remy);"></span>Remy</span>
-            <span class="bot-role">Web Researcher: cited cross-tab briefs</span>
-          </div>
-          <div class="bot-chip">
-            <span class="bot-name"><span class="bot-dot" style="background:var(--bot-dana);"></span>Dana</span>
-            <span class="bot-role">Data and Memory Analyst: tables and pricing</span>
-          </div>
-          <div class="bot-chip">
-            <span class="bot-name"><span class="bot-dot" style="background:var(--bot-team);"></span>Research Team</span>
-            <span class="bot-role">Multi-Bot Coordinator: Remy and Dana synthesis</span>
-          </div>
-        </div>
-        <pre>GET  /api/agent/{teams,inbox,llm/config,llm/ollama}
-POST /api/agent/{chat,inbox,teach,tabs/focus,lens/compare,llm/config}</pre>
-        <div class="mono">Connect local Ollama or AEAD-encrypted OpenRouter, Gemini, Anthropic, or OpenAI keys in Settings &rarr; AI Provider.</div>
-      </section>
-
-      <section class="card span-5">
-        <div class="kicker">LUMINARA v4 NATIVE DESKTOP SHELL</div>
-        <h2>3-Zone Spatial OS &amp; Working Private Omnibox</h2>
-        <pre>Launch-Luminara-v4.cmd         # 3-Zone Spatial Shell
-LuminaraBrowser.exe            # Portable Win32 Host
-LuminaraBrowser.exe --install  # Zero-UAC HKCU setup</pre>
-        <div class="mono">
-          <code>luminara-shell/</code> runs 60/120fps isolated Chromium <code>WebContentsView</code> tabs with interactive Privacy Shield,
-          REA 7.2.0 Studio, Research Board, Controlled Mail, Pi Virtual Desktop, Saved Logins, and Model Council. Pair with <code>LuminaraBrowser.exe</code>
-          for per-user HKCU Windows registration with profile data separated in <code>%LOCALAPPDATA%\Luminara Browser</code>.
-        </div>
-      </section>
-
-      <section class="card span-7">
-        <div class="kicker">VERIFIED PRODUCTION TELEMETRY (21/21 REA · 8/8 A/B · 6/6 100x SUITE)</div>
-        <div class="metrics">
-          <div class="metric-box"><div class="metric-val">-96.8%</div><div class="metric-lbl">Prompt Tokens</div></div>
-          <div class="metric-box"><div class="metric-val">9.94×</div><div class="metric-lbl">Mux CDP Speedup</div></div>
-          <div class="metric-box"><div class="metric-val">0 req</div><div class="metric-lbl">Google Calls</div></div>
-          <div class="metric-box"><div class="metric-val">41</div><div class="metric-lbl">MCP v2 Tools</div></div>
-        </div>
-
-        <label for="pageSlider" class="mono" style="margin-top:4px;">
-          Interactive Token Calculator: <strong id="pageCountOut">12</strong> multi-tab pages
-        </label>
-        <input id="pageSlider" type="range" min="1" max="50" value="12" />
-        <div class="mono" id="tokenCalcOut" role="status" aria-live="polite">Raw HTML: 29,484 tokens vs Luminara Set-of-Marks: 948 tokens (28,536 tokens saved)</div>
-      </section>
-
-      <section class="card span-5">
-        <div class="kicker">CONNECT ANY MCP v2 AGENT (2025-06-18)</div>
-        <pre id="mcpSnippet">{
-  "mcpServers": {
-    "luminara-browser": {
-      "url": "http://127.0.0.1:8796/api/agent/mcp"
-    }
-  }
-}</pre>
-        <div class="mono" id="copyStatus" role="status" aria-live="polite">Compatible with any standard MCP v2 (<code>2025-06-18</code>) client. Login &amp; 2FA walls pause cleanly via <code>PAUSED_HUMAN_HANDOFF</code>.</div>
-        <div class="mono" id="edgeHealthBadge" role="status" aria-live="polite" style="margin-top:4px;">Checking edge telemetry...</div>
-      </section>
-
-      <section class="card span-7">
-        <div class="kicker">NATIVE WIN32 DESKTOP SUPERVISOR · ZERO CONSOLE FLASH</div>
-        <p class="lede" style="font-size:0.94rem;">
-          <code>LuminaraBrowser.exe</code> is a pure-Rust Win32 GUI supervisor (<code>Luminara.Browser.Desktop</code>, PerMonitorV2 DPI)
-          binding Chromium and the local MCP v2 Agent Daemon inside a kernel <code>JobObject</code> with SDDL-locked single-instance Named Pipe routing,
-          System Tray 1-click Human Takeover, and SQLite WAL-safe graceful shutdown.
-        </p>
-        <div class="metrics">
-          <div class="metric-box"><div class="metric-val">0 crates</div><div class="metric-lbl">Rust Supply Chain</div></div>
-          <div class="metric-box"><div class="metric-val">JobObject</div><div class="metric-lbl">Zero Orphan PIDs</div></div>
-          <div class="metric-box"><div class="metric-val">Tray v4</div><div class="metric-lbl">1-Click Takeover</div></div>
-        </div>
-      </section>
-
-      <section class="card span-5">
-        <div class="kicker">SECURITY &amp; CRYPTOGRAPHIC RECEIPT CONTRACT</div>
-        <pre>LUM-&lt;unix_ms&gt;-&lt;sha256[:10]&gt; · LUM-SIG-V2
-DPAPI + HKDF-SHA256 AEAD Vault · Zero Secrets in Prompts</pre>
-        <div class="mono">Every agent action emits a hash-chained, HMAC-signed receipt auditable via <code>GET /api/agent/ledger/verify</code> with automatic secret scrubbing via <code>LuminaraRedactor</code>.</div>
-      </section>
+      <nav aria-label="Browser toolbar">
+        <button data-icon="back" title="Back" id="back"></button>
+        <button data-icon="forward" title="Forward" id="forward"></button>
+        <button data-icon="reload" title="Reload" id="reload"></button>
+        <button data-icon="home" title="Home" id="home"></button>
+        <form id="address" role="search">
+          <span data-icon="globe"></span>
+          <input
+            aria-label="Address bar"
+            autocomplete="off"
+            placeholder="Search or enter address"
+          />
+          <button
+            type="button"
+            data-icon="star"
+            title="Save address as shortcut"
+            id="star"
+          ></button>
+        </form>
+        <button
+          class="pi"
+          data-icon="spark"
+          id="toggle"
+          aria-controls="panel"
+          aria-expanded="false"
+        >
+          Ask Pi
+        </button>
+        <button
+          data-icon="menu"
+          title="Luminara menu"
+          popovertarget="options"
+        ></button>
+      </nav>
+    </header>
+    <div id="list" popover></div>
+    <div id="options" popover>
+      <a href="/about" data-icon="info">About Luminara</a>
+      <a
+        href="https://github.com/LuminaraDigital/Luminara-Browser/releases/latest"
+        data-icon="download"
+        >All downloads</a
+      >
+      <a href="/console" data-icon="code">Hosted API console</a>
+      <a href="/api/health" data-icon="pulse">Service status</a>
+      <button data-icon="edit" popovertarget="settings">Customize</button>
     </div>
-    <iframe title="Hosted API console for phones and non-Windows browsers" src="/console" style="width:100%;min-height:480px;border:1px solid var(--hairline);border-radius:16px;background:var(--bg-1);"></iframe>
-  </main>
-
-  <footer>
-    <span>MIT License · BSD-3-Clause Upstream Patches · Luminara Browser v5.3.0</span>
-    <span>Patch Track <code>157.0.8103.78-1.1</code> · Portable Base <code>157.0.8103.50-1.1</code></span>
-  </footer>
-
-  <script src="/app.js" defer></script>
-</body>
+    <div class="workspace">
+      <main>
+        <section>
+          <h1><img src="/icon128.png" alt="" />Luminara</h1>
+          <form id="search" role="search">
+            <span data-icon="search"></span>
+            <input
+              aria-label="Search the web or enter a URL"
+              placeholder="Search the web or enter a URL"
+              autocomplete="off"
+              required
+            />
+            <button
+              type="button"
+              data-icon="spark"
+              title="Ask Pi about this search"
+              id="ask"
+            ></button>
+            <button data-icon="forward" title="Go"></button>
+          </form>
+          <div id="links">
+            <a href="https://luminarasuite.com/browser" data-icon="grid"
+              >Suite</a
+            >
+            <a
+              href="https://github.com/LuminaraDigital/Luminara-Browser"
+              data-icon="branch"
+              >GitHub</a
+            >
+            <a href="/llms-full.txt" data-icon="book">Docs</a>
+            <a href="/console" data-icon="terminal">Console</a>
+            <button data-icon="plus" id="shortcut">Add shortcut</button>
+          </div>
+        </section>
+        <button
+          class="custom"
+          data-icon="edit"
+          title="Customize new tab"
+          popovertarget="settings"
+        ></button>
+      </main>
+      <aside id="panel" hidden>
+        <div class="heading">
+          <strong data-icon="spark">Pi</strong><button id="clear">Clear</button
+          ><button id="close" title="Close Pi" data-icon="x"></button>
+        </div>
+        <div id="thread" role="log"></div>
+        <div id="prompts">
+          <button>Plan a research project</button>
+          <button>Compare two options</button>
+        </div>
+        <form id="chat">
+          <textarea
+            required
+            maxlength="4000"
+            aria-label="Message Pi"
+            placeholder="Ask Pi anything…"
+            rows="3"
+          ></textarea>
+          <button data-icon="up" title="Send to Pi"></button>
+        </form>
+        <small
+          >Only your submitted message goes to Groq or NVIDIA NIM. If one fails, Pi may retry with the other. Each request is independent.</small>
+      </aside>
+    </div>
+    <div id="settings" popover>
+      <label
+        ><input type="checkbox" checked id="wallpaper" /> Lake wallpaper</label
+      >
+      <label
+        ><input type="checkbox" checked id="showLinks" /> Show shortcuts</label
+      >
+      <div id="manage"></div>
+      <button id="export" data-icon="download">Export shortcuts</button>
+    </div>
+    <dialog>
+      <form id="save">
+        <strong>Add shortcut</strong>
+        <input aria-label="Name" placeholder="Name" maxlength="24" required />
+        <input aria-label="Website" placeholder="example.com" required />
+        <small role="alert"></small>
+        <button type="button" id="cancel">Cancel</button
+        ><button class="pi">Save</button>
+      </form>
+    </dialog>
+  </body>
 </html>

@@ -12,6 +12,7 @@ import { MCP_PROTOCOL_VERSION, handleLegacySse, handleMcpRequest } from "./mcp_e
 import { BrowserNodeRelay, handleMeshRoute } from "./browserNodeRelay.js";
 import { HostedApiDO } from "./hosted_do.js";
 import { handleHostedRequest } from "./hosted_api.js";
+import { handlePi } from "./pi.js";
 
 export { McpSessionDO, BrowserNodeRelay, HostedApiDO };
 
@@ -224,6 +225,12 @@ export default {
       });
     }
 
+    if (path === "/api/windows-release" && request.method === "GET") {
+      return windowsRelease(extraOpts.fetchImpl);
+    }
+    if (path === "/api/pi") {
+      return withSecurityHeaders(await handlePi(request, env, extraOpts?.fetchImpl));
+    }
     if (path.startsWith("/mesh/")) {
       return handleMeshRoute(request, env);
     }
@@ -481,3 +488,27 @@ export default {
     return jsonResponse({ error: "Not found" }, 404);
   },
 };
+
+// Pin the download to the exact stable tag inspected here. Never substitute the Electron shell.
+async function windowsRelease(fetchImpl = fetch) {
+  const base = "https://github.com/LuminaraDigital/Luminara-Browser/releases";
+  const asset = "Luminara-Browser-win64-portable.zip";
+  const head = url => fetchImpl(url, {
+    method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(7000),
+    headers: { "User-Agent": "Luminara-Browser-Downloads" },
+  });
+  try {
+    const latest = await head(`${base}/latest/download/${asset}`);
+    const url = latest.headers.get("location") || "";
+    const tag = url.split("/").at(-2);
+    const version = /^v(\d+)\.(\d+)\.(\d+)$/.exec(tag);
+    if (latest.status !== 302 || !version || url !== `${base}/download/${tag}/${asset}`) throw new Error();
+    const [, major, minor] = version.map(Number);
+    const pi = major > 5 || (major === 5 && minor >= 3);
+    const archive = await head(url);
+    if (![200, 302].includes(archive.status)) throw new Error();
+    return jsonResponse({ tag, pi, url }, 200, { "Cache-Control": "public, max-age=60" });
+  } catch {
+    return jsonResponse({ error: "Could not verify the Windows download." }, 503);
+  }
+}

@@ -326,6 +326,7 @@ def create_agent_http_server(
         forge_root_dir = runtime.forge_root
         public_get_paths = frozenset({
             "/newtab", "/ui/newtab", "/workspace", "/ui/workspace", "/llms.txt",
+            "/lake.png", "/ui/lake.png",
             "/.well-known/agent.json", "/.well-known/agent.yml",
             "/api/agent/capabilities", "/api/agent/openapi.json",
         })
@@ -343,6 +344,10 @@ def create_agent_http_server(
                 runtime.local_ui_key = fresh_ui_key
                 supplied_key = (self.headers.get("X-Luminara-UI-Key") or "").strip()
                 embedded_ui_key = fresh_ui_key if not runtime.passport_token or self._has_static_ui_key(supplied_key) else ""
+
+                if path in ("/lake.png", "/ui/lake.png"):
+                    self.send_bytes((Path(__file__).parent / "ui" / "lake.png").read_bytes(), content_type="image/png")
+                    return
 
                 if path in ("/newtab", "/ui/newtab"):
                     html_doc = build_luminara_newtab_html(

@@ -776,7 +776,11 @@ class TestDesktopApplication(unittest.TestCase):
             "luminara-forge install-desktop",
         ):
             self.assertIn(token, worker_js)
-        self.assertIn("LuminaraBrowser.exe", portal_html)
+        self.assertIn('href="/windows"', portal_html)
+        setup = (repo_root / "cloudflare/public/windows.html").read_text(encoding="utf-8")
+        self.assertIn("Install-Luminara-Browser.cmd", setup)
+        self.assertIn("Luminara-Browser-win64-portable.zip", worker_js)
+        self.assertIn("Ask Pi", setup)
         self.assertNotIn(".innerHTML", portal_html)
         self.assertNotIn("<script>", portal_html)
 

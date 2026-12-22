@@ -327,6 +327,7 @@ def write_copilot_extension(
                 except Exception:  # noqa: BLE001
                     pass
                 break
+    from .native_home import PI_CHAT, PI_PANEL, PI_STYLE
     from .luminara_logo3d import write_extension_icons
 
     write_extension_icons(ext_dir)
@@ -339,7 +340,7 @@ def write_copilot_extension(
         "version": "5.3.0",
         "description": "Conversational AI Team Side Panel (Research Team, Pi, Remy, Dana) with plain-English approvals, Teach-It-Once skills, and Live Lens.",
         "permissions": ["sidePanel", "tabs"],
-        "host_permissions": [f"{daemon_base}/*"],
+        "host_permissions": [f"{daemon_base}/*", "https://browser.luminarasuite.com/*"],
         "icons": {"16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png"},
         "content_security_policy": {"extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none';"},
         "background": {"service_worker": "background.js"},
@@ -427,6 +428,7 @@ if (chrome.commands && chrome.commands.onCommand) {
     details.power-drawer summary {{ cursor:pointer; font-size:12px; font-weight:600; color:var(--ink-2); user-select:none; }}
     .power-grid {{ margin-top:9px; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px; }}
     @media (prefers-reduced-motion: reduce) {{ *, *::before, *::after {{ transition:none !important; animation:none !important; }} }}
+    {PI_STYLE}
   </style>
 </head>
 <body>
@@ -460,7 +462,9 @@ if (chrome.commands && chrome.commands.onCommand) {
     </div>
   </header>
 
+  {PI_PANEL}
   <div class="chips" aria-label="Quick actions">
+    <button type="button" class="chip" id="askPi">✧ Ask Pi</button>
     <button type="button" class="chip" id="chipSummarize">Summarize page</button>
     <button type="button" class="chip" id="chipCompare">Compare open tabs</button>
     <button type="button" class="chip" id="chipTeach">Teach skill</button>
@@ -898,4 +902,5 @@ hydrateTeach();
 refreshState();
 setInterval(refreshState, 4000);
 """
+    sidepanel_js += f"\n{{\nconst SEARCH_TPL = {_js_json(profile.resolved_search_engine().search_url)};\n" + PI_CHAT + "\n}\n"
     (ext_dir / "sidepanel.js").write_text(sidepanel_js, encoding=ENCODING, newline="\n")

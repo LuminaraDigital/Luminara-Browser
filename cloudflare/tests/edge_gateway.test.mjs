@@ -521,3 +521,28 @@ test("10. Embedded /console allows same-origin framing while other assets stay D
     assert.match(res.headers.get("Content-Security-Policy") || "", /frame-ancestors 'self'/);
   }
 });
+
+test("Windows setup follows only a published Chromium asset and distinguishes pre-Pi releases", async () => {
+  const root = "https://github.com/LuminaraDigital/Luminara-Browser/releases";
+  const file = "Luminara-Browser-win64-portable.zip";
+  const check = async (location, status = 302) => {
+    const res = await worker.fetch(new Request(ORIGIN + "/api/windows-release"), {}, {}, {
+      fetchImpl: async (url, init) => {
+        assert.equal(init.redirect, "manual");
+        return new Response(null, { status: url === root + "/latest/download/" + file ? 302 : status, headers: { location } });
+      },
+    });
+    return res;
+  };
+  const url = root + "/download/v5.3.0/" + file;
+  assert.deepEqual(await (await check(url)).json(), { tag: "v5.3.0", pi: true, url });
+  assert.equal((await (await check(url.replace("v5.3.0", "v5.0.1"))).json()).pi, false);
+  assert.equal((await check(url, 404)).status, 503);
+  assert.equal((await check(url.replace("github.com", "invalid.example"))).status, 503);
+  assert.equal((await check(url.replace(file, "Luminara-Desktop-win64.zip"))).status, 503);
+  for (const name of ["index.html", "about.html"]) {
+    const page = fs.readFileSync(path.join(__dirname, "../public", name), "utf8");
+    assert.match(page, /href="\/windows"/);
+    assert.doesNotMatch(page, /download\/Luminara-Desktop/);
+  }
+});

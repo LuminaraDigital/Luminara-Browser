@@ -501,6 +501,17 @@ class TestProductionHardeningAndAB(unittest.TestCase):
                 self.assertEqual((ext / "icons" / "icon128.png").read_bytes(), expected_128)
             manifest = json.loads((nt_dir / "manifest.json").read_text(encoding="utf-8"))
             self.assertIn("storage", manifest.get("permissions", []))
+            self.assertEqual((nt_dir / "lake.png").read_bytes(), (STUDIO_ROOT / "cloudflare/public/lake.png").read_bytes())
+            for directory, page in ((nt_dir, "newtab"), (cp_dir, "sidepanel")):
+                manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+                self.assertIn("https://browser.luminarasuite.com/*", manifest["host_permissions"])
+                markup = (directory / f"{page}.html").read_text(encoding="utf-8")
+                self.assertIn('id="askPi"', markup)
+                self.assertIn('id="piPanel"', markup)
+                script = (directory / f"{page}.js").read_text(encoding="utf-8")
+                self.assertIn("https://browser.luminarasuite.com/api/pi", script)
+                self.assertIn("body:JSON.stringify({message})", script)
+                self.assertNotRegex(script, r"(?:nvapi-|gsk_)[a-zA-Z0-9_-]{30,}")
 
         cf_pub = STUDIO_ROOT / "cloudflare" / "public"
         for asset in ("luminara-logo.webp", "icon16.png", "icon48.png", "icon128.png"):
@@ -520,8 +531,11 @@ class TestProductionHardeningAndAB(unittest.TestCase):
         self.assertFalse((cf_pub / "favicon.svg").exists(), "Legacy green-dot favicon.svg should be removed")
         cf_html = (cf_pub / "index.html").read_text(encoding="utf-8")
         cf_js = (cf_pub / "app.js").read_text(encoding="utf-8")
-        self.assertIn('id="portalSplash"', cf_html)
-        self.assertIn('id="btnPortalReplaySplash"', cf_html)
+        self.assertNotIn('id="portalSplash"', cf_html)
+        self.assertIn('id="address"', cf_html)
+        self.assertIn('id="chat"', cf_html)
+        about = (cf_pub / "about.html").read_text(encoding="utf-8")
+        self.assertIn('id="btnPortalReplaySplash"', about)
         self.assertNotIn(".innerHTML", cf_js)
 
 

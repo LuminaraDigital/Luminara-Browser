@@ -90,31 +90,31 @@ def _build_initial_preferences(profile: ForkProfile, ntp_url: str) -> dict[str, 
 
 
 def _write_theme_extension(theme_dir: Path, profile: ForkProfile) -> None:
-    """Create MV3 Chromium theme extension styling window frame, toolbar, tabs, and omnibox in Warm Atelier Obsidian."""
+    """Create MV3 Chromium theme extension styling window frame, toolbar, tabs, and omnibox in Lake."""
     theme_dir.mkdir(parents=True, exist_ok=True)
     from .luminara_logo3d import write_extension_icons
 
     write_extension_icons(theme_dir)
     manifest: dict[str, object] = {
         "manifest_version": 3,
-        "name": f"{profile.brand_name} Warm Atelier Theme",
+        "name": f"{profile.brand_name} Lake Theme",
         "version": "5.3.0",
-        "description": "Warm Atelier Obsidian window frame, toolbar, tab text, and omnibox styling.",
+        "description": "Lake window frame, toolbar, tab text, and omnibox styling.",
         "icons": {"16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png"},
         "theme": {
             "colors": {
-                "frame": [20, 21, 25],
-                "frame_inactive": [17, 18, 22],
-                "toolbar": [26, 28, 34],
-                "tab_text": [246, 245, 240],
-                "tab_background_text": [143, 150, 165],
-                "tab_background_text_inactive": [143, 150, 165],
-                "bookmark_text": [181, 186, 198],
-                "toolbar_button_icon": [181, 186, 198],
-                "omnibox_background": [31, 34, 41],
-                "omnibox_text": [246, 245, 240],
-                "ntp_background": [20, 21, 25],
-                "ntp_text": [246, 245, 240],
+                "frame": [228, 234, 238],
+                "frame_inactive": [235, 239, 242],
+                "toolbar": [255, 255, 255],
+                "tab_text": [24, 41, 46],
+                "tab_background_text": [72, 89, 96],
+                "tab_background_text_inactive": [72, 89, 96],
+                "bookmark_text": [37, 58, 63],
+                "toolbar_button_icon": [37, 58, 63],
+                "omnibox_background": [240, 243, 245],
+                "omnibox_text": [24, 41, 46],
+                "ntp_background": [228, 234, 238],
+                "ntp_text": [24, 41, 46],
             }
         },
     }
@@ -159,6 +159,7 @@ def _write_offline_newtab_extension(
 
     write_extension_icons(ext_dir)
 
+    shutil.copyfile(Path(__file__).parent / "ui" / "lake.png", ext_dir / "lake.png")
     ntp_clean, ntp_js = _extract_inline_script_for_mv3(newtab_html, "newtab.js")
     ws_clean, ws_js = _extract_inline_script_for_mv3(workspace_html, "workspace.js")
     (ext_dir / "newtab.html").write_text(ntp_clean, encoding=ENCODING, newline="\n")
@@ -265,7 +266,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {{
         **settings_override,
         "background": {"service_worker": "newtab_bg.js"},
         "permissions": ["storage"],
-        "host_permissions": [f"{daemon_base}/*"],
+        "host_permissions": [f"{daemon_base}/*", "https://browser.luminarasuite.com/*"],
         "icons": {"16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png"},
         "content_security_policy": {
             "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none';"
@@ -412,6 +413,8 @@ def assemble_portable_distribution(
         ui_key=ui_key,
     )
     (ntp_dir / "index.html").write_text(compat_ntp_html, encoding=ENCODING, newline="\n")
+    for destination in (pages_dir, ntp_dir):
+        shutil.copyfile(Path(__file__).parent / "ui" / "lake.png", destination / "lake.png")
 
     shield_dir = app_dir / "extensions" / "forge-shield"
     copilot_dir = app_dir / "extensions" / "luminara-copilot"

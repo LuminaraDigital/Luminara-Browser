@@ -414,3 +414,51 @@ function runHarness(base, key) {
     });
   });
 }
+
+test("Pi uses only submitted text, fails over once and enforces a shared daily budget", async () => {
+  const { base, env, close } = await startPreview({ GROQ_API_KEY: "groq-test", NVIDIA_API_KEY: "nim-test" });
+  try {
+    const calls = [];
+    const send = (message, origin = base, ip = "192.0.2.1", client = "") => worker.fetch(
+      new Request(base + "/api/pi", {
+        method: "POST", headers: { Origin: origin, "Content-Type": "application/json", "CF-Connecting-IP": ip, "X-Luminara-Client": client },
+        body: JSON.stringify({ message, history: "private" }),
+      }), env, {}, {
+        fetchImpl: async (url, init) => {
+          calls.push([new URL(url).host, init.headers.Authorization, init.body, init.redirect]);
+          if (url.includes("groq")) return new Response("groq-test", { status: 429 });
+          const content = JSON.stringify({ answer: "Done", searches: [null, "one", "two", "three", "four"], extra: "secret" });
+          return Response.json({ choices: [{ message: { content } }] });
+        },
+      });
+    assert.equal((await send("hello", "https://other.test")).status, 403);
+    const extension = "chrome-extension://" + "a".repeat(32);
+    assert.equal((await send("hello", extension)).status, 403);
+    assert.equal((await send(" ")).status, 400);
+    assert.equal((await send("x".repeat(4001))).status, 400);
+    assert.equal(calls.length, 0);
+    const response = await send("hello", extension, "192.0.2.1", "newtab");
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await response.json(), { provider: "NVIDIA NIM", answer: "Done", searches: ["one", "two", "three"] });
+    assert.deepEqual(calls.map(row => row.slice(0, 2)), [
+      ["api.groq.com", "Bearer groq-test"], ["integrate.api.nvidia.com", "Bearer nim-test"],
+    ]);
+    for (const [, , body, redirect] of calls) {
+      assert.doesNotMatch(body, /"private"|groq-test|nim-test/);
+      assert.equal(redirect, "manual");
+    }
+    delete env.NVIDIA_API_KEY;
+    const failure = await send("hello");
+    assert.equal(failure.status, 502);
+    assert.doesNotMatch(await failure.text(), /groq-test/);
+    for (let i = 2; i < 10; i++) await send("hello");
+    assert.equal((await send("hello")).status, 429);
+    assert.equal(calls.length, 11);
+    for (let i = 0; i < 90; i++) await send("hello", base, "198.51.100." + i);
+    assert.equal((await send("hello", base, "203.0.113.1")).status, 429);
+    delete env.GROQ_API_KEY;
+    assert.equal((await send("hello")).status, 503);
+  } finally {
+    await close();
+  }
+});

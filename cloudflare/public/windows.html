@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Windows download · Luminara Browser</title>
+  <link rel="icon" href="/icon48.png">
+  <script defer src="/windows.js"></script>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100dvh;background:#dce7ec url(/lake.png) center/cover fixed;display:grid;place-items:center;padding:20px;color:#162e33;font:16px/1.55 "Segoe UI",system-ui,sans-serif}
+    main{width:min(100%,560px);padding:clamp(22px,5vw,44px);background:#fffffff7;box-shadow:0 16px 80px #0b34402b;border-radius:22px}
+    header,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:14px}
+    footer{margin-top:24px;justify-content:space-between}
+    h1{font-size:clamp(25px,4vw,34px);line-height:1.2;letter-spacing:-.04em}
+    a{color:#075d50;text-underline-offset:3px}
+    #download{display:inline-block;padding:11px 20px;border-radius:24px;color:white;background:#096452;font-weight:600;text-decoration:none}
+    [hidden]{display:none!important}
+    li{margin-bottom:10px;overflow-wrap:anywhere}
+    ol{padding-left:22px}
+  </style>
+</head>
+<body>
+  <main>
+    <header><img src="/icon48.png" width="36" height="36" alt="">Luminara Browser · Windows x64</header>
+    <h1>Chromium with Pi</h1>
+    <p id="status" role="status">Checking the latest GitHub release…</p>
+    <a id="download" hidden>Download for Windows</a>
+    <ol id="instructions" hidden>
+      <li>Install Python 3.12 with the Windows Python launcher if you don’t have it.</li>
+      <li>Extract the entire ZIP, then run <strong>Install-Luminara-Browser.cmd</strong> and confirm installation.</li>
+      <li>Open Luminara Browser from the Start menu. Select <strong>Ask Pi</strong> on a new tab or in the side panel. Pi requires an internet connection.</li>
+    </ol>
+    <footer>
+      <a href="/#pi">Use Pi on the web</a>
+      <a href="https://github.com/LuminaraDigital/Luminara-Browser/releases">All GitHub releases</a>
+    </footer>
+  </main>
+</body>
+</html>

@@ -41,6 +41,8 @@ export class HostedApiDO extends DurableObject {
 
   async _op(body) {
     switch (body.op) {
+      case "pi_budget":
+        return this._piBudget(body);
       case "create_key":
         return this._createKey(body);
       case "verify_key":
@@ -72,6 +74,18 @@ export class HostedApiDO extends DurableObject {
       default:
         return json({ error: "unknown_op" }, 400);
     }
+  }
+
+  async _piBudget({ day, client }) {
+    // A single bounded record. No messages or raw IP addresses.
+    const stored = await this.storage.get("pi:daily");
+    const usage = stored?.day === day ? stored : { day, total: 0, clients: {} };
+    const used = usage.clients[client] || 0;
+    if (usage.total >= 100 || used >= 10) return json({ ok: false }, 429);
+    usage.total++;
+    usage.clients[client] = used + 1;
+    await this.storage.put("pi:daily", usage);
+    return json({ ok: true });
   }
 
   _limit() {

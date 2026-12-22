@@ -121,6 +121,12 @@ jobs:
               sys.exit("Native desktop host or installer shim missing from release zip")
           if "App/extensions/luminara-theme/manifest.json" not in names:
               sys.exit("Warm Atelier theme extension manifest missing from release zip")
+          if "App/extensions/luminara-newtab/lake.png" not in names:
+              sys.exit("Missing New Tab wallpaper")
+          for page in ("luminara-newtab/newtab", "luminara-copilot/sidepanel"):
+              prefix = "App/extensions/" + page
+              if b'id="askPi"' not in z.read(prefix + ".html") or b"https://browser.luminarasuite.com/api/pi" not in z.read(prefix + ".js"):
+                  sys.exit(f"Missing hosted Pi integration in {page}")
           ui_key_surfaces = (
               "App/extensions/luminara-copilot/sidepanel.js",
               "App/extensions/forge-shield/popup.js",
@@ -304,13 +310,17 @@ jobs:
           tag_name: ${{ inputs.release_tag || github.ref_name }}
           fail_on_unmatched_files: true
           body: |
-            Extract Luminara-Desktop-win64.zip and run LuminaraDesktop.exe.
-            Open Model Council in the Team drawer to compare independent answers from two or three model IDs on your configured provider.
-            Review selected passages before sending. Each request may incur charges. Agreement and quote matches do not establish accuracy.
-            Export your research before restarting. Import a saved JSON file for offline review.
-            Choose Compare tabs to save encrypted snapshots and watch prices.
-            Shared-tab tools require Python 3.12 and the Windows py launcher.
-            Luminara-Browser-win64-portable.zip is the separate Chromium host.
+            **Luminara Browser for Windows x64**
+
+            Download Luminara-Browser-win64-portable.zip for the redesigned Chromium browser with Pi.
+            Install Python 3.12 with the Windows launcher, extract the entire archive, then run Install-Luminara-Browser.cmd.
+            Open Luminara Browser from the Start menu. Choose Ask Pi on New Tab or in the side panel.
+            Pi uses the hosted service with automatic provider selection. No personal API key is required.
+            Submitted messages go to Groq or NVIDIA NIM. Internet access and daily limits apply.
+            Workspace keeps local tools, approvals and existing workflows available.
+
+            Luminara-Desktop-win64.zip is the separate Electron shell for Live Lens and Model Council.
+            Extract it and run LuminaraDesktop.exe. Review selected passages before sending to a configured provider.
           files: |
             packages/Luminara-Desktop-win64.zip
             packages/Luminara-Desktop-win64.zip.sha256
