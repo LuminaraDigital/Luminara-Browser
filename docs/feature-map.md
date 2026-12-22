@@ -19,10 +19,14 @@
 | Luminara Search Oracle | Clean mesh RPC params + live screenshot & `fetch_spill` viewer | `/browser/rendered-audit`, `/browser/rpc`, Browser VM Studio | `Luminara-Search-Oracle-Agent - Mobile/worker/browserMeshRoute.ts`, `services/browserAction/execute.ts`, `components/suite/BrowserVMView.tsx` |
 
 | Luminara Browser CLI | Runtime brand profile overlays (no Chromium rebuild) | `forge brand-profile [--list|--show ID|--write-fork ID]` | `chromium-forge/forge/brand_profiles.py` |
-| Forge Local Daemon | Visible-plan goal runner with approval & human handoff gates | `GET/POST /api/agent/goal-agents` | `chromium-forge/forge/goal_agents.py` |
+| Forge Local Daemon | Visible-plan goal runner with live CDP tab read binding, approval & human handoff gates | `GET/POST /api/agent/goal-agents` | `chromium-forge/forge/goal_agents.py`, `chromium-forge/forge/agent_server.py` |
 | Edge Gateway Worker | Hosted `/v1` & `/v1/exa/*` search/contents/crawl/extract/websets + console | `POST /v1/{search,contents,findSimilar,crawl,extract,websets}`, `GET /console.html` | `cloudflare/src/hosted_api.js`, `cloudflare/src/hosted_do.js`, `cloudflare/src/policy.js`, `cloudflare/public/console.html` |
-| Electron Shell UI | Disposable machine: open a risky download in a sealed, offline QEMU guest; receipt on close | Rail -> Machine (or Ctrl+K "Machine"), "Use <file>", "Start machine" | `luminara-shell/src/main/machine.ts`, `qemu.ts`, `screen.ts`, `machine-guard.ts`, `src/renderer/components/MachineView.tsx` |
-| Electron Shell UI | REA Inspector: scoped single-tab CDP proxy + 207-tool `rea-agents@6.5.0` MCP bridge, docked/expanded view, Approval Cards for active tools, encrypted Space history & audit log | Rail -> Tools -> REA Inspector, Tab actions -> "Inspect with REA", right-click inside a loaded page -> "Inspect this tab with REA", or Ctrl+K "REA" | `luminara-shell/src/main/rea-{ws,cdp-proxy,cdp-policy,redact,discovery,client,target,governance,ipc,ipc-actions}.ts`, `src/renderer/components/Rea{View,TabScopeBar,ToolCatalog,ToolForm,SchemaField,ResultPane,StructuredResult,PolicyDrawer}.tsx` |
+| Electron Shell UI | Disposable & persistent Machine: sealed offline QEMU guest, Pi local desktop pilot (`qwen3.5:4b`), LUKS-encrypted drives, incremental encrypted RAM checkpoints, receipt on close | Rail -> Machine (or Ctrl+K "Machine", `/machine <task>` in Pi chat) | `luminara-shell/src/main/machine{,-engine,-drives,-copy,-ipc,-guard}.ts`, `qemu.ts`, `screen.ts`, `pi-{desktop,vision}.ts`, `desktop-snapshot.ts`, `checkpoint-{stream,worker}.ts`, `incremental-memory.ts`, `drive-{layers,reserve}.ts`, `src/renderer/components/{MachineView,PiPanel}.tsx` |
+| Electron Shell UI | REA Inspector (7.x Studio): scoped single-tab CDP proxy + 288-tool `rea-agents@7.2.0` MCP bridge (19 families, 6 guided prompts, `rea://evidence/<id>` resource reads, live progress, fail-closed `binary_session` gating, Workflows/Ledger/Unknowns drawer, one-click Diff & AgentEnv setup, docked/expanded view, Approval Cards, encrypted Space history & audit log) | Rail -> Tools -> REA Inspector, Tab actions -> "Inspect with REA", right-click inside a loaded page -> "Inspect this tab with REA", or Ctrl+K "REA" | `luminara-shell/src/main/rea-{ws,cdp-proxy,cdp-policy,redact,discovery,client,target,governance,ipc,ipc-actions,ipc-session}.ts`, `src/shared/rea{,-catalog,-parsers}.ts`, `src/renderer/components/Rea{View,LazyView,TabScopeBar,ToolCatalog,ToolForm,SchemaField,ResultPane,StructuredResult,StudioDrawer,PolicyDrawer}.tsx` |
+| Electron Shell UI | Research Board, Social Capture & Local MCP Selection Share | Rail -> Live Lens -> Research Board, "Find social posts, profiles and podcasts", "Share selected items with an agent" | `luminara-shell/src/main/{board,social-capture,agent-share,agent-share-ipc,routine-checkpoint}.ts`, `src/renderer/components/{ResearchBoard,SocialSearch,AgentShare}.tsx` |
+| Electron Shell UI | Mail Client (sample inbox, Gmail/Outlook PKCE OAuth, IMAP/SMTP, waiting-for-reply triage, approval-gated single plain-text reply) | Rail -> Mail | `luminara-shell/src/main/mail-{auth,sync,protocols,delivery,ipc}.ts`, `src/shared/mail{,-index}.ts`, `src/renderer/components/{MailView,ImapSetup,DraftEditor,MailApproval,RecoveredDrafts}.tsx` |
+| Electron Shell UI | Remy Browser/Desktop/Windows/Machine Research Controls + Offline `luminara.remy/v1` Trail Export/Import | Team Drawer -> Remy -> Browser & computer | `luminara-shell/src/main/remy{,-browser,-desktop,-windows,-win-input,-posix,-guest}.ts`, `src/shared/remy{,-actions}.ts`, `src/renderer/components/{RemyPanel,RemyScreen}.tsx` |
+| Electron Shell UI | Space Isolation Lifecycle, Saved Logins & Encrypted Tab/Sign-in Session Restore | Rail -> Spaces (`+` Create / `x` Delete Space), HTTPS password field menu, Settings -> Resume sign-ins | `luminara-shell/src/main/{store,space-files,logins,login-fields,tab-sessions,space-continuity}.ts`, `src/renderer/components/SpaceRail.tsx` |
 
 ## Repeatable Verify Recipe Across All 4 Repositories
 
@@ -40,6 +44,8 @@
    ```powershell
    cd luminara-shell
    npm run lint; npm run typecheck; npm audit --audit-level=high; npm run build; npm run smoke
+   npm run test:markdown; npm run test:work; npm run test:connections; npm run test:social; npm run test:mail-wire; npm run test:tabs
+   node scripts/test-rail.cjs; node scripts/test-logins.mjs
    cd ..\desktop
    cargo test; cargo build --release
    ```
@@ -77,6 +83,7 @@
    npm run test:rea
    npm run test:rea:e2e
    node scripts/verify-rea-ui.mjs
+   node scripts/verify-rea-ui.mjs --live
    ```
    Optional packager runtime install (isolated `luminara-shell/rea-runtime`, does not modify `package-lock.json`):
    ```powershell

@@ -8,6 +8,9 @@ on:
 permissions:
   contents: read
 
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
 jobs:
   verify:
     runs-on: ${{ matrix.os }}
@@ -118,10 +121,18 @@ jobs:
           npm audit --audit-level=high
           npm run typecheck
           npm run test:rea
+          npm run test:markdown
+          npm run test:work
+          npm run test:connections
+          npm run test:mail-wire
           npm run build
           if [ "${{ matrix.os }}" = "ubuntu-latest" ]; then
             LUMINARA_SMOKE_UNIT_ONLY=1 npm run smoke
           else
+            npm run test:social
+            npm run test:tabs
+            npm run test:logins
+            npm run test:rail
             npm run smoke
           fi
 
