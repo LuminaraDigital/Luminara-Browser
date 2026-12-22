@@ -1,52 +1,25 @@
 import path from "node:path";
 import { app, type IpcMainInvokeEvent } from "electron";
 import {
-  parseReaHistory,
-  serializeReaHistory,
-  type ReaActionResult,
-  type ReaCallOptions,
-  type ReaPickMode,
-  type ReaPolicyConfig,
-  type ReaRunRecord,
-  type ReaStateSnapshot,
-  type ReaTabGrant,
-  type ReaToolAvailability,
-  type ReaToolDef
+  REA_PINNED_VERSION, type ReaActionResult, type ReaCallOptions, type ReaPickMode, type ReaPolicyConfig,
+  type ReaProviderBinding, type ReaProviderCandidate, type ReaStateSnapshot, type ReaTabGrant,
+  type ReaToolAvailability, type ReaToolDef
 } from "../shared/rea";
 import type { CoPresenceState } from "../shared/types";
 import { startScopedCdpProxy } from "./rea-cdp-proxy";
 import { ReaMcpClient } from "./rea-client";
 import {
-  computeFileSha256,
-  discoverReaBinary,
-  installManagedRea,
-  REA_INSTALL_HINT,
-  removeManagedRea,
-  resolveNodeRuntime
+  computeFileSha256, discoverReaBinary, installManagedRea, REA_INSTALL_HINT, removeManagedRea, resolveNodeRuntime
 } from "./rea-discovery";
+import { appendAuditEntry, clearAuditLog, parseBinarySessionAvailability, readAuditLog } from "./rea-governance";
+import { compareReaRuns, executeReaToolCall, type ActiveGrant, type ReaCallDeps } from "./rea-ipc-actions";
 import {
-  appendAuditEntry,
-  clearAuditLog,
-  parseBinarySessionAvailability,
-  pruneExpiredRuns,
-  readAuditLog
-} from "./rea-governance";
+  buildReaPresence, createReaHistoryStore, exportReaBundle, exportScriptsFromCaptureRun,
+  getReaPrompt, importReaBundle, pickReaPath, readReaResource
+} from "./rea-ipc-session";
 import {
-  executeReaToolCall,
-  exportReaBundle,
-  exportScriptsFromCaptureRun,
-  pickReaPath,
-  type ActiveGrant
-} from "./rea-ipc-actions";
-import {
-  electronCdpTarget,
-  readCatalogCache,
-  readReaConfig,
-  revokeReasonToast,
-  sanitizeReaConfig,
-  statCatalogKey,
-  writeCatalogCache,
-  writeReaConfig
+  electronCdpTarget, readCatalogCache, readReaConfig, revokeReasonToast,
+  sanitizeReaConfig, statCatalogKey, writeCatalogCache, writeReaConfig
 } from "./rea-target";
 import type { ShellRuntimeContext } from "./shell-context";
 
@@ -56,6 +29,7 @@ const GRANT_TTL_MS = 15 * 60 * 1000;
 export interface ReaController {
   stopAll: () => void;
   stopForSpace: () => void;
+  purgeSpace: (spaceId: string) => void;
   detachOnly: () => void;
   detachForTab: (tabId: string) => void;
   isTabAttached: (tabId: string) => boolean;
@@ -78,14 +52,23 @@ export function registerReaIpc(ctx: ShellRuntimeContext, handleShell: Register):
   let grant: ActiveGrant | null = null;
   let availability: Record<string, ReaToolAvailability> = {};
   let availabilityLoaded = false;
+  let effectsComplete = false;
   let activeBinaryOpen = false;
   let activeBinaryName: string | undefined;
+  let providers: ReaProviderCandidate[] = [];
+  let binding: ReaProviderBinding | null = null;
+  let catalogDigest: string | null = null;
   let activeTabObs: { runId: string; toolName: string; tabId: string } | null = null;
   let cachedOverrideSha: { path: string; sha: string | null } | null = null;
-  const history = new Map<string, ReaRunRecord[]>();
-  const ephemeralHistory = new Map<string, ReaRunRecord[]>();
+  const runStore = createReaHistoryStore(ctx, () => config);
   const rawCaptures = new Map<string, string>();
   const activeCalls = new Map<string, { spaceId: string; cancel: () => void }>();
+
+  const resetSessionMeta = () => {
+    availability = {}; availabilityLoaded = false; effectsComplete = false;
+    activeBinaryOpen = false; activeBinaryName = undefined;
+    providers = []; binding = null; catalogDigest = null;
+  };
 
   const setRawCapture = (runId: string, text: string) => {
     if (text.length > 32 * 1024 * 1024) return;
@@ -114,63 +97,17 @@ export function registerReaIpc(ctx: ShellRuntimeContext, handleShell: Register):
     return cachedOverrideSha.sha;
   };
 
-  const loadRuns = (spaceId: string): ReaRunRecord[] => {
-    if (config.ephemeral) {
-      const eph = ephemeralHistory.get(spaceId);
-      if (eph) return eph;
-      ephemeralHistory.set(spaceId, []);
-      return [];
-    }
-    const cached = history.get(spaceId);
-    if (cached) return cached;
-    if (config.retentionDays === 0) { history.set(spaceId, []); return []; }
-    try {
-      const raw = ctx.store.files.read(spaceId, "rea");
-      const parsed = raw ? pruneExpiredRuns(parseReaHistory(raw, spaceId), config.retentionDays) : [];
-      history.set(spaceId, parsed);
-      return parsed;
-    } catch {
-      history.set(spaceId, []);
-      return [];
-    }
-  };
-
-  const saveRuns = (spaceId: string, runs: ReaRunRecord[]) => {
-    if (config.ephemeral) { ephemeralHistory.set(spaceId, runs); return; }
-    history.set(spaceId, runs);
-    if (config.retentionDays === 0) {
-      try { ctx.store.files.write(spaceId, "rea", null); } catch { /* ignore */ }
-      return;
-    }
-    try {
-      const kept = pruneExpiredRuns(runs, config.retentionDays);
-      ctx.store.files.write(spaceId, "rea", kept.length ? serializeReaHistory(spaceId, kept) : null);
-    } catch { /* keep in-memory history */ }
-  };
-
   const sendToast = (msg: string) => {
     const shell = ctx.getShellView()?.webContents;
     if (shell && !shell.isDestroyed()) shell.send("shell:toast", msg);
   };
 
-  const presence = (fallback: CoPresenceState): CoPresenceState => {
-    if (!grant || !grant.proxy.isActive()) return fallback;
-    const label = grant.info.allowProbes ? "REA inspecting (probes on)" : "REA passive inspection";
-    if (fallback.active) {
-      const sameTab = fallback.tabId === grant.info.tabId;
-      let host = grant.info.title;
-      try { host = new URL(grant.info.origin).host; } catch { /* keep title */ }
-      return { ...fallback, canTakeWheel: true, activity: `${fallback.activity} | ${sameTab ? label : `REA on ${host}`}` };
-    }
-    return {
-      active: true, tabId: grant.info.tabId, botId: null,
-      botName: "REA Inspector", botColor: "#117A5E", activity: label, canTakeWheel: true
-    };
-  };
+  const presence = (fallback: CoPresenceState): CoPresenceState =>
+    buildReaPresence(grant ? { info: grant.info, active: grant.proxy.isActive() } : null, fallback);
 
   const buildState = (spaceId: string): ReaStateSnapshot => {
     const disc = discover();
-    const node = resolveNodeRuntime();
+    const node = resolveNodeRuntime(process.platform, { reaVersion: disc.version ?? REA_PINNED_VERSION });
     const connected = Boolean(client?.connected && clientSpaceId === spaceId);
     const activeGrant = grant && grant.info.spaceId === spaceId && grant.proxy.isActive() ? grant.info : null;
     let tools: ReaToolDef[] = [];
@@ -191,17 +128,25 @@ export function registerReaIpc(ctx: ShellRuntimeContext, handleShell: Register):
         overridePath: config.entryPath, overrideSha256: overrideSha(),
         version: connected ? client?.serverVersion ?? disc.version : disc.version,
         serverName: connected ? client?.serverName ?? "rea" : null,
+        protocolVersion: connected ? client?.protocolVersion ?? null : null,
+        catalogDigest: connected ? catalogDigest : null,
         nodeVersion: node.version, nodeSource: node.source,
         nodeSupported: node.supported, sqliteSupported: node.sqliteSupported,
         nodeError: node.error, toolCount: tools.length, catalogCached,
+        supportsPrompts: connected ? Boolean(client?.supportsPrompts) : false,
+        supportsResources: connected ? Boolean(client?.supportsResources) : false,
+        effectsComplete: connected ? effectsComplete : false,
         activeBinaryOpen: connected ? activeBinaryOpen : false,
         activeBinaryName: connected ? activeBinaryName : undefined,
+        binding: connected ? binding : null,
+        providers: connected ? providers : [],
         error: lastError || undefined, installHint: REA_INSTALL_HINT
       },
       config, grant: activeGrant, tools,
+      prompts: connected ? client?.prompts ?? [] : [],
       availability: connected ? availability : {},
       availabilityLoaded: connected ? availabilityLoaded : false,
-      runs: loadRuns(spaceId),
+      runs: runStore.load(spaceId),
       auditCount: readAuditLog(ctx.store.files, spaceId).length
     };
   };
@@ -212,17 +157,26 @@ export function registerReaIpc(ctx: ShellRuntimeContext, handleShell: Register):
     if (shell && !shell.isDestroyed()) shell.send("rea:state", buildState(spaceId));
   };
 
-  const refreshAvailability = async (activeClient: ReaMcpClient, spaceId: string, expectedGen?: number) => {
-    if (!activeClient.tools.some((t) => t.name === "binary_session")) return;
+  const refreshAvailability = async (activeClient: ReaMcpClient, spaceId: string, expectedGen?: number, refreshCandidates = false) => {
+    const bsTool = activeClient.tools.find((t) => t.name === "binary_session");
+    if (!bsTool) return;
     try {
-      const res = await activeClient.callTool("binary_session", {}, 15_000).promise;
+      const bsProps = bsTool.inputSchema.properties ?? {};
+      const args: Record<string, unknown> = {};
+      if ("detail" in bsProps) args.detail = "complete";
+      if (refreshCandidates && "refresh_candidates" in bsProps) args.refresh_candidates = true;
+      const res = await activeClient.callTool("binary_session", args, 20_000).promise;
       if (expectedGen !== undefined ? expectedGen !== connectGen : client !== activeClient) return;
       const text = res.content.find((c) => c.type === "text" && c.text)?.text ?? "";
       const parsed = parseBinarySessionAvailability(text);
       availability = parsed.availability;
       availabilityLoaded = Object.keys(parsed.availability).length > 0;
+      effectsComplete = parsed.effectsComplete;
       activeBinaryOpen = parsed.activeBinaryOpen;
       activeBinaryName = parsed.activeBinaryName;
+      providers = parsed.providers;
+      binding = parsed.binding;
+      catalogDigest = parsed.catalogDigest;
       if (expectedGen === undefined) pushState(spaceId);
     } catch { /* non-fatal preflight failure; keep fail-closed */ }
   };
@@ -251,8 +205,8 @@ export function registerReaIpc(ctx: ShellRuntimeContext, handleShell: Register):
     for (const call of activeCalls.values()) call.cancel();
     activeCalls.clear();
     client?.stop();
-    client = null; clientSpaceId = null; availability = {}; availabilityLoaded = false;
-    activeBinaryOpen = false; activeBinaryName = undefined;
+    client = null; clientSpaceId = null;
+    resetSessionMeta();
   };
 
   const detachOnly = () => { detachGrant("user"); };
@@ -260,6 +214,23 @@ export function registerReaIpc(ctx: ShellRuntimeContext, handleShell: Register):
   const isTabAttached = (tabId: string) => Boolean(grant && grant.info.tabId === tabId && grant.proxy.isActive());
   const stopForSpace = () => { detachGrant("space-switched"); stopClient(); rawCaptures.clear(); lastError = ""; pushState(); };
   const stopAll = () => { detachGrant("stopped"); stopClient(); pushState(); };
+  const purgeSpace = (spaceId: string) => {
+    if (grant?.info.spaceId === spaceId) {
+      attachGen++;
+      const current = grant;
+      grant = null;
+      if (activeTabObs?.tabId === current.info.tabId) activeTabObs = null;
+      current.proxy.stop("space-deleted");
+      ctx.firewall.cancelTab(current.info.tabId);
+    }
+    for (const [runId, call] of activeCalls) {
+      if (call.spaceId === spaceId) { call.cancel(); activeCalls.delete(runId); }
+    }
+    if (clientSpaceId === spaceId || connectSpaceId === spaceId) {
+      stopClient(); rawCaptures.clear(); lastError = "";
+    }
+    runStore.purgeSpace(spaceId);
+  };
 
   const ensureConnected = async (spaceId: string): Promise<ReaMcpClient> => {
     if (connectPromise && connectSpaceId === spaceId) return connectPromise;
@@ -272,7 +243,7 @@ export function registerReaIpc(ctx: ShellRuntimeContext, handleShell: Register):
         : `REA not found locally. Click Install REA or run: ${REA_INSTALL_HINT}`;
       pushState(spaceId); throw new Error(lastError);
     }
-    const node = resolveNodeRuntime();
+    const node = resolveNodeRuntime(process.platform, { reaVersion: disc.version ?? REA_PINNED_VERSION });
     if (!node.supported || !node.command) {
       lastError = node.error ?? "No supported Node.js runtime found.";
       pushState(spaceId); throw new Error(lastError);
@@ -284,10 +255,10 @@ export function registerReaIpc(ctx: ShellRuntimeContext, handleShell: Register):
     const next = new ReaMcpClient({
       entryPath, nodeCommand: { command: node.command, env: node.env },
       extraEnv: config.providerEnv,
+      onToolsChanged: () => { if (client === next) pushState(spaceId); },
       onExit: (detail) => {
         if (client === next) {
-          client = null; clientSpaceId = null; availability = {}; availabilityLoaded = false;
-          activeBinaryOpen = false; activeBinaryName = undefined;
+          client = null; clientSpaceId = null; resetSessionMeta();
           lastError = detail; pushState();
         }
       }
@@ -317,6 +288,13 @@ export function registerReaIpc(ctx: ShellRuntimeContext, handleShell: Register):
     return p;
   };
 
+  const makeCallDeps = (): ReaCallDeps => ({
+    ctx, getConfig: () => config, getGrant: () => grant, getAvailability: () => availability,
+    isAvailabilityLoaded: () => availabilityLoaded, isEffectsComplete: () => effectsComplete,
+    setRawCapture, getActiveTabObs: () => activeTabObs, setActiveTabObs: (n) => { activeTabObs = n; },
+    activeCalls, ensureConnected, loadRuns: runStore.load, saveRuns: runStore.save, pushState, sendToast, refreshAvailability
+  });
+
   app.on("will-quit", stopAll);
 
   handleShell("rea:state", (_ev, spaceId: string) => { assertSpace(spaceId); return buildState(spaceId); });
@@ -343,8 +321,8 @@ export function registerReaIpc(ctx: ShellRuntimeContext, handleShell: Register):
     if (config.entryPath !== prevEntry || JSON.stringify(config.providerEnv) !== prevEnv) {
       cachedOverrideSha = null; if (client || connectPromise) stopClient();
     }
-    if (prevEphemeral && !config.ephemeral) ephemeralHistory.clear();
-    if (!config.ephemeral && config.retentionDays !== prevRetention) saveRuns(spaceId, loadRuns(spaceId));
+    if (prevEphemeral && !config.ephemeral) runStore.clearEphemeral();
+    if (!config.ephemeral && config.retentionDays !== prevRetention) runStore.save(spaceId, runStore.load(spaceId));
     pushState(spaceId);
     return buildState(spaceId);
   });
@@ -353,9 +331,9 @@ export function registerReaIpc(ctx: ShellRuntimeContext, handleShell: Register):
     if (installing) return { ok: false, error: "Install already in progress." };
     installing = true; lastError = ""; pushState(spaceId);
     try {
-      const entry = await installManagedRea(userData);
+      const entry = await installManagedRea(userData, REA_PINNED_VERSION);
       appendAuditEntry(ctx.store.files, spaceId, { action: "install", target: entry, status: "ok" });
-      return { ok: true, path: entry, message: "Installed rea-agents@6.5.0 locally." };
+      return { ok: true, path: entry, message: `Installed rea-agents@${REA_PINNED_VERSION} locally.` };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       lastError = msg; appendAuditEntry(ctx.store.files, spaceId, { action: "install", status: "error" });
@@ -382,13 +360,10 @@ export function registerReaIpc(ctx: ShellRuntimeContext, handleShell: Register):
     const proxy = await startScopedCdpProxy(electronCdpTarget(tabId, wc), {
       allowProbes: Boolean(allowProbes), ttlMs: GRANT_TTL_MS, userAgent: wc.getUserAgent(),
       isStillValid: () => ctx.getState().spaceEpoch === epoch && ctx.getState().activeSpaceId === spaceId,
-      onRevoked: (reason) => {
-        if (grant?.proxy === proxy) { grant = null; finalizeDetach(info, reason); }
-      }
+      onRevoked: (reason) => { if (grant?.proxy === proxy) { grant = null; finalizeDetach(info, reason); } }
     });
     if (gen !== attachGen || !proxy.isActive() || wc.isDestroyed() || ctx.getState().spaceEpoch !== epoch || ctx.getState().activeSpaceId !== spaceId) {
-      proxy.stop("replaced");
-      throw new Error("Tab attachment was superseded or invalidated.");
+      proxy.stop("replaced"); throw new Error("Tab attachment was superseded or invalidated.");
     }
     info = {
       tabId, spaceId, targetId: proxy.targetId, title: tab.title || tab.url,
@@ -403,27 +378,15 @@ export function registerReaIpc(ctx: ShellRuntimeContext, handleShell: Register):
   handleShell("rea:detach", (_ev, spaceId: string) => { assertSpace(spaceId); detachGrant("user"); return buildState(spaceId); });
   handleShell("rea:call", (_ev, spaceId: string, toolName: string, rawArgs: Record<string, unknown>, opts: ReaCallOptions = {}) => {
     assertSpace(spaceId);
-    return executeReaToolCall({
-      ctx, getConfig: () => config, getGrant: () => grant, getAvailability: () => availability,
-      isAvailabilityLoaded: () => availabilityLoaded, setRawCapture,
-      getActiveTabObs: () => activeTabObs, setActiveTabObs: (n) => { activeTabObs = n; },
-      activeCalls, ensureConnected, loadRuns, saveRuns, pushState, sendToast, refreshAvailability
-    }, spaceId, toolName, rawArgs, opts);
+    return executeReaToolCall(makeCallDeps(), spaceId, toolName, rawArgs, opts);
   });
   handleShell("rea:cancel", (_ev, runId: string) => { activeCalls.get(runId)?.cancel(); });
   handleShell("rea:clear-history", (_ev, spaceId: string) => {
-    assertSpace(spaceId); rawCaptures.clear();
-    if (config.ephemeral) {
-      ephemeralHistory.set(spaceId, []);
-    } else {
-      history.set(spaceId, []);
-      try { ctx.store.files.write(spaceId, "rea", null); } catch { /* ignore */ }
-    }
-    pushState(spaceId); return buildState(spaceId);
+    assertSpace(spaceId); rawCaptures.clear(); runStore.clear(spaceId); pushState(spaceId); return buildState(spaceId);
   });
   handleShell("rea:delete-run", (_ev, spaceId: string, runId: string) => {
     assertSpace(spaceId); rawCaptures.delete(runId);
-    saveRuns(spaceId, loadRuns(spaceId).filter((r) => r.id !== runId));
+    runStore.save(spaceId, runStore.load(spaceId).filter((r) => r.id !== runId));
     return buildState(spaceId);
   });
   handleShell("rea:audit-list", (_ev, spaceId: string) => { assertSpace(spaceId); return readAuditLog(ctx.store.files, spaceId); });
@@ -433,12 +396,34 @@ export function registerReaIpc(ctx: ShellRuntimeContext, handleShell: Register):
     assertSpace(spaceId);
     return exportReaBundle(ctx, clientSpaceId === spaceId ? client : null, spaceId, config.redactOutputs !== false, grant?.proxy.token);
   });
+  handleShell("rea:import-bundle", (_ev, spaceId: string) => {
+    assertSpace(spaceId);
+    return importReaBundle(ctx, ensureConnected, (s, t, a) => executeReaToolCall(makeCallDeps(), s, t, a, { bindAttachedTab: false }), spaceId);
+  });
   handleShell("rea:export-scripts", (_ev, spaceId: string, runId: string) => {
     assertSpace(spaceId);
-    return exportScriptsFromCaptureRun(ctx, ensureConnected, loadRuns(spaceId).find((r) => r.id === runId), rawCaptures.get(runId), spaceId, grant?.proxy.token);
+    return exportScriptsFromCaptureRun(ctx, ensureConnected, runStore.load(spaceId).find((r) => r.id === runId), rawCaptures.get(runId), spaceId, grant?.proxy.token);
+  });
+  handleShell("rea:read-resource", (_ev, spaceId: string, uri: string) => {
+    assertSpace(spaceId);
+    return readReaResource(ctx, clientSpaceId === spaceId ? client : null, spaceId, uri, config.redactOutputs !== false, grant?.proxy.token);
+  });
+  handleShell("rea:prompt-get", (_ev, spaceId: string, name: string, args: Record<string, string>) => {
+    assertSpace(spaceId);
+    return getReaPrompt(clientSpaceId === spaceId ? client : null, name, args);
+  });
+  handleShell("rea:refresh-providers", async (_ev, spaceId: string) => {
+    assertSpace(spaceId);
+    const active = await ensureConnected(spaceId);
+    await refreshAvailability(active, spaceId, undefined, true);
+    return buildState(spaceId);
+  });
+  handleShell("rea:compare-runs", (_ev, spaceId: string, beforeRunId: string, afterRunId: string) => {
+    assertSpace(spaceId);
+    return compareReaRuns(makeCallDeps(), spaceId, beforeRunId, afterRunId);
   });
 
-  const controller: ReaController = { stopAll, stopForSpace, detachOnly, detachForTab, isTabAttached, presence };
+  const controller: ReaController = { stopAll, stopForSpace, purgeSpace, detachOnly, detachForTab, isTabAttached, presence };
   ctx.setReaHooks?.(controller);
   return controller;
 }

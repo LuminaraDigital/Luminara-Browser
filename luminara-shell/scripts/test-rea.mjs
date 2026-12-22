@@ -117,8 +117,8 @@ function makeMockTarget(url = "https://app.example.com/dashboard") {
 
 try {
   const electronStub = path.join(tmpDir, "electron.cjs");
-  fs.writeFileSync(electronStub, "module.exports = {};");
-  const mainMods = ["rea-ws", "rea-cdp-proxy", "rea-client", "rea-discovery", "rea-redact", "rea-target", "rea-governance", "mutation-firewall"];
+  fs.writeFileSync(electronStub, "module.exports = { get dialog() { return globalThis.__mockDialog || {}; } };");
+  const mainMods = ["rea-ws", "rea-cdp-proxy", "rea-client", "rea-discovery", "rea-redact", "rea-target", "rea-governance", "rea-ipc-actions", "rea-ipc-session", "mutation-firewall"];
   await Promise.all([
     ...mainMods.map((name) => build({
       entryPoints: [path.join(rootDir, "src/main", `${name}.ts`)],
@@ -140,6 +140,8 @@ try {
   const redact = require(path.join(tmpDir, "rea-redact.cjs"));
   const targetMod = require(path.join(tmpDir, "rea-target.cjs"));
   const gov = require(path.join(tmpDir, "rea-governance.cjs"));
+  const ipcActions = require(path.join(tmpDir, "rea-ipc-actions.cjs"));
+  const ipcSession = require(path.join(tmpDir, "rea-ipc-session.cjs"));
   const { MutationFirewallManager } = require(path.join(tmpDir, "mutation-firewall.cjs"));
   const shared = require(path.join(tmpDir, "rea-shared.cjs"));
 
@@ -170,6 +172,105 @@ try {
   assert.equal(sum.parentEvidenceId, "ev_parent");
   assert.equal(sum.limitationCount, 1);
   assert.equal(sum.unknownCount, 1);
+  // REA 7.x portable single-value enum literal + { summary, delivery } budget envelope + resource_link + family classification
+  assert.equal(shared.getSchemaLiteral({ const: "retained-evidence" }), "retained-evidence");
+  assert.equal(shared.getSchemaLiteral({ type: "string", enum: ["retained-evidence"] }), "retained-evidence");
+  assert.equal(shared.getSchemaLiteral({ type: "string", enum: ["a", "b"] }), undefined);
+  assert.equal(shared.classifyReaTool("inspect_uefi_nvram", "uefi"), "Firmware & UEFI");
+  assert.equal(shared.classifyReaTool("inspect_web_network_capture", "artifact"), "Network & Captures");
+  assert.equal(shared.classifyReaTool("custom_tool", "browser"), "Web & Browser");
+  const envSum = shared.extractReaSummary(
+    JSON.stringify({
+      summary: { evidence_id: "ev_sum", normalized_result: { parent_evidence_id: "ev_full", coverage: { next_offset: 128 } } },
+      delivery: { kind: "agent-budget-summary", evidence_id: "ev_full", budget_bytes: 32768, complete_bytes: 512000, estimated_complete_tokens: 170000, retained: "session", next: { operation: "inspect_analysis_view", arguments: { source: { kind: "retained-evidence", evidence_id: "ev_full" }, view: { kind: "evidence-json", offset: 0 } } } }
+    }),
+    [{ type: "resource_link", uri: "rea://evidence/ev_full", name: "complete-evidence", size: 512000 }]
+  );
+  assert.equal(envSum.parentEvidenceId, "ev_full");
+  assert.equal(envSum.delivery.completeBytes, 512000);
+  assert.equal(envSum.nextOffset, 128);
+  assert.equal(envSum.resourceUri, "rea://evidence/ev_full");
+  // parameters.parent_evidence_id fallback when normalized_result omits it
+  const paramSum = shared.extractReaSummary(JSON.stringify({ evidence_id: "ev_s", parameters: { parent_evidence_id: "ev_p_param" } }));
+  assert.equal(paramSum.parentEvidenceId, "ev_p_param");
+  // parseReaDiff: exact 7.2.0 compare_artifacts shape (changes[].classification + summary counts)
+  const diff72 = shared.parseReaDiff([{
+    status: "changed",
+    summary: { unchanged: 1, added: 1, removed: 1, changed: 1, unknown: 0, contradiction: 0 },
+    changes: [
+      { classification: "added", logical_path: "new.txt" },
+      { classification: "removed", logical_path: "old.txt" },
+      { classification: "changed", logical_path: "mod.txt", dimensions: ["content"] }
+    ]
+  }]);
+  assert.equal(diff72.status, "changed");
+  assert.equal(diff72.counts.unchanged, 1);
+  assert.deepEqual(diff72.added, ["new.txt"]);
+  assert.deepEqual(diff72.removed, ["old.txt"]);
+  assert.deepEqual(diff72.changed, ["mod.txt [content]"]);
+  assert.equal(diff72.total, 3);
+  const diffLegacy = shared.parseReaDiff([{ added: ["GET /v2"], removed: ["GET /v1"], changed: ["POST /a"] }]);
+  assert.deepEqual(diffLegacy.added, ["GET /v2"]);
+  assert.deepEqual(diffLegacy.removed, ["GET /v1"]);
+  assert.deepEqual(diffLegacy.changed, ["POST /a"]);
+  // parseLedgerSummary & parseUnknownsList: exact 7.2.0 populated shapes
+  const parsedLedger = shared.parseLedgerSummary(JSON.stringify({
+    result: {
+      total_retained_records: 9, matching_records: 9, unknown_revisions: 2, direct_links: 7,
+      page: { offset: 0, limit: 20, next_offset: 20 },
+      records: [{
+        evidence_id: "ev_4340", operation: "inspect_artifact", confidence: "observed",
+        retention: "complete-record", limitation_count: 1,
+        subject: { name: "rel-v2", identity: { kind: "directory" } }
+      }]
+    }
+  }));
+  assert.equal(parsedLedger.total, 9);
+  assert.equal(parsedLedger.unknownRevisions, 2);
+  assert.equal(parsedLedger.links, 7);
+  assert.equal(parsedLedger.nextOffset, 20);
+  assert.equal(parsedLedger.records[0].subject, "rel-v2");
+  assert.equal(parsedLedger.records[0].confidence, "observed");
+  assert.equal(parsedLedger.records[0].limitationCount, 1);
+  const parsedUnk = shared.parseUnknownsList(JSON.stringify({
+    result: {
+      total: 1, next_offset: null,
+      items: [{
+        unknown_id: "unk_1", revision: 2, question: "Server tax rule?", status: "contradicted",
+        severity: "high", domain: "billing",
+        recommended_probes: [{ operation: "inspect_artifact", rationale: "Compare graphs" }]
+      }]
+    }
+  }));
+  assert.equal(parsedUnk.total, 1);
+  assert.equal(parsedUnk.items[0].id, "unk_1");
+  assert.equal(parsedUnk.items[0].revision, 2);
+  assert.equal(parsedUnk.items[0].domain, "billing");
+  assert.deepEqual(parsedUnk.items[0].probes, [{ operation: "inspect_artifact", rationale: "Compare graphs" }]);
+  // Parser edge cases: null/malformed/undefined/non-standard classification/envelope
+  assert.deepEqual(shared.parseLedgerSummary("not json").records, []);
+  assert.equal(shared.parseLedgerSummary("null").total, 0);
+  assert.equal(shared.parseLedgerSummary("[]").total, 0);
+  assert.deepEqual(shared.parseUnknownsList("not json").items, []);
+  assert.equal(shared.parseUnknownsList("null").total, 0);
+  const diffEdge = shared.parseReaDiff([{ status: "unchanged", changes: [] }]);
+  assert.equal(diffEdge.status, "unchanged");
+  assert.equal(diffEdge.total, 0);
+  const diffOther = shared.parseReaDiff([{ changes: [{ classification: "moved", path: "a->b" }, undefined] }]);
+  assert.equal(diffOther.changed[0], "moved: a->b");
+  assert.equal(diffOther.changed[1], "undefined");
+  // isSafeEvidenceUri traversal & format checks
+  assert.equal(shared.isSafeEvidenceUri("rea://evidence/ev_abc123._:-"), true);
+  assert.equal(shared.isSafeEvidenceUri("rea://evidence/ev%201"), true);
+  for (const bad of [
+    "", "rea://evidence/", "rea://evidence/.", "rea://evidence/..",
+    "rea://evidence/../other", "rea://evidence/..%2Fother", "rea://evidence/..%5Cother",
+    "rea://evidence/a/b", "rea://evidence/a?x=1", "rea://evidence/a#h",
+    "rea://evidence/%ZZ", "rea://evidence/ev%00", `rea://evidence/${"a".repeat(520)}`,
+    "file:///etc/passwd", "http://127.0.0.1/x"
+  ]) {
+    assert.equal(shared.isSafeEvidenceUri(bad), false, `Expected unsafe URI: ${bad}`);
+  }
 
   // History serialize/parse round-trip + summary validation + Space mismatch
   const serialized = shared.serializeReaHistory("sp1", [
@@ -242,6 +343,9 @@ try {
   assert.equal(navEv.frame.urlFragment, "#access_token=REDACTED&k=1");
   const spaEv = sanitizeCdpEvent("Page.navigatedWithinDocument", { url: "https://a.test/spa?code=c123" });
   assert.equal(spaEv.url, "https://a.test/spa?code=REDACTED");
+  const wsSent = sanitizeCdpEvent("Network.webSocketFrameSent", { requestId: "ws1", response: { opcode: 1, mask: true, payloadData: '{"token":"secret"}' } });
+  assert.equal(wsSent.response.payloadData, "[REDACTED]");
+  assert.equal(wsSent.response.opcode, 1);
 
   // JSON-safe redaction: document.cookie, quoted Cookie headers, sensitive JSON keys, and truncated raw JSON
   const jsCookieJson = JSON.stringify({ source: 'document.cookie = "sid=SECRET_123"; console.log(1);' });
@@ -264,9 +368,12 @@ try {
   assert.ok(rTrunc.text.includes('\\"'), "Raw fallback must not break escaped quote");
   console.log("[test-rea] 1/7 shared helpers, $ref, history, and secret redaction passed");
 
-  // 2. Node semver, discovery priority, config, catalog cache, governance
-  for (const [v, ok] of [["20.19.0", false], ["22.18.9", false], ["22.19.0", true], ["23.0.0", false], ["24.10.0", false], ["24.11.0", true], ["25.0.0", false], ["26.0.0", true]]) {
-    assert.equal(disc.isSupportedNodeVersion(v), ok, `node ${v}`);
+  // 2. Node semver (7.x default and 6.x legacy), discovery priority, config, catalog cache, governance
+  for (const [v, ok] of [["20.19.0", false], ["22.23.3", false], ["22.23.4", true], ["23.0.0", false], ["24.22.0", false], ["24.22.1", true], ["25.0.0", false], ["26.12.0", false], ["26.12.1", true]]) {
+    assert.equal(disc.isSupportedNodeVersion(v), ok, `node 7.x ${v}`);
+  }
+  for (const [v, ok] of [["22.18.9", false], ["22.19.0", true], ["24.10.0", false], ["24.11.0", true], ["26.0.0", true]]) {
+    assert.equal(disc.isSupportedNodeVersion(v, "6.5.0"), ok, `node 6.x ${v}`);
   }
   assert.equal(disc.supportsNativeSqlite("24.14.0"), false);
   assert.equal(disc.supportsNativeSqlite("24.15.0"), true);
@@ -294,19 +401,28 @@ try {
   const isFakeNode = (exe) => path.resolve(exe).toLowerCase() === path.resolve(fakeNodeBin).toLowerCase();
   const rtPref = disc.resolveNodeRuntime(process.platform, {
     skipCache: true,
+    reaVersion: "7.2.0",
     env: { PATH: binDir, PATHEXT: ".EXE" },
     probe: (exe) => (isFakeNode(exe) ? "24.15.0" : "24.23.0")
   });
-  assert.equal(rtPref.version, "24.23.0", "Newer semver with SQLite should win over older system Node");
+  assert.equal(rtPref.version, "24.23.0", "Electron 24.23.0 should win over system 24.15.0 for REA 7.2.0");
   const rtNoFuse = disc.resolveNodeRuntime(process.platform, {
     skipCache: true,
+    reaVersion: "6.5.0",
     env: { PATH: binDir, PATHEXT: ".EXE" },
     probe: (exe) => (isFakeNode(exe) ? "24.15.0" : null)
   });
   assert.equal(rtNoFuse.source, "system");
+  const rtUnsupported7 = disc.resolveNodeRuntime(process.platform, {
+    skipCache: true,
+    reaVersion: "7.2.0",
+    env: { PATH: binDir, PATHEXT: ".EXE" },
+    probe: (exe) => (isFakeNode(exe) ? "24.15.0" : null)
+  });
+  assert.equal(rtUnsupported7.supported, false);
 
-  const cleanEnv = targetMod.sanitizeProviderEnv({ REA_GHIDRA_DIR: "C:\\ghidra", PATH: "evil", NODE_OPTIONS: "--inspect" });
-  assert.deepEqual(cleanEnv, { REA_GHIDRA_DIR: "C:\\ghidra" });
+  const cleanEnv = targetMod.sanitizeProviderEnv({ GHIDRA_INSTALL_DIR: "C:\\ghidra", REA_GHIDRA_DIR: "old-ignored", PATH: "evil", NODE_OPTIONS: "--inspect" });
+  assert.deepEqual(cleanEnv, { GHIDRA_INSTALL_DIR: "C:\\ghidra" });
   assert.equal(targetMod.sanitizeReaConfig({ entryPath: "bad\0path" }).entryPath, "");
   const cfgFile = path.join(tmpDir, "cfg.json");
   targetMod.writeReaConfig(cfgFile, { entryPath: "", providerEnv: cleanEnv, ephemeral: true, retentionDays: 30, redactOutputs: false, noticeAcceptedAt: 123 });
@@ -322,21 +438,40 @@ try {
 
   const avail = gov.parseBinarySessionAvailability(JSON.stringify({
     result: {
+      detail: "complete",
       open: { name: "sample.exe" },
+      analysis_provider_binding: { provider_id: "ghidra", version: "12.2" },
+      analysis_provider_candidates: [{ id: "ghidra", selected: true, availability: { status: "available", version: "12.2" } }],
+      server_identity: { catalog: { digests: { combined_sha256: "a".repeat(64) } } },
       tool_availability: { groups: [
-        { names: ["a", "b", "__proto__", "constructor", "prototype"], available: false, reason: "target_required", remediation: "Call open_binary" },
-        { names: ["c"], available: true, effects: ["writesFilesystem"] },
+        { names: ["a", "b", "__proto__", "constructor", "prototype"], available: false, reason: "target_required", remediation: "Call open_binary", alternatives: ["procedure_assembly"] },
+        { names: ["c"], available: true, effects: ["writesFilesystem"], annotations: ["destructive"] },
         { names: ["p"], available: true, effects: ["mutatesSession"] }
       ] }
     }
   }));
+  assert.equal(avail.effectsComplete, true);
   assert.equal(avail.activeBinaryOpen, true);
   assert.equal(avail.activeBinaryName, "sample.exe");
+  assert.equal(avail.binding.providerId, "ghidra");
+  assert.equal(avail.providers.length, 1);
+  assert.equal(avail.catalogDigest, "a".repeat(64));
   assert.equal(avail.availability.a.reason, "target_required");
+  assert.deepEqual(avail.availability.a.alternatives, ["procedure_assembly"]);
   assert.equal(Object.prototype.hasOwnProperty.call(avail.availability, "__proto__"), false);
   assert.equal(Object.prototype.hasOwnProperty.call(avail.availability, "constructor"), false);
-  assert.equal(shared.toolRequiresApproval({ name: "c", inputSchema: {} }, avail.availability.c, true).required, true);
-  assert.equal(shared.toolRequiresApproval({ name: "p", inputSchema: {}, annotations: { readOnlyHint: false } }, avail.availability.p, true).required, false);
+  assert.equal(shared.toolRequiresApproval({ name: "c", inputSchema: {} }, avail.availability.c, true, true).required, true);
+  assert.equal(shared.toolRequiresApproval({ name: "p", inputSchema: {}, annotations: { readOnlyHint: false } }, avail.availability.p, true, true).required, false);
+  // Fail-closed when REA 7.x binary_session summary omits effects
+  const sumAvail = gov.parseBinarySessionAvailability(JSON.stringify({
+    result: {
+      detail: "summary",
+      omitted_fields: ["tool_availability.groups.effects"],
+      tool_availability: { groups: [{ names: ["open_binary"], available: true }] }
+    }
+  }));
+  assert.equal(sumAvail.effectsComplete, false);
+  assert.deepEqual(shared.toolRequiresApproval({ name: "open_binary", inputSchema: {}, annotations: { readOnlyHint: false } }, sumAvail.availability.open_binary, true, sumAvail.effectsComplete), { required: true, reasons: ["omitted-effects"] });
   assert.equal(shared.toolRequiresApproval({ name: "p", inputSchema: {}, annotations: { readOnlyHint: false } }, undefined, false).required, true);
   assert.equal(shared.toolRequiresApproval({ name: "ro", inputSchema: {}, annotations: { readOnlyHint: true } }, undefined, true).required, false);
   assert.equal(shared.toolRequiresApproval({ name: "d", inputSchema: {}, annotations: { destructiveHint: true } }, undefined, true).required, true);
@@ -452,6 +587,10 @@ try {
   mock.emitMessage("Network.requestWillBeSent", { requestId: "r_cross", request: { url: "https://cdn.other.test/secret.json", headers: {} } });
   await ws.next();
   assert.equal((await rpc({ id: 4, sessionId: sid, method: "Network.getResponseBody", params: { requestId: "r_cross" } })).error.code, -32601);
+  // REA 7.x passive CDP commands (Performance.* and Page.getLayoutMetrics) allowed
+  for (const m of ["Performance.enable", "Performance.getMetrics", "Page.getLayoutMetrics", "Performance.disable"]) {
+    assert.equal((await rpc({ id: 40, sessionId: sid, method: m })).error, undefined, `expected ${m} allowed`);
+  }
   // Active & probe methods blocked
   for (const m of ["Runtime.evaluate", "Page.navigate", "Input.dispatchMouseEvent", "Network.getCookies", "Debugger.setBreakpointByUrl"]) {
     assert.equal((await rpc({ id: 5, sessionId: sid, method: m })).error.code, -32601);
@@ -478,7 +617,7 @@ try {
   probeProxy.stop();
   console.log("[test-rea] 5/7 scoped CDP proxy, probe bounds, and session ownership passed");
 
-  // 6. MCP client: pagination, server-initiated ping, cancellation, env allowlist, tree kill, crash stderr
+  // 6. MCP client: pagination, _meta family, progress, resources, prompts, ping guard, cancellation, env allowlist, tree kill, crash stderr
   const fakeScript = path.join(tmpDir, "fake-rea.mjs");
   const cancelFlag = path.join(tmpDir, "cancelled.txt");
   fs.writeFileSync(fakeScript, `
@@ -488,16 +627,23 @@ try {
     const send = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
     rl.on("line", (line) => {
       const m = JSON.parse(line);
-      if (m.method === "initialize") return send({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: "2025-03-26", serverInfo: { name: "fake-rea", version: "0.1.0" }, capabilities: { tools: {} } } });
+      if (m.method === "initialize") return send({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: "2025-03-26", serverInfo: { name: "fake-rea", version: "7.2.0" }, capabilities: { tools: { listChanged: true }, prompts: {}, resources: {} } } });
       if (m.method === "tools/list") {
-        if (!m.params?.cursor) return send({ jsonrpc: "2.0", id: m.id, result: { tools: [{ name: "env_check", inputSchema: { type: "object" }, outputSchema: { type: "object" } }], nextCursor: "p2" } });
+        if (!m.params?.cursor) return send({ jsonrpc: "2.0", id: m.id, result: { tools: [{ name: "env_check", inputSchema: { type: "object" }, outputSchema: { type: "object" }, _meta: { "io.github.morluto/rea": { family: "browser" } } }], nextCursor: "p2" } });
         return send({ jsonrpc: "2.0", id: m.id, result: { tools: [{ name: "slow", inputSchema: { type: "object" } }, { name: "crash", inputSchema: { type: "object" } }] } });
       }
+      if (m.method === "prompts/list") return send({ jsonrpc: "2.0", id: m.id, result: { prompts: [{ name: "investigate_feature", title: "Investigate", arguments: [{ name: "feature", required: true }] }] } });
+      if (m.method === "prompts/get") return send({ jsonrpc: "2.0", id: m.id, result: { description: "Plan", messages: [{ role: "user", content: { type: "text", text: "Trace " + m.params.arguments.feature } }] } });
+      if (m.method === "resources/read") return send({ jsonrpc: "2.0", id: m.id, result: { contents: [{ uri: m.params.uri, mimeType: "application/json", text: '{"full":true}' }] } });
       if (m.method === "notifications/cancelled") { fs.writeFileSync(${JSON.stringify(cancelFlag)}, String(m.params?.requestId ?? "")); return; }
       if (m.method === "tools/call" && m.params.name === "env_check") {
-        // Send a server-initiated request sharing the same id before responding.
+        const tok = m.params._meta?.progressToken;
+        if (tok) send({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: tok, progress: 1, message: "working" } });
         send({ jsonrpc: "2.0", id: m.id, method: "ping", params: {} });
-        return setTimeout(() => send({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: JSON.stringify({ g: process.env.REA_GHIDRA_DIR ?? null, bad: process.env.EVIL_VAR ?? null }) }] } }), 20);
+        return setTimeout(() => send({ jsonrpc: "2.0", id: m.id, result: { content: [
+          { type: "text", text: JSON.stringify({ g: process.env.GHIDRA_INSTALL_DIR ?? null, bad: process.env.EVIL_VAR ?? null }) },
+          { type: "resource_link", uri: "rea://evidence/ev_1", name: "complete-evidence", size: 42 }
+        ] } }), 20);
       }
       if (m.method === "tools/call" && m.params.name === "crash") {
         process.stderr.write("fatal boom detail\\n");
@@ -509,14 +655,24 @@ try {
   const client = new ReaMcpClient({
     entryPath: fakeScript,
     nodeCommand: { command: process.execPath, env: { PATH: process.env.PATH } },
-    extraEnv: { REA_GHIDRA_DIR: "/opt/ghidra", EVIL_VAR: "nope" },
+    extraEnv: { GHIDRA_INSTALL_DIR: "/opt/ghidra", EVIL_VAR: "nope" },
     killTreeFn: (pid) => { killedPid = pid; try { process.kill(pid); } catch {} }
   });
   const info = await client.start();
   assert.equal(info.tools.length, 3, "Paginated tools/list should collect both pages");
+  assert.equal(info.tools[0].family, "browser");
   assert.equal("outputSchema" in info.tools[0], false);
-  const envOut = JSON.parse((await client.callTool("env_check", {}, Number.NaN).promise).content[0].text);
-  assert.deepEqual(envOut, { g: "/opt/ghidra", bad: null });
+  assert.equal(client.supportsPrompts, true);
+  assert.equal(client.supportsResources, true);
+  assert.equal(info.prompts.length, 1);
+  assert.equal((await client.getPrompt("investigate_feature", { feature: "search" })).text, "Trace search");
+  assert.equal((await client.readResource("rea://evidence/ev_1")).text, '{"full":true}');
+  const progressEvents = [];
+  const envCall = await client.callTool("env_check", {}, Number.NaN, (ev) => progressEvents.push(ev)).promise;
+  assert.equal(progressEvents.length, 1);
+  assert.equal(progressEvents[0].message, "working");
+  assert.equal(envCall.content[1].type, "resource_link");
+  assert.deepEqual(JSON.parse(envCall.content[0].text), { g: "/opt/ghidra", bad: null });
   const slowHandle = client.callTool("slow", {}, 10_000);
   slowHandle.cancel();
   await assert.rejects(() => slowHandle.promise, (e) => e.name === "AbortError");
@@ -537,14 +693,220 @@ try {
   assert.equal(redactSecret("tok=abcdef1234567890", "abcdef1234567890"), "tok=[REDACTED]");
   console.log("[test-rea] 6/7 MCP client pagination, ping guard, cancellation, timeout, crash, and tree kill passed");
 
-  // 7. Live rea-agents@6.5.0 preset schema contract & binary_session test
-  const localRea = disc.discoverReaBinary({});
+  // 6b. compareReaRuns, readReaResource, importReaBundle, and getReaPrompt (happy + error/security paths)
+  {
+    const auditMap = new Map();
+    const fakeCtx = {
+      getState: () => ({ activeSpaceId: "sp1" }),
+      store: {
+        files: {
+          read: (s, k) => auditMap.get(`${s}:${k}`) ?? null,
+          write: (s, k, v) => { if (v === null) auditMap.delete(`${s}:${k}`); else auditMap.set(`${s}:${k}`, v); }
+        }
+      },
+      firewall: { requestToolApproval: async () => true }
+    };
+    const proxyTok = "SUPER_SECRET_CDP_TOKEN_XYZ987";
+    const sampleJwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1MSJ9.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
+    const fakeClient = {
+      connected: true,
+      supportsResources: true,
+      supportsPrompts: true,
+      tools: [
+        { name: "compare_web_captures", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },
+        { name: "compare_artifacts", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },
+        { name: "import_evidence_bundle", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } }
+      ],
+      readResource: async (uri) => {
+        if (uri.endsWith("big")) return { text: "X".repeat(2_000_050), mimeType: "application/json" };
+        return { text: JSON.stringify({ uri, jwt: sampleJwt, tok: proxyTok }), mimeType: "application/json" };
+      },
+      getPrompt: async (name, args) => ({ description: `Plan:${name}`, text: `Args=${JSON.stringify(args)}` }),
+      callTool: (name, args) => ({
+        requestId: 1,
+        cancel: () => undefined,
+        promise: Promise.resolve({ isError: false, untrusted: true, content: [{ type: "text", text: JSON.stringify({ called: name, args }) }] })
+      })
+    };
+    // readReaResource
+    const rrOk = await ipcSession.readReaResource(fakeCtx, fakeClient, "sp1", "rea://evidence/ev_1", true, proxyTok);
+    assert.equal(rrOk.ok, true);
+    assert.ok(!rrOk.text.includes(sampleJwt) && !rrOk.text.includes(proxyTok));
+    assert.ok(rrOk.redactionCount >= 2);
+    const rrUnred = await ipcSession.readReaResource(fakeCtx, fakeClient, "sp1", "rea://evidence/ev_1", false, proxyTok);
+    assert.equal(rrUnred.ok, true);
+    assert.ok(rrUnred.text.includes(sampleJwt), "JWT stays when redaction disabled");
+    assert.ok(!rrUnred.text.includes(proxyTok), "CDP token MUST stay redacted even when redaction disabled");
+    const rrBig = await ipcSession.readReaResource(fakeCtx, fakeClient, "sp1", "rea://evidence/big", false);
+    assert.equal(rrBig.ok, true);
+    assert.equal(rrBig.truncated, true);
+    assert.equal(rrBig.text.length, 2_000_000);
+    assert.equal((await ipcSession.readReaResource(fakeCtx, fakeClient, "sp1", "file:///etc/passwd")).ok, false);
+    assert.equal((await ipcSession.readReaResource(fakeCtx, fakeClient, "sp1", "http://127.0.0.1/x")).ok, false);
+    for (const badUri of ["rea://evidence/", "rea://evidence/..", "rea://evidence/../x", "rea://evidence/..%2Fx", "rea://evidence/a/b", `rea://evidence/${"x".repeat(512)}`]) {
+      assert.equal((await ipcSession.readReaResource(fakeCtx, fakeClient, "sp1", badUri)).ok, false, `Must reject ${badUri}`);
+    }
+    const rrErr = await ipcSession.readReaResource(fakeCtx, { ...fakeClient, readResource: async () => { throw new Error(`boom ${proxyTok}`); } }, "sp1", "rea://evidence/ev_1", true, proxyTok);
+    assert.equal(rrErr.ok, false);
+    assert.ok(!rrErr.error.includes(proxyTok), "readReaResource rejection must redact proxy token");
+    assert.equal((await ipcSession.readReaResource(fakeCtx, null, "sp1", "rea://evidence/ev_1")).ok, false);
+    assert.equal((await ipcSession.readReaResource(fakeCtx, { ...fakeClient, supportsResources: false }, "sp1", "rea://evidence/ev_1")).ok, false);
+    assert.ok(gov.readAuditLog(fakeCtx.store.files, "sp1").some((e) => e.action === "resource"));
+
+    // getReaPrompt
+    const gpOk = await ipcSession.getReaPrompt(fakeClient, " investigate_feature ", { feature: " search ", empty: "   ", constructor: "bad", prototype: "bad" });
+    assert.equal(gpOk.ok, true);
+    assert.equal(gpOk.description, "Plan:investigate_feature");
+    assert.equal(gpOk.text, 'Args={"feature":"search"}');
+    assert.equal((await ipcSession.getReaPrompt(fakeClient, "   ", {})).ok, false);
+    assert.equal((await ipcSession.getReaPrompt(null, "investigate_feature", {})).ok, false);
+    assert.equal((await ipcSession.getReaPrompt({ ...fakeClient, supportsPrompts: false }, "investigate_feature", {})).ok, false);
+
+    // importReaBundle
+    globalThis.__mockDialog = { showOpenDialog: async () => ({ canceled: true, filePaths: [] }) };
+    assert.deepEqual(await ipcSession.importReaBundle(fakeCtx, async () => fakeClient, async () => ({}), "sp1"), { ok: false, cancelled: true });
+    globalThis.__mockDialog = { showOpenDialog: async () => ({ canceled: false, filePaths: ["/tmp/b.json"] }) };
+    assert.equal((await ipcSession.importReaBundle({ ...fakeCtx, getState: () => ({ activeSpaceId: "other" }) }, async () => fakeClient, async () => ({}), "sp1")).ok, false);
+    assert.equal((await ipcSession.importReaBundle(fakeCtx, async () => ({ ...fakeClient, tools: [] }), async () => ({}), "sp1")).ok, false);
+    const impCounts = await ipcSession.importReaBundle(
+      fakeCtx, async () => fakeClient,
+      async () => ({ status: "ok", content: [{ type: "text", text: JSON.stringify({ result: { imported: 9, unknowns_added: 2, total: 9 } }) }] }),
+      "sp1"
+    );
+    assert.equal(impCounts.ok, true);
+    assert.match(impCounts.message, /9 records, 2 unknowns \(9 total\)/);
+    const impOne = await ipcSession.importReaBundle(
+      fakeCtx, async () => fakeClient,
+      async () => ({ status: "ok", content: [{ type: "text", text: JSON.stringify({ result: { imported: 1, unknowns_added: 1, total: 1 } }) }] }),
+      "sp1"
+    );
+    assert.match(impOne.message, /1 record, 1 unknown \(1 total\)/);
+    const impNull = await ipcSession.importReaBundle(
+      fakeCtx, async () => fakeClient,
+      async () => ({ status: "ok", content: [{ type: "text", text: "null" }] }),
+      "sp1"
+    );
+    assert.equal(impNull.ok, true);
+    globalThis.__mockDialog = { ...globalThis.__mockDialog, showSaveDialog: async () => ({ canceled: false, filePath: "/tmp/out.json" }) };
+    assert.equal((await ipcSession.exportReaBundle({ ...fakeCtx, getState: () => ({ activeSpaceId: "other" }) }, fakeClient, "sp1")).ok, false);
+    const impSame = await ipcSession.importReaBundle(
+      fakeCtx, async () => fakeClient,
+      async () => ({ status: "ok", content: [{ type: "text", text: JSON.stringify({ result: { imported: 0, unknowns_added: 0, total: 9 } }) }] }),
+      "sp1"
+    );
+    assert.match(impSame.message, /Already up to date/);
+    const impFail = await ipcSession.importReaBundle(
+      fakeCtx, async () => fakeClient,
+      async () => ({ status: "error", errorMessage: "evidence_integrity_mismatch", content: [] }),
+      "sp1"
+    );
+    assert.equal(impFail.ok, false);
+    assert.match(impFail.error, /integrity_mismatch/);
+    delete globalThis.__mockDialog;
+
+    // compareReaRuns
+    let savedRuns = [
+      { id: "w1", spaceId: "sp1", toolName: "inspect_web_page", status: "ok", startedAt: 1, untrusted: true, content: [], argsPreview: "{}", summary: { parentEvidenceId: "ev_w1", limitationCount: 0, unknownCount: 0 } },
+      { id: "w2", spaceId: "sp1", toolName: "inspect_web_page", status: "ok", startedAt: 2, untrusted: true, content: [], argsPreview: "{}", summary: { evidenceId: "ev_w2", limitationCount: 0, unknownCount: 0 } },
+      { id: "a1", spaceId: "sp1", toolName: "inspect_artifact", status: "ok", startedAt: 3, untrusted: true, content: [], argsPreview: "{}", summary: { parentEvidenceId: "ev_a1", limitationCount: 0, unknownCount: 0 } },
+      { id: "a2", spaceId: "sp1", toolName: "inspect_artifact", status: "ok", startedAt: 4, untrusted: true, content: [], argsPreview: "{}", summary: { parentEvidenceId: "ev_a2", limitationCount: 0, unknownCount: 0 } },
+      { id: "noid", spaceId: "sp1", toolName: "inspect_web_page", status: "ok", startedAt: 5, untrusted: true, content: [], argsPreview: "{}" }
+    ];
+    const callDeps = {
+      ctx: fakeCtx, getConfig: () => ({ ...shared.DEFAULT_REA_CONFIG }), getGrant: () => null,
+      getAvailability: () => ({ compare_web_captures: { available: true, effects: [] }, compare_artifacts: { available: true, effects: [] } }),
+      isAvailabilityLoaded: () => true, isEffectsComplete: () => true,
+      getActiveTabObs: () => null, setActiveTabObs: () => undefined, setRawCapture: () => undefined,
+      activeCalls: new Map(), ensureConnected: async () => fakeClient,
+      loadRuns: () => savedRuns, saveRuns: (_s, next) => { savedRuns = next; },
+      pushState: () => undefined, sendToast: () => undefined, refreshAvailability: async () => undefined
+    };
+    const webCmp = await ipcActions.compareReaRuns(callDeps, "sp1", "w1", "w2");
+    assert.deepEqual(JSON.parse(webCmp.content[0].text), {
+      called: "compare_web_captures",
+      args: { before: { inspection: { kind: "retained-evidence", evidence_id: "ev_w1" } }, after: { inspection: { kind: "retained-evidence", evidence_id: "ev_w2" } } }
+    });
+    const artCmp = await ipcActions.compareReaRuns(callDeps, "sp1", "a1", "a2");
+    assert.deepEqual(JSON.parse(artCmp.content[0].text), {
+      called: "compare_artifacts",
+      args: { left: { kind: "retained-evidence", evidence_id: "ev_a1" }, right: { kind: "retained-evidence", evidence_id: "ev_a2" } }
+    });
+    await assert.rejects(() => ipcActions.compareReaRuns(callDeps, "sp1", "w1", "a1"), /Direct comparison is supported/);
+    await assert.rejects(() => ipcActions.compareReaRuns(callDeps, "sp1", "w1", "noid"), /retained Evidence ID/);
+    await assert.rejects(() => ipcActions.compareReaRuns(callDeps, "sp1", "w1", "missing"), /Select two runs/);
+
+    // createReaHistoryStore purgeSpace evicts persistent + ephemeral caches and blocks mid-teardown & post-delete saves
+    let liveSpaces = [{ id: "sp1" }, { id: "sp2" }];
+    const deletingSet = new Set();
+    let ephemeralMode = false;
+    const histMap = new Map();
+    const histCtx = {
+      getState: () => ({ activeSpaceId: "sp1" }),
+      store: {
+        getSpaces: () => liveSpaces,
+        hasSpace: (id) => !deletingSet.has(id) && liveSpaces.some((s) => s.id === id),
+        files: {
+          read: (s, k) => histMap.get(`${s}:${k}`) ?? null,
+          write: (s, k, v) => { if (v === null) histMap.delete(`${s}:${k}`); else histMap.set(`${s}:${k}`, v); }
+        }
+      }
+    };
+    const histStore = ipcSession.createReaHistoryStore(histCtx, () => ({ ...shared.DEFAULT_REA_CONFIG, ephemeral: ephemeralMode }));
+    histStore.save("sp2", [{ id: "run_pers", spaceId: "sp2", toolName: "t", status: "ok", startedAt: Date.now(), untrusted: true, content: [], argsPreview: "{}" }]);
+    ephemeralMode = true;
+    histStore.save("sp2", [{ id: "run_eph", spaceId: "sp2", toolName: "t", status: "ok", startedAt: Date.now(), untrusted: true, content: [], argsPreview: "{}" }]);
+    assert.equal(histStore.load("sp2").length, 1);
+    // Simulate mid-teardown window: deletingSet has sp2 while sp2 is STILL in liveSpaces and histMap still has sp2:rea on disk
+    deletingSet.add("sp2");
+    histStore.purgeSpace("sp2");
+    ephemeralMode = false;
+    // Cancelled executeReaToolCall finally-block runs deps.saveRuns("sp2", deps.loadRuns("sp2")) during await remy.purgeSpace:
+    histStore.save("sp2", histStore.load("sp2"));
+    ephemeralMode = true;
+    histStore.save("sp2", histStore.load("sp2"));
+    // Now deleteSpace finishes on disk and clears deletingSet:
+    liveSpaces = [{ id: "sp1" }];
+    histMap.delete("sp2:rea");
+    deletingSet.delete("sp2");
+    // Late save after Space deletion must neither repopulate memory nor write to SpaceFiles
+    histStore.save("sp2", [{ id: "run_late_eph", spaceId: "sp2", toolName: "t", status: "ok", startedAt: Date.now(), untrusted: true, content: [], argsPreview: "{}" }]);
+    ephemeralMode = false;
+    histStore.save("sp2", [{ id: "run_late_pers", spaceId: "sp2", toolName: "t", status: "ok", startedAt: Date.now(), untrusted: true, content: [], argsPreview: "{}" }]);
+    assert.equal(histMap.has("sp2:rea"), false);
+    // Recreating a Space with the same slug starts clean with zero resurrected runs
+    liveSpaces = [{ id: "sp1" }, { id: "sp2" }];
+    assert.deepEqual(histStore.load("sp2"), []);
+    ephemeralMode = true;
+    assert.deepEqual(histStore.load("sp2"), []);
+    console.log("[test-rea] 6b/7 compareReaRuns, readReaResource, importReaBundle, getReaPrompt, and purgeSpace passed");
+  }
+
+  // 7. Live rea-agents preset schema contract & binary_session test (supports 6.x & 7.x via LUMINARA_REA_ENTRY)
+  const localRea = disc.discoverReaBinary({ appPath: rootDir });
   if (localRea.installed && localRea.entryPath) {
-    const liveClient = new ReaMcpClient({ entryPath: localRea.entryPath, nodeCommand: { command: process.execPath, env: process.env } });
+    let liveNode = disc.resolveNodeRuntime(process.platform, { skipCache: true, reaVersion: localRea.version ?? undefined });
+    if (!liveNode.supported) {
+      try {
+        const electronBin = require("electron");
+        if (typeof electronBin === "string") {
+          liveNode = { command: electronBin, env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, supported: true, version: "electron", source: "electron-bundled", sqliteSupported: true };
+        }
+      } catch { /* ignore */ }
+    }
+    if (!liveNode.supported || !liveNode.command) {
+      throw new Error(`Installed rea-agents@${localRea.version} has no supported Node runtime: ${liveNode.error}`);
+    } else {
+    const liveClient = new ReaMcpClient({ entryPath: localRea.entryPath, nodeCommand: { command: liveNode.command, env: liveNode.env } });
     try {
       const liveInfo = await liveClient.start();
       const byName = new Map(liveInfo.tools.map((t) => [t.name, t]));
-      assert.ok(liveInfo.tools.length >= 200, `Expected >=200 tools, got ${liveInfo.tools.length}`);
+      const majorVer = Number.parseInt((liveInfo.serverVersion ?? "0").split(".")[0], 10) || 0;
+      assert.ok(liveInfo.tools.length >= (majorVer >= 7 ? 250 : 200), `Expected >=${majorVer >= 7 ? 250 : 200} tools, got ${liveInfo.tools.length}`);
+      if (majorVer >= 7) {
+        assert.ok(byName.get("inspect_web_page")?.family === "browser", "7.x tools should carry _meta family");
+        assert.equal(liveClient.supportsResources, true);
+        assert.ok(liveInfo.prompts.length >= 6, "7.x should advertise >=6 guided prompts");
+      }
       const autoInjected = new Set(["cdp_endpoint", "target_id"]);
       const checkVal = (val, rawSchema, root, label) => {
         const s = shared.resolveSchemaRef(rawSchema, root);
@@ -569,7 +931,10 @@ try {
           }
         }
       };
+      let checkedPresets = 0;
       for (const preset of shared.REA_PRESET_CONTRACTS) {
+        if (preset.minVersion && majorVer < Number.parseInt(preset.minVersion, 10)) continue;
+        checkedPresets++;
         const tool = byName.get(preset.tool);
         assert.ok(tool, `Preset ${preset.id} references missing REA tool "${preset.tool}"`);
         const props = tool.inputSchema.properties ?? {};
@@ -582,13 +947,19 @@ try {
           assert.ok(req in preset.sampleArgs, `Preset ${preset.id} (${preset.tool}) is missing required arg "${req}"`);
         }
       }
-      const bsRes = await liveClient.callTool("binary_session", {}).promise;
+      const bsTool = byName.get("binary_session");
+      const bsArgs = bsTool?.inputSchema?.properties && "detail" in bsTool.inputSchema.properties ? { detail: "complete" } : {};
+      const bsRes = await liveClient.callTool("binary_session", bsArgs).promise;
       assert.equal(bsRes.isError, false);
       const parsedAvail = gov.parseBinarySessionAvailability(bsRes.content[0].text);
+      assert.equal(parsedAvail.effectsComplete, true, "binary_session complete must report full effects");
       assert.ok(Object.keys(parsedAvail.availability).length >= 150, "binary_session should map tool_availability");
-      assert.equal(shared.toolRequiresApproval(byName.get("inspect_web_page"), parsedAvail.availability.inspect_web_page, true).required, false, "inspect_web_page should not require Approval Card once availability loads");
-      assert.equal(shared.toolRequiresApproval(byName.get("open_binary"), parsedAvail.availability.open_binary, true).required, true, "open_binary should require Approval Card");
-      assert.equal(shared.toolRequiresApproval(byName.get("export_web_scripts"), parsedAvail.availability.export_web_scripts, true).required, true, "export_web_scripts should require Approval Card");
+      assert.equal(shared.toolRequiresApproval(byName.get("inspect_web_page"), parsedAvail.availability.inspect_web_page, true, parsedAvail.effectsComplete).required, false, "inspect_web_page should not require Approval Card once availability loads");
+      assert.equal(shared.toolRequiresApproval(byName.get("open_binary"), parsedAvail.availability.open_binary, true, parsedAvail.effectsComplete).required, true, "open_binary should require Approval Card");
+      assert.equal(shared.toolRequiresApproval(byName.get("export_web_scripts"), parsedAvail.availability.export_web_scripts, true, parsedAvail.effectsComplete).required, true, "export_web_scripts should require Approval Card");
+      if (majorVer >= 7) {
+        assert.equal(shared.toolRequiresApproval(byName.get("analyze_web_bundle"), parsedAvail.availability.analyze_web_bundle, true, parsedAvail.effectsComplete).required, true, "analyze_web_bundle should require Approval Card");
+      }
 
       const liveMock = makeMockTarget();
       const liveProxy = await startScopedCdpProxy(liveMock.adapter);
@@ -600,9 +971,10 @@ try {
       } finally {
         liveProxy.stop();
       }
-      console.log(`[test-rea] 7/7 live rea-agents@${liveInfo.serverVersion} (${liveInfo.tools.length} tools, ${shared.REA_PRESET_CONTRACTS.length} presets, ${Object.keys(parsedAvail.availability).length} availability entries, list_browser_targets) passed`);
+      console.log(`[test-rea] 7/7 live rea-agents@${liveInfo.serverVersion} (${liveInfo.tools.length} tools, ${checkedPresets} presets, ${Object.keys(parsedAvail.availability).length} availability entries, list_browser_targets) passed`);
     } finally {
       liveClient.stop();
+    }
     }
   } else {
     console.log("[test-rea] 7/7 live rea-agents contract check skipped (not installed locally)");

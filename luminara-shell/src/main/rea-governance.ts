@@ -3,15 +3,19 @@ import {
   MAX_REA_AUDIT,
   REA_AUDIT_SCHEMA,
   type ReaAuditEntry,
+  type ReaProviderBinding,
+  type ReaProviderCandidate,
   type ReaRunRecord,
   type ReaToolAvailability
 } from "../shared/rea";
 import type { SpaceFiles } from "./space-files";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const EFFECTS_OMITTED_FIELD = "tool_availability.groups.effects";
 
 export const TAB_EXCLUSIVE_TOOLS = new Set([
   "inspect_web_page",
+  "analyze_web_bundle",
   "observe_web_session",
   "observe_web_execution",
   "capture_browser_scenario"
@@ -27,34 +31,84 @@ export function pruneExpiredRuns(runs: ReaRunRecord[], retentionDays: 0 | 7 | 30
   return runs.filter((r) => r.status === "running" || r.startedAt >= cutoff);
 }
 
-export function parseBinarySessionAvailability(rawText: string): {
+export interface ParsedBinarySession {
   availability: Record<string, ReaToolAvailability>;
+  effectsComplete: boolean;
   activeBinaryOpen: boolean;
   activeBinaryName?: string;
-} {
-  const empty = { availability: {}, activeBinaryOpen: false };
+  providers: ReaProviderCandidate[];
+  binding: ReaProviderBinding | null;
+  catalogDigest: string | null;
+}
+
+type Rec = Record<string, unknown>;
+const asRec = (v: unknown): Rec | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : null);
+const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
+const strArr = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.filter((e): e is string => typeof e === "string") : undefined);
+
+function parseProviders(raw: unknown): ReaProviderCandidate[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ReaProviderCandidate[] = [];
+  for (const item of raw) {
+    const rec = asRec(item);
+    if (!rec) continue;
+    const id = str(rec.id) ?? str(rec.provider_id);
+    if (!id) continue;
+    const av = asRec(rec.availability);
+    const ts = asRec(rec.target_support);
+    out.push({
+      id,
+      selected: rec.selected === true,
+      status: str(av?.status) ?? "unknown",
+      code: str(av?.code),
+      version: str(av?.version) ?? str(rec.version),
+      reason: str(av?.reason)?.slice(0, 280),
+      remediation: str(av?.remediation)?.slice(0, 320),
+      targetSupport: str(ts?.status)
+    });
+  }
+  return out;
+}
+
+function parseBinding(raw: unknown): ReaProviderBinding | null {
+  const rec = asRec(raw);
+  if (!rec) return null;
+  const providerId = str(rec.provider_id) ?? str(rec.id);
+  if (!providerId) return null;
+  return {
+    providerId,
+    version: str(rec.version),
+    selectionSource: str(rec.selection_source)
+  };
+}
+
+export function parseBinarySessionAvailability(rawText: string): ParsedBinarySession {
+  const empty: ParsedBinarySession = {
+    availability: {}, effectsComplete: false, activeBinaryOpen: false,
+    providers: [], binding: null, catalogDigest: null
+  };
   let parsed: unknown;
   try { parsed = JSON.parse(rawText); } catch { return empty; }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return empty;
-  const top = parsed as Record<string, unknown>;
-  const res = top.result && typeof top.result === "object" && !Array.isArray(top.result)
-    ? (top.result as Record<string, unknown>)
-    : top;
-  const ta = res.tool_availability && typeof res.tool_availability === "object" && !Array.isArray(res.tool_availability)
-    ? (res.tool_availability as Record<string, unknown>)
-    : null;
+  const top = asRec(parsed);
+  if (!top) return empty;
+  const res = asRec(top.result) ?? top;
+  const omitted = strArr(res.omitted_fields) ?? [];
+  const effectsComplete = !omitted.includes(EFFECTS_OMITTED_FIELD) && res.detail !== "summary";
+
+  const ta = asRec(res.tool_availability);
   const groups = ta && Array.isArray(ta.groups) ? ta.groups : [];
   const availability: Record<string, ReaToolAvailability> = {};
   for (const g of groups) {
-    if (!g || typeof g !== "object" || Array.isArray(g)) continue;
-    const rec = g as Record<string, unknown>;
-    if (!Array.isArray(rec.names)) continue;
+    const rec = asRec(g);
+    if (!rec || !Array.isArray(rec.names)) continue;
     const info: ReaToolAvailability = {
       available: rec.available === true,
-      reason: typeof rec.reason === "string" ? rec.reason : undefined,
-      remediation: typeof rec.remediation === "string" ? rec.remediation : undefined,
-      effects: Array.isArray(rec.effects) ? rec.effects.filter((e): e is string => typeof e === "string") : undefined,
-      surface: typeof rec.surface === "string" ? rec.surface : undefined
+      reason: str(rec.reason),
+      remediation: str(rec.remediation),
+      effects: strArr(rec.effects),
+      surface: str(rec.surface),
+      annotations: strArr(rec.annotations),
+      alternatives: strArr(rec.alternatives)
     };
     for (const name of rec.names) {
       if (typeof name === "string" && name && name !== "__proto__" && name !== "constructor" && name !== "prototype") {
@@ -64,12 +118,24 @@ export function parseBinarySessionAvailability(rawText: string): {
   }
   const open = res.open === true || (res.open !== null && typeof res.open === "object");
   let activeBinaryName: string | undefined;
-  if (res.open && typeof res.open === "object" && !Array.isArray(res.open)) {
-    const o = res.open as Record<string, unknown>;
-    if (typeof o.name === "string") activeBinaryName = o.name;
-    else if (typeof o.path === "string") activeBinaryName = o.path.split(/[\\/]/).pop();
+  const openRec = asRec(res.open);
+  if (openRec) {
+    activeBinaryName = str(openRec.name) ?? str(openRec.path)?.split(/[\\/]/).pop();
   }
-  return { availability, activeBinaryOpen: open, activeBinaryName };
+  const serverId = asRec(res.server_identity);
+  const catalog = asRec(serverId?.catalog);
+  const digests = asRec(catalog?.digests);
+  const catalogDigest = str(digests?.combined_sha256) ?? null;
+
+  return {
+    availability,
+    effectsComplete: Object.keys(availability).length > 0 ? effectsComplete : false,
+    activeBinaryOpen: open,
+    activeBinaryName,
+    providers: parseProviders(res.analysis_provider_candidates),
+    binding: parseBinding(res.analysis_provider_binding),
+    catalogDigest
+  };
 }
 
 export function readAuditLog(files: SpaceFiles, spaceId: string): ReaAuditEntry[] {
@@ -107,6 +173,11 @@ export function clearAuditLog(files: SpaceFiles, spaceId: string): void {
   try { files.write(spaceId, "rea-audit", null); } catch { /* ignore */ }
 }
 
+const UNTRUSTED_FILE_TOOLS = new Set([
+  "open_binary", "inspect_android_package", "inspect_firmware_regions", "extract_firmware",
+  "audit_release_exposure", "inspect_desktop_application", "inspect_model_artifact", "inspect_yara_matches"
+]);
+
 export function buildApprovalDetails(
   toolName: string,
   reasons: string[],
@@ -115,11 +186,14 @@ export function buildApprovalDetails(
 ): { title: string; why: string; diffPreview: string } {
   const tags = reasons.join(", ");
   const targetLabel = origin ? ` on ${origin}` : "";
-  const isUntrustedBinary = ["open_binary", "inspect_android_package", "inspect_firmware_regions", "extract_firmware"].includes(toolName);
-  const vmHint = isUntrustedBinary ? " Tip: for untrusted files, inspect inside the disposable Machine VM first." : "";
+  const extraHint = UNTRUSTED_FILE_TOOLS.has(toolName)
+    ? " Tip: for untrusted files, inspect inside the disposable Machine VM first."
+    : toolName === "export_environment_bundle" || toolName === "export_build_environment"
+      ? " Note: exported environment bundles copy complete recorded request/response bodies to disk."
+      : "";
   return {
     title: `Run REA tool ${toolName}${targetLabel}`,
-    why: `REA marked ${toolName} as active or mutating (${tags}). Confirm before Luminara executes it.${vmHint}`,
+    why: `REA marked ${toolName} as active or mutating (${tags}). Confirm before Luminara executes it.${extraHint}`,
     diffPreview: argsPreview.slice(0, 650)
   };
 }

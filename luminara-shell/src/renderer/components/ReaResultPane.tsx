@@ -9,12 +9,20 @@ interface ReaResultPaneProps {
   runs: ReaRunRecord[];
   selectedRunId: string | null;
   redactOutputs?: boolean;
+  supportsResources?: boolean;
+  hasExportEnv?: boolean;
   exportingScripts: boolean;
+  loadedResources?: Record<string, { text: string; truncated?: boolean }>;
+  loadingResourceUri?: string | null;
   onSelectRun: (id: string) => void;
   onDeleteRun: (id: string) => void;
   onClearHistory: () => void;
   onCancelRun: (id: string) => void;
   onInspectEvidence: (evidenceId: string) => void;
+  onLoadResource?: (runId: string, uri: string) => void;
+  onRunFollowUp?: (toolName: string, args: Record<string, unknown>) => void;
+  onCompareRuns?: (beforeRunId: string, afterRunId: string) => void;
+  onExportEnv?: (evidenceId: string) => void;
   onExportScripts: (runId: string) => void;
   onSendToTeam?: (prompt: string) => void;
   onToast?: (msg: string) => void;
@@ -125,7 +133,13 @@ export function ReaResultPane(props: ReaResultPaneProps): React.JSX.Element {
 
               {selected.status === "running" && (
                 <div className="rea-running-note">
-                  Running {selected.toolName}... If awaiting an Approval Card, review it in Inbox or Team Drawer. For timed observations, interact with the live tab while REA captures.
+                  {selected.progressMessage ? (
+                    <span className="mono">
+                      [{selected.progressCount ?? 1}] {selected.progressMessage}
+                    </span>
+                  ) : (
+                    <>Running {selected.toolName}... If awaiting an Approval Card, review it in Inbox or Team Drawer. For timed observations, interact with the live tab while REA captures.</>
+                  )}
                 </div>
               )}
 
@@ -148,14 +162,29 @@ export function ReaResultPane(props: ReaResultPaneProps): React.JSX.Element {
                   );
                 }
                 if (item.text) {
+                  const loaded = props.loadedResources?.[selected.id];
+                  const isComparable = selected.toolName === "inspect_web_page" || selected.toolName === "inspect_artifact";
+                  const comparable = isComparable
+                    ? props.runs.filter((r) => r.id !== selected.id && r.status === "ok" && r.toolName === selected.toolName && Boolean(r.summary?.parentEvidenceId ?? r.summary?.evidenceId))
+                    : [];
+                  const canEnv = Boolean(props.hasExportEnv) && (selected.toolName === "capture_browser_scenario" || selected.toolName === "inspect_web_network_capture");
                   return (
                     <ReaStructuredResult
                       key={`${selected.id}-${idx}`}
                       run={selected}
-                      rawText={item.text}
+                      rawText={loaded ? loaded.text : item.text}
+                      loadedFull={Boolean(loaded)}
                       redactOutputs={props.redactOutputs}
-                      truncated={item.truncated}
+                      truncated={loaded ? loaded.truncated : item.truncated}
+                      supportsResources={props.supportsResources}
+                      comparableRuns={comparable}
+                      canExportEnv={canEnv}
+                      loadingResource={Boolean(props.loadingResourceUri)}
                       onInspectEvidence={props.onInspectEvidence}
+                      onLoadResource={props.onLoadResource ? (uri) => props.onLoadResource!(selected.id, uri) : undefined}
+                      onRunFollowUp={props.onRunFollowUp}
+                      onCompareWith={props.onCompareRuns ? (otherId) => props.onCompareRuns!(otherId, selected.id) : undefined}
+                      onExportEnv={props.onExportEnv}
                       onExportScripts={() => props.onExportScripts(selected.id)}
                       onSendToTeam={props.onSendToTeam}
                       exportingScripts={props.exportingScripts}

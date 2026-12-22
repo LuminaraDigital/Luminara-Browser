@@ -61,6 +61,7 @@ export interface ShellRuntimeContext {
   setCoPresence: (next: CoPresenceState, isReplay?: boolean) => void;
   setReaHooks?: (hooks: {
     stopForSpace: () => void;
+    purgeSpace?: (spaceId: string) => void;
     detachForTab: (tabId: string) => void;
     isTabAttached: (tabId: string) => boolean;
     presence: (fallback: CoPresenceState) => CoPresenceState;

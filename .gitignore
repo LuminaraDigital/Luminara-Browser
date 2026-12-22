@@ -1,4 +1,4 @@
-# Luminara Browser — Zero-Binary & Secret Git Guard
+# Luminara Browser - Zero-Binary & Secret Git Guard
 # Excludes ~650 MB unpacked Chromium runtimes, ~200 MB cached archives, and runtime ledgers
 
 chromium-forge/dist/
@@ -33,6 +33,7 @@ ungoogled-chromium-windows/ungoogled-chromium/
 /build/
 /dist/
 luminara-shell/dist/
+luminara-shell/rea-runtime/
 desktop/target/
 *.res
 .venv/

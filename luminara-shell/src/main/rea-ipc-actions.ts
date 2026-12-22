@@ -1,16 +1,12 @@
 import crypto from "node:crypto";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { dialog } from "electron";
 import {
+  buildCompareArtifactsArgs,
+  buildCompareWebCapturesArgs,
   extractReaSummary,
   isSafeImageData,
   MAX_REA_RUNS,
   toolRequiresApproval,
-  type ReaActionResult,
   type ReaCallOptions,
-  type ReaPickMode,
   type ReaPolicyConfig,
   type ReaRunContent,
   type ReaRunRecord,
@@ -25,8 +21,10 @@ import { redactReaSecrets } from "./rea-redact";
 import type { ShellRuntimeContext } from "./shell-context";
 
 const MAX_IPC_TEXT_CHARS = 1_000_000;
+const PROGRESS_PUSH_INTERVAL_MS = 250;
 const SKIP_AUTO_BIND_TOOLS = new Set(["capture_browser_scenario", "list_electron_targets", "inspect_electron_page"]);
 const EXPORT_SCRIPT_TOOLS = new Set(["inspect_web_page", "capture_browser_scenario"]);
+const SESSION_REFRESH_TOOLS = new Set(["open_binary", "close_binary", "discover_tools", "reset_investigation"]);
 
 export interface ActiveGrant {
   info: ReaTabGrant;
@@ -40,6 +38,7 @@ export interface ReaCallDeps {
   getGrant: () => ActiveGrant | null;
   getAvailability: () => Record<string, ReaToolAvailability>;
   isAvailabilityLoaded: () => boolean;
+  isEffectsComplete: () => boolean;
   getActiveTabObs: () => { runId: string; toolName: string; tabId: string } | null;
   setActiveTabObs: (next: { runId: string; toolName: string; tabId: string } | null) => void;
   setRawCapture: (runId: string, rawText: string) => void;
@@ -97,12 +96,13 @@ export async function executeReaToolCall(
   }
 
   const argsPreview = redactReaSecrets(JSON.stringify(previewArgs, null, 2), secret).text.slice(0, 4000);
-  const gate = toolRequiresApproval(tool, deps.getAvailability()[toolName], deps.isAvailabilityLoaded());
+  const gate = toolRequiresApproval(tool, deps.getAvailability()[toolName], deps.isAvailabilityLoaded(), deps.isEffectsComplete());
   const runId = `rea_${crypto.randomUUID().slice(0, 10)}`;
   const startedAt = Date.now();
   const run: ReaRunRecord = {
     id: runId, spaceId, toolName, tabTitle: boundGrant ? activeGrant?.info.title : undefined,
-    status: "running", startedAt, untrusted: true, redacted: opts.redact !== false && deps.getConfig().redactOutputs !== false, content: [], argsPreview
+    status: "running", startedAt, untrusted: true,
+    redacted: opts.redact !== false && deps.getConfig().redactOutputs !== false, content: [], argsPreview
   };
   deps.saveRuns(spaceId, [run, ...deps.loadRuns(spaceId)].slice(0, MAX_REA_RUNS));
   deps.pushState(spaceId);
@@ -140,6 +140,7 @@ export async function executeReaToolCall(
   const doRedact = opts.redact !== false && deps.getConfig().redactOutputs !== false;
   let discoveryLease: { httpUrl: string; release: () => void } | null = null;
   let redactionCount = 0;
+  let lastProgressPush = 0;
 
   try {
     if (boundGrant && activeGrant && (!activeGrant.proxy.isActive() || deps.getGrant()?.proxy !== activeGrant.proxy)) {
@@ -156,7 +157,16 @@ export async function executeReaToolCall(
     if (isTabExclusiveTool(toolName) && activeGrant) {
       deps.setActiveTabObs({ runId, toolName, tabId: activeGrant.info.tabId });
     }
-    const handle = activeClient.callTool(toolName, callArgs, opts.timeoutMs);
+    const handle = activeClient.callTool(toolName, callArgs, opts.timeoutMs, (ev) => {
+      if (run.status !== "running") return;
+      run.progressCount = ev.progress;
+      if (ev.message) run.progressMessage = redactSecret(ev.message, secret);
+      const now = Date.now();
+      if (now - lastProgressPush >= PROGRESS_PUSH_INTERVAL_MS && ctx.getState().activeSpaceId === spaceId) {
+        lastProgressPush = now;
+        deps.pushState(spaceId);
+      }
+    });
     deps.activeCalls.set(runId, { spaceId, cancel: handle.cancel });
     const res = await handle.promise;
     if (!res.isError && EXPORT_SCRIPT_TOOLS.has(toolName)) {
@@ -174,20 +184,27 @@ export async function executeReaToolCall(
       if (item.type === "image" && isSafeImageData(item.mimeType, item.data)) {
         return { type: "image", mimeType: item.mimeType, data: item.data };
       }
+      if (item.type === "resource_link" && typeof item.uri === "string" && item.uri.startsWith("rea://")) {
+        return {
+          type: "resource_link", uri: item.uri, name: item.name,
+          title: item.title, mimeType: item.mimeType, size: item.size
+        };
+      }
       return { type: "other", text: redactSecret(item.text ?? `[${item.type}]`, secret) };
     });
     const firstText = content.find((c) => c.type === "text" && c.text)?.text ?? "";
     const finishedAt = Date.now();
     Object.assign(run, {
       status: res.isError ? "error" : "ok", finishedAt, durationMs: finishedAt - startedAt,
-      isError: res.isError, redactionCount, summary: extractReaSummary(firstText), content
+      isError: res.isError, redactionCount, summary: extractReaSummary(firstText, content), content
     });
     appendAuditEntry(ctx.store.files, spaceId, {
       action: "call", toolName, target: activeGrant?.info.origin ?? "local",
       probesEnabled: activeGrant?.info.allowProbes, approval: gate.required ? "approved" : "not-required",
       status: run.status, durationMs: run.durationMs, redactionCount
     });
-    if (toolName === "open_binary" || toolName === "close_binary") void deps.refreshAvailability(activeClient, spaceId);
+    if (toolName === "discover_tools") void activeClient.refreshTools().then(() => deps.pushState(spaceId)).catch(() => undefined);
+    if (SESSION_REFRESH_TOOLS.has(toolName)) void deps.refreshAvailability(activeClient, spaceId);
     if (!res.isError && ctx.getState().activeSpaceId === spaceId) deps.sendToast(`REA finished ${toolName}.`);
   } catch (err) {
     const finishedAt = Date.now();
@@ -210,96 +227,24 @@ export async function executeReaToolCall(
   return run;
 }
 
-export async function pickReaPath(mode: ReaPickMode, title?: string, defaultName?: string): Promise<string | null> {
-  const label = title?.trim() || (mode === "directory" ? "Choose folder" : mode === "save" ? "Save file" : "Choose file");
-  if (mode === "save") {
-    const res = await dialog.showSaveDialog({ title: label, defaultPath: defaultName });
-    return res.canceled ? null : res.filePath ?? null;
-  }
-  const res = await dialog.showOpenDialog({
-    title: label,
-    properties: mode === "directory" ? ["openDirectory", "createDirectory"] : ["openFile"]
-  });
-  return res.canceled ? null : res.filePaths[0] ?? null;
-}
-
-export async function exportReaBundle(
-  ctx: ShellRuntimeContext,
-  client: ReaMcpClient | null,
+export async function compareReaRuns(
+  deps: ReaCallDeps,
   spaceId: string,
-  redactOutputs = true,
-  secret?: string
-): Promise<ReaActionResult> {
-  if (!client?.connected) return { ok: false, error: "Connect REA in this Space first." };
-  const picked = await dialog.showSaveDialog({
-    title: "Export REA evidence bundle",
-    defaultPath: `rea-evidence-${spaceId}.json`,
-    filters: [{ name: "JSON", extensions: ["json"] }]
-  });
-  if (picked.canceled || !picked.filePath) return { ok: false, cancelled: true };
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "luminara-rea-exp-"));
-  const tmpPath = path.join(tmpDir, "bundle.json");
-  const stagePath = `${picked.filePath}.${process.pid}.${Date.now()}.tmp`;
-  try {
-    const res = await client.callTool("export_evidence_bundle", { path: tmpPath, overwrite: true }).promise;
-    if (res.isError) {
-      const msg = redactSecret(res.content.map((c) => c.text ?? "").join(" ").trim().slice(0, 300), secret);
-      return { ok: false, error: msg || "Export failed." };
-    }
-    const raw = fs.readFileSync(tmpPath, "utf8");
-    const out = redactOutputs ? redactReaSecrets(raw, secret) : { text: redactSecret(raw, secret), count: 0 };
-    fs.writeFileSync(stagePath, out.text, { encoding: "utf8", mode: 0o600 });
-    fs.renameSync(stagePath, picked.filePath);
-    appendAuditEntry(ctx.store.files, spaceId, {
-      action: "export", toolName: "export_evidence_bundle", target: picked.filePath,
-      status: "ok", redactionCount: out.count
-    });
-    return { ok: true, path: picked.filePath };
-  } catch (err) {
-    return { ok: false, error: redactSecret(err instanceof Error ? err.message : String(err), secret) };
-  } finally {
-    fs.rmSync(stagePath, { force: true });
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+  beforeRunId: string,
+  afterRunId: string
+): Promise<ReaRunRecord> {
+  const runs = deps.loadRuns(spaceId);
+  const before = runs.find((r) => r.id === beforeRunId);
+  const after = runs.find((r) => r.id === afterRunId);
+  if (!before || !after) throw new Error("Select two runs in this Space to compare.");
+  const beforeId = before.summary?.parentEvidenceId ?? before.summary?.evidenceId;
+  const afterId = after.summary?.parentEvidenceId ?? after.summary?.evidenceId;
+  if (!beforeId || !afterId) throw new Error("Both runs need a retained Evidence ID to compare.");
+  if (before.toolName === "inspect_web_page" && after.toolName === "inspect_web_page") {
+    return executeReaToolCall(deps, spaceId, "compare_web_captures", buildCompareWebCapturesArgs(beforeId, afterId), { bindAttachedTab: false });
   }
-}
-
-export async function exportScriptsFromCaptureRun(
-  ctx: ShellRuntimeContext,
-  ensureConnected: (spaceId: string) => Promise<ReaMcpClient>,
-  run: ReaRunRecord | undefined,
-  rawCapture: string | undefined,
-  spaceId: string,
-  secret?: string
-): Promise<ReaActionResult> {
-  if (!run || !EXPORT_SCRIPT_TOOLS.has(run.toolName)) {
-    return { ok: false, error: "Export scripts is only supported for inspect_web_page and capture_browser_scenario runs." };
+  if (before.toolName === "inspect_artifact" && after.toolName === "inspect_artifact") {
+    return executeReaToolCall(deps, spaceId, "compare_artifacts", buildCompareArtifactsArgs(beforeId, afterId), { bindAttachedTab: false });
   }
-  if (!rawCapture) {
-    return { ok: false, error: "Raw capture payload is no longer in memory. Re-run the capture before exporting scripts." };
-  }
-  const outDirRes = await dialog.showOpenDialog({
-    title: "Choose parent folder for exported scripts",
-    properties: ["openDirectory", "createDirectory"]
-  });
-  if (outDirRes.canceled || !outDirRes.filePaths[0]) return { ok: false, cancelled: true };
-  if (ctx.getState().activeSpaceId !== spaceId) return { ok: false, error: "Inactive Space." };
-  const safeId = run.id.replace(/[^a-zA-Z0-9_-]/g, "") || "run";
-  const outputDirectory = path.join(outDirRes.filePaths[0], `rea-scripts-${safeId}-${Date.now().toString(36)}`);
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "luminara-rea-cap-"));
-  const capturePath = path.join(tmpDir, "capture.json");
-  try {
-    fs.writeFileSync(capturePath, rawCapture, { encoding: "utf8", mode: 0o600 });
-    const activeClient = await ensureConnected(spaceId);
-    const res = await activeClient.callTool("export_web_scripts", { capture_path: capturePath, output_directory: outputDirectory }).promise;
-    if (res.isError) {
-      const msg = redactSecret(res.content.map((c) => c.text ?? "").join(" ").trim().slice(0, 300), secret);
-      return { ok: false, error: msg || "export_web_scripts failed." };
-    }
-    appendAuditEntry(ctx.store.files, spaceId, { action: "export", toolName: "export_web_scripts", target: outputDirectory, status: "ok" });
-    return { ok: true, path: outputDirectory, message: `Exported scripts to ${outputDirectory}` };
-  } catch (err) {
-    return { ok: false, error: redactSecret(err instanceof Error ? err.message : String(err), secret) };
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
+  throw new Error(`Direct comparison is supported for two inspect_web_page or two inspect_artifact runs (got ${before.toolName} and ${after.toolName}).`);
 }

@@ -1,3 +1,10 @@
+import {
+  isSafeImageData,
+  type ReaProviderEnvKey
+} from "./rea-catalog";
+export * from "./rea-catalog";
+export * from "./rea-parsers";
+
 export interface ReaToolAnnotation {
   readOnlyHint?: boolean;
   destructiveHint?: boolean;
@@ -36,14 +43,47 @@ export interface ReaToolAvailability {
   remediation?: string;
   effects?: string[];
   surface?: string;
+  annotations?: string[];
+  alternatives?: string[];
 }
 
 export interface ReaToolDef {
   name: string;
   title?: string;
   description?: string;
+  family?: string;
   inputSchema: ReaJsonSchema;
   annotations?: ReaToolAnnotation;
+}
+
+export interface ReaProviderCandidate {
+  id: string;
+  selected: boolean;
+  status: string;
+  code?: string;
+  version?: string;
+  reason?: string;
+  remediation?: string;
+  targetSupport?: string;
+}
+
+export interface ReaProviderBinding {
+  providerId: string;
+  version?: string;
+  selectionSource?: string;
+}
+
+export interface ReaPromptArg {
+  name: string;
+  description?: string;
+  required: boolean;
+}
+
+export interface ReaPromptDef {
+  name: string;
+  title?: string;
+  description?: string;
+  arguments: ReaPromptArg[];
 }
 
 export interface ReaTabGrant {
@@ -58,6 +98,16 @@ export interface ReaTabGrant {
   expiresAt: number;
 }
 
+export interface ReaRunDelivery {
+  kind: string;
+  evidenceId?: string;
+  budgetBytes?: number;
+  completeBytes?: number;
+  estimatedTokens?: number;
+  retained?: string;
+  next?: { operation: string; arguments: Record<string, unknown> };
+}
+
 export interface ReaRunSummary {
   evidenceId?: string;
   parentEvidenceId?: string;
@@ -65,13 +115,20 @@ export interface ReaRunSummary {
   headline?: string;
   limitationCount: number;
   unknownCount: number;
+  delivery?: ReaRunDelivery;
+  nextOffset?: number;
+  resourceUri?: string;
 }
 
 export interface ReaRunContent {
-  type: "text" | "image" | "other";
+  type: "text" | "image" | "resource_link" | "other";
   text?: string;
   mimeType?: string;
   data?: string;
+  uri?: string;
+  name?: string;
+  title?: string;
+  size?: number;
   truncated?: boolean;
 }
 
@@ -88,6 +145,8 @@ export interface ReaRunRecord {
   durationMs?: number;
   isError?: boolean;
   errorMessage?: string;
+  progressMessage?: string;
+  progressCount?: number;
   untrusted: boolean;
   redacted?: boolean;
   redactionCount?: number;
@@ -95,14 +154,6 @@ export interface ReaRunRecord {
   content: ReaRunContent[];
   argsPreview: string;
 }
-
-export const REA_PROVIDER_ENV_KEYS = [
-  "REA_GHIDRA_DIR", "REA_WABT_BIN_DIRECTORY", "REA_TSHARK_COMMAND", "REA_SIGROK_COMMAND",
-  "REA_JADX_COMMAND", "REA_IDA_MCP_URL", "REA_HOPPER_COMMAND", "REA_BINWALK_COMMAND",
-  "REA_UNBLOB_COMMAND", "REA_ADB_COMMAND", "REA_CUTTER_COMMAND", "REA_FRIDA_PYTHON", "REA_PWNTOOLS_PYTHON"
-] as const;
-
-export type ReaProviderEnvKey = (typeof REA_PROVIDER_ENV_KEYS)[number];
 
 export interface ReaPolicyConfig {
   entryPath: string;
@@ -117,7 +168,7 @@ export interface ReaAuditEntry {
   id: string;
   timestamp: number;
   spaceId: string;
-  action: "call" | "attach" | "detach" | "export" | "install" | "uninstall";
+  action: "call" | "attach" | "detach" | "export" | "import" | "install" | "uninstall" | "resource";
   toolName?: string;
   target?: string;
   probesEnabled?: boolean;
@@ -141,6 +192,8 @@ export interface ReaServerStatus {
   overrideSha256?: string | null;
   version: string | null;
   serverName: string | null;
+  protocolVersion?: string | null;
+  catalogDigest?: string | null;
   nodeVersion: string | null;
   nodeSource: "system" | "electron-bundled" | "none";
   nodeSupported: boolean;
@@ -148,8 +201,13 @@ export interface ReaServerStatus {
   nodeError?: string;
   toolCount: number;
   catalogCached: boolean;
+  supportsPrompts: boolean;
+  supportsResources: boolean;
+  effectsComplete: boolean;
   activeBinaryOpen: boolean;
   activeBinaryName?: string;
+  binding?: ReaProviderBinding | null;
+  providers: ReaProviderCandidate[];
   error?: string;
   installHint: string;
 }
@@ -160,6 +218,7 @@ export interface ReaStateSnapshot {
   config: ReaPolicyConfig;
   grant: ReaTabGrant | null;
   tools: ReaToolDef[];
+  prompts: ReaPromptDef[];
   availability: Record<string, ReaToolAvailability>;
   availabilityLoaded: boolean;
   runs: ReaRunRecord[];
@@ -180,6 +239,10 @@ export interface ReaActionResult {
   cancelled?: boolean;
   message?: string;
   error?: string;
+  text?: string;
+  truncated?: boolean;
+  redactionCount?: number;
+  description?: string;
 }
 
 export interface ReaApi {
@@ -199,15 +262,14 @@ export interface ReaApi {
   clearAudit: (spaceId: string) => Promise<void>;
   pickPath: (mode: ReaPickMode, title?: string, defaultName?: string) => Promise<string | null>;
   exportBundle: (spaceId: string) => Promise<ReaActionResult>;
+  importBundle: (spaceId: string) => Promise<ReaActionResult>;
   exportScriptsFromRun: (spaceId: string, runId: string) => Promise<ReaActionResult>;
+  readResource: (spaceId: string, uri: string) => Promise<ReaActionResult>;
+  getPrompt: (spaceId: string, name: string, args: Record<string, string>) => Promise<ReaActionResult>;
+  refreshProviders: (spaceId: string) => Promise<ReaStateSnapshot>;
+  compareRuns: (spaceId: string, beforeRunId: string, afterRunId: string) => Promise<ReaRunRecord>;
 }
 
-export const REA_CATEGORIES = [
-  "All", "Web & Browser", "JS & Electron", "Network & Captures", "Native & Binary",
-  "Android & Mobile", "Formats & Bytecode", "Runtime & Debug", "Evidence & Compare", "Other"
-] as const;
-
-export type ReaCategory = (typeof REA_CATEGORIES)[number];
 export const REA_HISTORY_SCHEMA = "luminara.rea-history/v1";
 export const REA_AUDIT_SCHEMA = "luminara.rea-audit/v1";
 export const MAX_REA_RUNS = 40;
@@ -226,128 +288,31 @@ export const DEFAULT_REA_CONFIG: ReaPolicyConfig = {
   noticeAcceptedAt: null
 };
 
-export interface ReaPresetContract {
-  id: string;
-  label: string;
-  tool: string;
-  sampleArgs: Record<string, unknown>;
-}
-
-export const REA_PRESET_CONTRACTS: ReaPresetContract[] = [
-  { id: "inspect", label: "Inspect page", tool: "inspect_web_page", sampleArgs: { include_script_sources: true, observation_ms: 1500 } },
-  { id: "observe", label: "Observe 8s", tool: "observe_web_session", sampleArgs: { observation_ms: 8000 } },
-  { id: "shot", label: "Screenshot", tool: "capture_web_screenshot", sampleArgs: {} },
-  { id: "webmcp", label: "WebMCP tools", tool: "discover_webmcp_tools", sampleArgs: {} },
-  { id: "cov", label: "Coverage 5s", tool: "observe_web_execution", sampleArgs: { observation_ms: 5000 } },
-  { id: "listeners", label: "Event listeners", tool: "inspect_web_event_listeners", sampleArgs: { selector: "button" } },
-  { id: "js", label: "Analyze JS folder", tool: "analyze_javascript_application", sampleArgs: { input_path: "/tmp/app", detail: "summary" } },
-  { id: "capture", label: "Network capture", tool: "inspect_web_network_capture", sampleArgs: { capture_path: "/tmp/trace.har", format: "har", detail: "summary" } },
-  { id: "binary", label: "Open binary", tool: "open_binary", sampleArgs: { path: "/tmp/app.bin" } },
-  { id: "apk", label: "Inspect APK", tool: "inspect_android_package", sampleArgs: { path: "/tmp/app.apk", detail: "summary" } },
-  { id: "view", label: "Inspect analysis view", tool: "inspect_analysis_view", sampleArgs: { source: { kind: "retained-evidence", evidence_id: "ev_" + "a".repeat(64) }, view: { kind: "summary" } } },
-  { id: "export-scripts", label: "Export scripts", tool: "export_web_scripts", sampleArgs: { capture_path: "/tmp/capture.json", output_directory: "/tmp/out" } }
-];
-
-export function inferCaptureFormat(filePath: string): "har" | "saz" | "mitmproxy" | "qlog" {
-  const lower = filePath.toLowerCase();
-  if (lower.endsWith(".saz")) return "saz";
-  if (lower.endsWith(".qlog") || lower.endsWith(".sqlog")) return "qlog";
-  if (lower.endsWith(".mitm") || lower.endsWith(".flow")) return "mitmproxy";
-  return "har";
-}
-
-export function buildInspectViewArgs(evidenceId: string): Record<string, unknown> {
-  return {
-    source: { kind: "retained-evidence", evidence_id: evidenceId },
-    view: { kind: "summary" }
-  };
-}
-
 export function toolRequiresApproval(
   tool: ReaToolDef,
   availability?: ReaToolAvailability,
-  availabilityLoaded = false
+  availabilityLoaded = false,
+  effectsComplete = true
 ): { required: boolean; reasons: string[] } {
   const reasons: string[] = [];
-  if (tool.annotations?.destructiveHint === true) reasons.push("destructive");
+  if (tool.annotations?.destructiveHint === true || availability?.annotations?.includes("destructive")) {
+    reasons.push("destructive");
+  }
   for (const eff of availability?.effects ?? []) {
     if (DANGEROUS_REA_EFFECTS.has(eff) && !reasons.includes(eff)) reasons.push(eff);
   }
-  // In rea-agents@6.5.0, 201/207 tools set readOnlyHint=false due to mutatesSession (evidence ledger).
-  // Once binary_session availability loads, gate on dangerous effects; fail closed when metadata is absent.
-  if (reasons.length === 0 && !availability && (!availabilityLoaded || tool.annotations?.readOnlyHint !== true)) {
-    reasons.push(availabilityLoaded ? "unknown-effects" : "unverified-effects");
+  // REA sets readOnlyHint=false on evidence-producing tools due to mutatesSession.
+  // Once complete binary_session effects load, gate on dangerous effects; fail closed when
+  // metadata is absent or omitted (e.g. REA 7.x binary_session summary omits groups.effects).
+  const isDeclaredReadOnly = tool.annotations?.readOnlyHint === true || availability?.annotations?.includes("read_only");
+  if (reasons.length === 0 && !isDeclaredReadOnly) {
+    if (!availability) {
+      reasons.push(availabilityLoaded ? "unknown-effects" : "unverified-effects");
+    } else if (!effectsComplete) {
+      reasons.push("omitted-effects");
+    }
   }
   return { required: reasons.length > 0, reasons };
-}
-
-export function resolveSchemaRef(schema: ReaJsonSchema, root: ReaJsonSchema, depth = 0): ReaJsonSchema {
-  if (!schema.$ref || depth > 8) return schema;
-  const match = /^#\/(\$defs|definitions)\/(.+)$/.exec(schema.$ref);
-  if (!match) return schema;
-  const bucket = match[1] === "$defs" ? root.$defs : root.definitions;
-  const key = match[2].replace(/~1/g, "/").replace(/~0/g, "~");
-  const target = bucket && Object.prototype.hasOwnProperty.call(bucket, key) ? bucket[key] : undefined;
-  if (!target) return schema;
-  const { $ref: _drop, ...rest } = schema;
-  return resolveSchemaRef({ ...target, ...rest }, root, depth + 1);
-}
-
-const SAFE_IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/webp"]);
-
-export function isSafeImageData(mimeType: string | undefined, data: string | undefined): boolean {
-  if (!mimeType || !data || !SAFE_IMAGE_MIMES.has(mimeType.toLowerCase())) return false;
-  return data.length <= 16_000_000 && /^[A-Za-z0-9+/=\r\n]+$/.test(data);
-}
-
-export function classifyReaTool(name: string): Exclude<ReaCategory, "All"> {
-  if (/(^|_)(web|browser|webmcp)(_|$)/.test(name) && !name.includes("network_capture")) return "Web & Browser";
-  if (/(javascript|electron|source_to_bundle|application_feature|export_shapes)/.test(name)) return "JS & Electron";
-  if (/(network_capture|packet|pcap|signal)/.test(name)) return "Network & Captures";
-  if (/(android|adb|jeb|apktool|flutter|dart|harmony)/.test(name)) return "Android & Mobile";
-  if (/(wasm|evm|go_binary|rust_binary|sqlite|pe_resources|firmware|managed|macho|plist|keyed_archive|asset_catalog|interface_builder|signature)/.test(name)) return "Formats & Bytecode";
-  if (/(frida|gdb|rizin_debug|cutter|process_scenario|process_captures|native_ui|native_calls|recorded_crash)/.test(name)) return "Runtime & Debug";
-  if (/(evidence|unknown|compare_|reconstruct|obligation|coverage|verify_|inspect_analysis_view|correlate_|find_changed)/.test(name)) return "Evidence & Compare";
-  if (/(binary|procedure|address|bookmark|comment|xref|decompile|objc|swift|segment|string|native|function|call_graph|call_path|objdump|rizin|dylib|artifact|document|feature|navigation|architectures|names|bytes)/.test(name)) return "Native & Binary";
-  return "Other";
-}
-
-export function formatReaDuration(ms: number | undefined): string {
-  if (ms === undefined || !Number.isFinite(ms) || ms < 0) return "-";
-  if (ms < 1000) return `${Math.round(ms)} ms`;
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`;
-  return `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`;
-}
-
-export function extractReaSummary(rawText: string): ReaRunSummary | undefined {
-  const trimmed = rawText.trim();
-  if (!trimmed.startsWith("{")) return undefined;
-  let parsed: unknown;
-  try { parsed = JSON.parse(trimmed); } catch { return undefined; }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
-  const rec = parsed as Record<string, unknown>;
-  const asRec = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
-  const result = asRec(rec.result) ?? rec;
-  const evidence = asRec(rec.evidence);
-  const norm = asRec(evidence?.normalized_result) ?? asRec(rec.normalized_result) ?? asRec(result.normalized_result);
-  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
-  const evidenceId = str(rec.evidence_id) ?? str(result.evidence_id) ?? str(evidence?.evidence_id) ?? str(evidence?.id);
-  const parentEvidenceId = str(norm?.parent_evidence_id) ?? str(rec.parent_evidence_id) ?? str(result.parent_evidence_id);
-  const operation = str(rec.operation) ?? str(evidence?.operation);
-  const headline = str(result.summary) ?? str(rec.summary) ?? str(result.message) ?? str(rec.message);
-  const countArr = (v: unknown) => (Array.isArray(v) ? v.length : 0);
-  const limitationCount = countArr(rec.limitations) || countArr(result.limitations) || countArr(evidence?.limitations);
-  const unknownCount = countArr(rec.unknowns) || countArr(result.unknowns);
-  if (!evidenceId && !parentEvidenceId && !operation && !headline && !limitationCount && !unknownCount) return undefined;
-  return { evidenceId, parentEvidenceId, operation, headline: headline?.slice(0, 220), limitationCount, unknownCount };
-}
-
-export function isPathField(fieldName: string): ReaPickMode | null {
-  const lower = fieldName.toLowerCase();
-  if (lower.includes("directory") || lower.endsWith("_dir") || lower === "dir" || lower === "cwd") return "directory";
-  if (lower === "output_path" || lower === "destination" || lower === "save_path") return "save";
-  if (lower === "path" || lower.endsWith("_path") || lower.endsWith("path") || lower === "file" || lower === "binary" || lower === "executable") return "file";
-  return null;
 }
 
 export function serializeReaHistory(spaceId: string, runs: ReaRunRecord[]): string {
@@ -382,13 +347,25 @@ export function parseReaHistory(raw: string, expectedSpaceId: string): ReaRunRec
       ? r.content
           .filter((c): c is Record<string, unknown> => Boolean(c) && typeof c === "object" && !Array.isArray(c))
           .slice(0, 16)
-          .map((c) => ({
-            type: c.type === "text" || c.type === "image" ? c.type : "other",
-            text: typeof c.text === "string" ? c.text.slice(0, 64_000) : undefined,
-            mimeType: typeof c.mimeType === "string" ? c.mimeType : undefined,
-            data: typeof c.data === "string" && isSafeImageData(String(c.mimeType ?? ""), c.data) ? c.data : undefined,
-            truncated: c.truncated === true
-          }))
+          .map((c) => {
+            if (c.type === "resource_link" && typeof c.uri === "string") {
+              return {
+                type: "resource_link" as const,
+                uri: c.uri.slice(0, 512),
+                name: typeof c.name === "string" ? c.name.slice(0, 120) : undefined,
+                title: typeof c.title === "string" ? c.title.slice(0, 200) : undefined,
+                mimeType: typeof c.mimeType === "string" ? c.mimeType : undefined,
+                size: typeof c.size === "number" && Number.isFinite(c.size) ? c.size : undefined
+              };
+            }
+            return {
+              type: c.type === "text" || c.type === "image" ? c.type : "other",
+              text: typeof c.text === "string" ? c.text.slice(0, 64_000) : undefined,
+              mimeType: typeof c.mimeType === "string" ? c.mimeType : undefined,
+              data: typeof c.data === "string" && isSafeImageData(String(c.mimeType ?? ""), c.data) ? c.data : undefined,
+              truncated: c.truncated === true
+            };
+          })
       : [];
     let summary: ReaRunSummary | undefined;
     if (r.summary && typeof r.summary === "object" && !Array.isArray(r.summary)) {
@@ -399,16 +376,15 @@ export function parseReaHistory(raw: string, expectedSpaceId: string): ReaRunRec
         operation: typeof s.operation === "string" ? s.operation : undefined,
         headline: typeof s.headline === "string" ? s.headline.slice(0, 220) : undefined,
         limitationCount: typeof s.limitationCount === "number" && Number.isFinite(s.limitationCount) ? s.limitationCount : 0,
-        unknownCount: typeof s.unknownCount === "number" && Number.isFinite(s.unknownCount) ? s.unknownCount : 0
+        unknownCount: typeof s.unknownCount === "number" && Number.isFinite(s.unknownCount) ? s.unknownCount : 0,
+        nextOffset: typeof s.nextOffset === "number" && Number.isFinite(s.nextOffset) ? s.nextOffset : undefined,
+        resourceUri: typeof s.resourceUri === "string" ? s.resourceUri.slice(0, 512) : undefined
       };
     }
     out.push({
-      id: r.id,
-      spaceId: expectedSpaceId,
-      toolName: r.toolName,
+      id: r.id, spaceId: expectedSpaceId, toolName: r.toolName,
       tabTitle: typeof r.tabTitle === "string" ? r.tabTitle : undefined,
-      status,
-      startedAt: r.startedAt,
+      status, startedAt: r.startedAt,
       finishedAt: typeof r.finishedAt === "number" ? r.finishedAt : undefined,
       durationMs: typeof r.durationMs === "number" ? r.durationMs : undefined,
       isError: r.isError === true,
@@ -416,8 +392,7 @@ export function parseReaHistory(raw: string, expectedSpaceId: string): ReaRunRec
       untrusted: true,
       redacted: typeof r.redacted === "boolean" ? r.redacted : undefined,
       redactionCount: typeof r.redactionCount === "number" ? r.redactionCount : undefined,
-      summary,
-      content,
+      summary, content,
       argsPreview: typeof r.argsPreview === "string" ? r.argsPreview.slice(0, 4000) : "{}"
     });
   }

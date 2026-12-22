@@ -147,7 +147,7 @@ export function readCatalogCache(file: string, key: CatalogCacheKey | null): Rea
     if (!fs.existsSync(file)) return null;
     const raw = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>;
     if (
-      raw.schema !== "luminara.rea-catalog/v1" ||
+      raw.schema !== "luminara.rea-catalog/v2" ||
       raw.entryPath !== key.entryPath ||
       raw.mtimeMs !== key.mtimeMs ||
       raw.size !== key.size ||
@@ -164,7 +164,7 @@ export function writeCatalogCache(file: string, key: CatalogCacheKey | null, too
   if (!key) return;
   const tmp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
   try {
-    fs.writeFileSync(tmp, JSON.stringify({ schema: "luminara.rea-catalog/v1", ...key, tools }), { mode: 0o600 });
+    fs.writeFileSync(tmp, JSON.stringify({ schema: "luminara.rea-catalog/v2", ...key, tools }), { mode: 0o600 });
     fs.renameSync(tmp, file);
   } catch {
     /* non-fatal cache write error */

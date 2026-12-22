@@ -13,12 +13,14 @@ interface ReaToolFormProps {
   tool: ReaToolDef;
   availability?: ReaToolAvailability;
   availabilityLoaded?: boolean;
+  effectsComplete?: boolean;
   grant: ReaTabGrant | null;
   initialArgs?: Record<string, unknown>;
   initialArgsKey?: number;
   running: boolean;
   onRun: (args: Record<string, unknown>, bindAttachedTab: boolean) => void;
   onCancel: () => void;
+  onSelectTool?: (name: string) => void;
   onPickPath: (mode: ReaPickMode, title?: string, defaultName?: string) => Promise<string | null>;
 }
 
@@ -180,7 +182,7 @@ export function ReaToolForm(props: ReaToolFormProps): React.JSX.Element {
     if (built) props.onRun(built, bindAttached);
   };
 
-  const gate = toolRequiresApproval(tool, availability, Boolean(props.availabilityLoaded));
+  const gate = toolRequiresApproval(tool, availability, Boolean(props.availabilityLoaded), props.effectsComplete ?? true);
 
   return (
     <form className="studio-card rea-form" onSubmit={handleSubmit} noValidate>
@@ -216,6 +218,16 @@ export function ReaToolForm(props: ReaToolFormProps): React.JSX.Element {
       {availability && !availability.available && availability.remediation && (
         <div className="rea-running-note">
           <strong>Not ready ({availability.reason}):</strong> {availability.remediation}
+          {availability.alternatives && availability.alternatives.length > 0 && props.onSelectTool && (
+            <div className="rea-header-actions" style={{ marginTop: 6 }}>
+              <span className="rea-muted-inline">Alternatives:</span>
+              {availability.alternatives.map((alt) => (
+                <button key={alt} type="button" className="rea-cat-pill mono" onClick={() => props.onSelectTool!(alt)}>
+                  {alt}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

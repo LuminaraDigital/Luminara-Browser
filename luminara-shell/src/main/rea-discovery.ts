@@ -3,10 +3,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { ReaBinarySource } from "../shared/rea";
-
-export const REA_PINNED_VERSION = "6.5.0";
-export const REA_INSTALL_HINT = `npm install -g rea-agents@${REA_PINNED_VERSION}`;
+import { REA_INSTALL_HINT, REA_PINNED_VERSION, type ReaBinarySource } from "../shared/rea";
+export { REA_INSTALL_HINT, REA_PINNED_VERSION };
 
 export interface ReaDiscoveryOptions {
   overridePath?: string;
@@ -70,12 +68,21 @@ function compareSemverDesc(a: string | null, b: string | null): number {
   return 0;
 }
 
-/** Matches rea-agents@6.5.0 engines.node: ^22.19.0 || ^24.11.0 || >=26.0.0 */
-export function isSupportedNodeVersion(version: string | null): boolean {
-  const [maj, min] = parseSemver(version);
-  if (maj === 22) return min >= 19;
-  if (maj === 24) return min >= 11;
-  return maj >= 26;
+function semverGte(a: [number, number, number], b: [number, number, number]): boolean {
+  return a[0] !== b[0] ? a[0] > b[0] : a[1] !== b[1] ? a[1] > b[1] : a[2] >= b[2];
+}
+function requiresRea7Node(reaVersion?: string | null): boolean {
+  if (!reaVersion) return true;
+  const [maj] = parseSemver(reaVersion);
+  return maj === 0 || maj >= 7;
+}
+/** 7.x: ^22.23.4 || ^24.22.1 || >=26.12.1; 6.x: ^22.19.0 || ^24.11.0 || >=26.0.0 */
+export function isSupportedNodeVersion(version: string | null, reaVersion?: string | null): boolean {
+  const p = parseSemver(version);
+  if (requiresRea7Node(reaVersion)) {
+    return p[0] === 22 ? semverGte(p, [22, 23, 4]) : p[0] === 24 ? semverGte(p, [24, 22, 1]) : p[0] === 26 ? semverGte(p, [26, 12, 1]) : p[0] > 26;
+  }
+  return p[0] === 22 ? semverGte(p, [22, 19, 0]) : p[0] === 24 ? semverGte(p, [24, 11, 0]) : p[0] >= 26;
 }
 
 /** Matches REA native SQLite requirement: ^24.15.0 || >=26.0.0 */
@@ -269,10 +276,11 @@ let cachedRuntime: { key: string; info: NodeRuntimeInfo } | null = null;
 
 export function resolveNodeRuntime(
   platform: NodeJS.Platform = process.platform,
-  opts: { probe?: (exe: string, env: NodeJS.ProcessEnv) => string | null; skipCache?: boolean; env?: NodeJS.ProcessEnv } = {}
+  opts: { probe?: (exe: string, env: NodeJS.ProcessEnv) => string | null; skipCache?: boolean; env?: NodeJS.ProcessEnv; reaVersion?: string | null } = {}
 ): NodeRuntimeInfo {
   const baseEnv = opts.env ?? process.env;
-  const cacheKey = `${platform}:${baseEnv.PATH ?? baseEnv.Path ?? baseEnv.path ?? ""}:${baseEnv.PATHEXT ?? ""}:${process.execPath}`;
+  const targetRea = opts.reaVersion ?? REA_PINNED_VERSION;
+  const cacheKey = `${platform}:${targetRea}:${baseEnv.PATH ?? baseEnv.Path ?? baseEnv.path ?? ""}:${baseEnv.PATHEXT ?? ""}:${process.execPath}`;
   if (!opts.skipCache && cachedRuntime && cachedRuntime.key === cacheKey) return cachedRuntime.info;
 
   const probe = opts.probe ?? probeNodeVersion;
@@ -284,7 +292,7 @@ export function resolveNodeRuntime(
     candidates.push({ command: hit, env: cleanEnv, version: probe(hit, cleanEnv), source: "system" });
   }
   const hasEqualOrNewerSystem = !opts.probe && candidates.some(
-    (c) => isSupportedNodeVersion(c.version) && supportsNativeSqlite(c.version) && compareSemverDesc(c.version, process.versions.node) <= 0
+    (c) => isSupportedNodeVersion(c.version, targetRea) && supportsNativeSqlite(c.version) && compareSemverDesc(c.version, process.versions.node) <= 0
   );
   if (!hasEqualOrNewerSystem) {
     const electronEnv = { ...cleanEnv, ELECTRON_RUN_AS_NODE: "1" };
@@ -295,7 +303,7 @@ export function resolveNodeRuntime(
     }
   }
 
-  const supported = candidates.filter((c) => isSupportedNodeVersion(c.version));
+  const supported = candidates.filter((c) => isSupportedNodeVersion(c.version, targetRea));
   supported.sort((a, b) => {
     const sa = supportsNativeSqlite(a.version) ? 1 : 0;
     const sb = supportsNativeSqlite(b.version) ? 1 : 0;
@@ -326,7 +334,9 @@ export function resolveNodeRuntime(
       source: "none",
       supported: false,
       sqliteSupported: false,
-      error: `REA requires Node ^22.19.0, ^24.11.0, or >=26.0.0 (found: ${found || "none"}).`
+      error: requiresRea7Node(targetRea)
+        ? `REA ${targetRea} requires Node ^22.23.4, ^24.22.1, or >=26.12.1 (found: ${found || "none"}).`
+        : `REA requires Node ^22.19.0, ^24.11.0, or >=26.0.0 (found: ${found || "none"}).`
     };
   }
 
@@ -349,14 +359,14 @@ function findNpmCliJs(platform: NodeJS.Platform, env: NodeJS.ProcessEnv = proces
   return null;
 }
 
-/** Explicitly install rea-agents@6.5.0 into an isolated prefix under userData/rea-runtime. */
+/** Explicitly install pinned rea-agents into an isolated prefix under userData/rea-runtime. */
 export async function installManagedRea(
   userDataPath: string,
   version = REA_PINNED_VERSION,
   opts: { signal?: AbortSignal; timeoutMs?: number } = {}
 ): Promise<string> {
   if (opts.signal?.aborted) throw new Error("REA install cancelled.");
-  const runtime = resolveNodeRuntime();
+  const runtime = resolveNodeRuntime(process.platform, { reaVersion: version });
   if (!runtime.supported || !runtime.command) {
     throw new Error(runtime.error ?? "No supported Node.js runtime found.");
   }

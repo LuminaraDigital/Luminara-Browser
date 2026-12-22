@@ -19,6 +19,8 @@ interface ReaToolCatalogProps {
   onCategoryChange: (c: ReaCategory) => void;
   onAvailFilterChange: (f: ReaAvailFilter) => void;
   onSelectTool: (name: string) => void;
+  hasDiscoverTools?: boolean;
+  onDiscoverTools?: (query: string) => void;
 }
 
 export function ReaToolCatalog(props: ReaToolCatalogProps): React.JSX.Element {
@@ -95,9 +97,16 @@ export function ReaToolCatalog(props: ReaToolCatalogProps): React.JSX.Element {
       )}
       <div ref={listRef} className="rea-tool-list" role="listbox" aria-label="Available tools" tabIndex={0} onKeyDown={handleKeyDown}>
         {!props.hasAnyTools ? (
-          <p className="rea-muted-note">Connect REA to browse all 207 schema-driven tools.</p>
+          <p className="rea-muted-note">Connect REA to browse schema-driven reverse-engineering tools.</p>
         ) : props.tools.length === 0 ? (
-          <p className="rea-muted-note">No tools match this filter.</p>
+          <div className="rea-field">
+            <p className="rea-muted-note">No tools match this filter.</p>
+            {props.hasDiscoverTools && props.onDiscoverTools && props.query.trim() && (
+              <button type="button" className="btn-ghost rea-preset-btn" onClick={() => props.onDiscoverTools!(props.query.trim())}>
+                Discover cold tools for &ldquo;{props.query.trim()}&rdquo;
+              </button>
+            )}
+          </div>
         ) : (
           props.tools.map((tool) => {
             const av = props.availability[tool.name];
@@ -114,7 +123,10 @@ export function ReaToolCatalog(props: ReaToolCatalogProps): React.JSX.Element {
               >
                 <span className="rea-tool-item-head">
                   <span className="mono rea-tool-item-name">{tool.name}</span>
-                  {isUnavail && <span className="rea-type-tag">{av.reason === "target_required" ? "target" : "off"}</span>}
+                  <span className="rea-tool-item-tags">
+                    {tool.family && <span className="rea-type-tag">{tool.family}</span>}
+                    {isUnavail && <span className="rea-type-tag">{av.reason === "target_required" ? "target" : "off"}</span>}
+                  </span>
                 </span>
                 {tool.description && <span className="rea-tool-item-desc">{tool.description}</span>}
               </button>

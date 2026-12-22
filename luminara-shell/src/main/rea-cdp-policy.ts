@@ -2,7 +2,7 @@ import { scrubUrlQuery } from "./rea-redact";
 
 const PASSIVE_DOMAINS = [
   "Accessibility", "CacheStorage", "DOM", "DOMStorage", "Debugger",
-  "IndexedDB", "Network", "Page", "Profiler", "Runtime", "Storage"
+  "IndexedDB", "Network", "Page", "Performance", "Profiler", "Runtime", "Storage"
 ];
 
 export const PASSIVE_CDP_METHODS = new Set<string>([
@@ -18,8 +18,10 @@ export const PASSIVE_CDP_METHODS = new Set<string>([
   "Network.getResponseBody",
   "Page.captureScreenshot",
   "Page.getFrameTree",
+  "Page.getLayoutMetrics",
   "Page.getResourceTree",
   "Page.setLifecycleEventsEnabled",
+  "Performance.getMetrics",
   "Profiler.startPreciseCoverage",
   "Profiler.stopPreciseCoverage",
   "Profiler.takePreciseCoverage",
@@ -145,7 +147,11 @@ export function sanitizeCdpEvent(method: string, params: unknown): Record<string
   if (!method.startsWith("Network.")) return params;
   const copy: Record<string, unknown> = { ...params };
   if (isRecord(copy.request)) copy.request = scrubRequestObject(copy.request);
-  if (isRecord(copy.response)) copy.response = scrubResponseObject(copy.response);
+  if (isRecord(copy.response)) {
+    copy.response = method === "Network.webSocketFrameSent" || method === "Network.webSocketFrameReceived"
+      ? { ...copy.response, payloadData: copy.response.payloadData !== undefined ? "[REDACTED]" : copy.response.payloadData }
+      : scrubResponseObject(copy.response);
+  }
   if (isRecord(copy.redirectResponse)) copy.redirectResponse = scrubResponseObject(copy.redirectResponse);
   if (typeof copy.documentURL === "string") copy.documentURL = scrubUrlQuery(copy.documentURL);
   if (typeof copy.url === "string") copy.url = scrubUrlQuery(copy.url);

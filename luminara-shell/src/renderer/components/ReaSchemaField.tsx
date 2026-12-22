@@ -1,5 +1,5 @@
 import React from "react";
-import { isPathField, resolveSchemaRef, type ReaJsonSchema, type ReaPickMode } from "../../shared/rea";
+import { getSchemaLiteral, isPathField, resolveSchemaRef, type ReaJsonSchema, type ReaPickMode } from "../../shared/rea";
 
 export function unwrapNullableSchema(schema: ReaJsonSchema, root: ReaJsonSchema): ReaJsonSchema {
   const resolved = resolveSchemaRef(schema, root);
@@ -23,18 +23,19 @@ export function primarySchemaType(schema: ReaJsonSchema): string {
 function getUnionInfo(
   schema: ReaJsonSchema,
   root: ReaJsonSchema
-): { key: "kind" | "mode"; variants: Array<{ value: string; schema: ReaJsonSchema }> } | null {
+): { key: "kind" | "mode" | "action" | "operation" | "type"; variants: Array<{ value: string; schema: ReaJsonSchema }> } | null {
   const raw = schema.oneOf ?? schema.anyOf;
   if (!raw || raw.length === 0) return null;
-  for (const key of ["kind", "mode"] as const) {
+  for (const key of ["kind", "mode", "action", "operation", "type"] as const) {
     const out: Array<{ value: string; schema: ReaJsonSchema }> = [];
     for (const branch of raw) {
       const resolved = resolveSchemaRef(branch, root);
       const disc = resolved.properties?.[key];
       if (disc) {
         const discSchema = resolveSchemaRef(disc, root);
-        if (typeof discSchema.const === "string") {
-          out.push({ value: discSchema.const, schema: resolved });
+        const lit = getSchemaLiteral(discSchema);
+        if (typeof lit === "string") {
+          out.push({ value: lit, schema: resolved });
         }
       }
     }
@@ -65,11 +66,12 @@ export function ReaSchemaField(props: ReaSchemaFieldProps): React.JSX.Element {
   const fieldPath = props.pathPrefix ? `${props.pathPrefix}.${props.name}` : props.name;
   const id = `rea-f-${fieldPath}`;
 
-  if (schema.const !== undefined) {
+  const literalVal = getSchemaLiteral(schema);
+  if (literalVal !== undefined) {
     return (
       <div className="rea-field">
         <span className="rea-field-label mono">{props.name}</span>
-        <span className="pill mono">{String(schema.const)}</span>
+        <span className="pill mono">{String(literalVal)}</span>
       </div>
     );
   }
