@@ -1,10 +1,12 @@
 # Third-Party Notices
 
+Desktop IMAP and SMTP package versions, attributions and licenses are listed in [MAIL-NOTICES.txt](luminara-shell/MAIL-NOTICES.txt). Include these notices when redistributing the desktop build.
+
 Luminara Browser's clean-room Python Forge (`chromium-forge/`), Cloudflare edge worker (`cloudflare/`), and agent skill (`skills/luminara-browser/`) are licensed under the MIT License (see `LICENSE`).
 
 This repository includes upstream Quilt patch sets and build metadata from `ungoogled-software/ungoogled-chromium` and `ungoogled-software/ungoogled-chromium-windows` under the BSD 3-Clause License (and prebuilt portable binary bundles under `dist/.../App/` package upstream Chromium binaries governed by Chromium's BSD 3-Clause License and `chrome://credits`).
 
-Luminara Shell's optional **REA Inspector** integrates with the external `rea-agents` (`morluto/rea`, pinned version `6.5.0`) package over stdio MCP (installed only via explicit user action into an isolated `rea-runtime` folder or via the user's own local copy; MIT License).
+Luminara Shell's optional **REA Inspector** integrates with the external `rea-agents` (`morluto/rea`, pinned version `7.2.0`, backwards-compatible with `6.5.0`) package over stdio MCP (installed only via explicit user action into an isolated `rea-runtime` folder or via the user's own local copy; MIT License).
 
 ---
 

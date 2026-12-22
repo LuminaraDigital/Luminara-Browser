@@ -1,0 +1,190 @@
+{
+  "date": "2026-12-17T00:56:54.746Z",
+  "electron": "45.6.1",
+  "acquisitionMs": 55433.53,
+  "results": [
+    {
+      "page": "github.com/electron/electron",
+      "site": "GitHub",
+      "http": 200,
+      "readyMs": 5122.39,
+      "genericChars": 1400,
+      "captureMs": 15,
+      "result": "Captured",
+      "chars": 1400,
+      "links": 8,
+      "marker": true,
+      "totalMs": 5147.17
+    },
+    {
+      "page": "podcasts.apple.com/us/podcast/ted-talks-daily/id160904630",
+      "site": "Podcasts",
+      "http": 200,
+      "readyMs": 4849.38,
+      "genericChars": 1400,
+      "captureMs": 11.24,
+      "result": "Could not identify public content. Open a post, profile or results page.",
+      "chars": 0,
+      "links": 0,
+      "totalMs": 4869.93
+    },
+    {
+      "page": "www.youtube.com/@GitHub",
+      "site": "YouTube",
+      "http": 200,
+      "error": "ERR_ABORTED",
+      "result": "Navigation failed or timed out",
+      "totalMs": 2916.49
+    },
+    {
+      "page": "www.instagram.com/instagram/",
+      "site": "Instagram",
+      "http": 200,
+      "readyMs": 4158.75,
+      "genericChars": 1400,
+      "captureMs": 4.19,
+      "result": "Could not identify public content. Open a post, profile or results page.",
+      "chars": 0,
+      "links": 0,
+      "totalMs": 4165.79
+    },
+    {
+      "page": "x.com/github",
+      "site": "X",
+      "http": 200,
+      "readyMs": 4601.86,
+      "genericChars": 1400,
+      "captureMs": 12.35,
+      "result": "Could not identify public content. Open a post, profile or results page.",
+      "chars": 0,
+      "links": 0,
+      "totalMs": 7152.45
+    },
+    {
+      "page": "www.linkedin.com/company/github/",
+      "site": "LinkedIn",
+      "http": 200,
+      "readyMs": 4270.53,
+      "genericChars": 1400,
+      "captureMs": 312.36,
+      "result": "Could not identify public content. Open a post, profile or results page.",
+      "chars": 0,
+      "links": 0,
+      "totalMs": 6019.83
+    },
+    {
+      "page": "www.tiktok.com/@tiktok",
+      "site": "TikTok",
+      "http": 200,
+      "readyMs": 3803.78,
+      "genericChars": 94,
+      "captureMs": 12.82,
+      "result": "Captured",
+      "chars": 41,
+      "links": 0,
+      "marker": true,
+      "totalMs": 3823.29
+    },
+    {
+      "page": "www.douyin.com/search/music",
+      "site": "Douyin",
+      "http": 200,
+      "readyMs": 3789.82,
+      "genericChars": 134,
+      "captureMs": 10.6,
+      "result": "Sign in yourself to continue",
+      "chars": 0,
+      "links": 0,
+      "totalMs": 39776.05
+    },
+    {
+      "page": "www.xiaohongshu.com/search_result?keyword=music",
+      "site": "Xiaohongshu",
+      "http": 200,
+      "error": "ERR_ABORTED",
+      "readyMs": 5829.39,
+      "result": "Redirected",
+      "totalMs": 5829.44
+    },
+    {
+      "page": "weixin.sogou.com/weixin?type=2&query=music",
+      "site": "WeChat",
+      "http": 200,
+      "readyMs": 4463.53,
+      "genericChars": 0,
+      "captureMs": 4.27,
+      "result": "Could not identify public content. Open a post, profile or results page.",
+      "chars": 0,
+      "links": 0,
+      "totalMs": 4471.74
+    },
+    {
+      "page": "github.com/microsoft/vscode",
+      "site": "GitHub",
+      "http": 200,
+      "readyMs": 5195.64,
+      "genericChars": 1400,
+      "captureMs": 15.78,
+      "result": "Captured",
+      "chars": 1399,
+      "links": 8,
+      "marker": true,
+      "totalMs": 5220.3
+    },
+    {
+      "page": "github.com/nodejs/node",
+      "site": "GitHub",
+      "http": 200,
+      "readyMs": 5241.04,
+      "genericChars": 1400,
+      "captureMs": 14.13,
+      "result": "Source unavailable",
+      "chars": 0,
+      "links": 0,
+      "totalMs": 5263.04
+    }
+  ],
+  "records": 3,
+  "trials": [
+    {
+      "serial": 20.93,
+      "batch": 16.26
+    },
+    {
+      "batch": 15.04,
+      "serial": 18.97
+    },
+    {
+      "serial": 20.54,
+      "batch": 16.7
+    },
+    {
+      "batch": 15.41,
+      "serial": 19.08
+    },
+    {
+      "serial": 18.87,
+      "batch": 13.25
+    },
+    {
+      "batch": 17.16,
+      "serial": 17.15
+    },
+    {
+      "serial": 15.01,
+      "batch": 13.88
+    },
+    {
+      "batch": 17.69,
+      "serial": 23.08
+    },
+    {
+      "serial": 19.04,
+      "batch": 15.27
+    },
+    {
+      "batch": 13.43,
+      "serial": 19.85
+    }
+  ]
+}

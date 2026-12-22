@@ -1,0 +1,57 @@
+{
+  "date": "2026-12-17T01:33:42.436Z",
+  "electron": "45.6.1",
+  "acquisitionMs": 40639.22,
+  "results": [
+    {
+      "page": "www.youtube.com/watch?v=pBy1zgt0XPc",
+      "site": "YouTube",
+      "http": 200,
+      "error": "ERR_ABORTED",
+      "readyMs": 11176.25,
+      "captureMs": 3288.42,
+      "result": "No visible text loaded. Open the source tab and retry when ready",
+      "chars": 0,
+      "links": 0,
+      "totalMs": 14464.94
+    },
+    {
+      "page": "mp.weixin.qq.com/s/B_t2lQm2c_tXl_dlYhosdA",
+      "site": "WeChat",
+      "http": 200,
+      "readyMs": 19490.83,
+      "captureMs": 8.85,
+      "result": "Captured",
+      "chars": 1400,
+      "links": 0,
+      "marker": true,
+      "totalMs": 19503.2
+    },
+    {
+      "page": "mp.weixin.qq.com/s/-UdHuDpqJL4OeavoTOA9yQ",
+      "site": "WeChat",
+      "http": 200,
+      "result": "Navigation failed or timed out",
+      "totalMs": 16019.89,
+      "error": "ERR_FAILED"
+    },
+    {
+      "page": "www.youtube.com/@GitHub",
+      "site": "YouTube",
+      "http": 200,
+      "error": "ERR_ABORTED",
+      "readyMs": 20659.73,
+      "captureMs": 203.62,
+      "result": "Captured",
+      "chars": 186,
+      "links": 4,
+      "marker": true,
+      "totalMs": 20865.42
+    }
+  ],
+  "selection": [
+    "mp.weixin.qq.com/s/B_t2lQm2c_tXl_dlYhosdA",
+    "www.youtube.com/@GitHub"
+  ],
+  "trials": []
+}

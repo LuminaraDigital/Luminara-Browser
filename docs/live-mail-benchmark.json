@@ -1,0 +1,66 @@
+[
+  {
+    "mode": "full",
+    "date": "2026-12-17T01:00:36.965Z",
+    "timings": {
+      "seed": 3409,
+      "read": 11987,
+      "agent": 84,
+      "save": 0,
+      "request": 6,
+      "approveAndDispatch": 14771,
+      "verifyReceipt": 12830
+    },
+    "replayRejected": true,
+    "totalMs": 39683,
+    "verified": true
+  },
+  {
+    "mode": "cached",
+    "date": "2026-12-17T01:00:36.965Z",
+    "timings": {
+      "seed": 4011,
+      "read": 15698,
+      "agent": 27,
+      "save": 0,
+      "request": 1,
+      "approveAndDispatch": 16517,
+      "verifyReceipt": 12612
+    },
+    "replayRejected": true,
+    "totalMs": 44858,
+    "verified": true
+  },
+  {
+    "mode": "cached",
+    "date": "2026-12-17T01:00:36.965Z",
+    "timings": {
+      "seed": 4608,
+      "read": 11728,
+      "agent": 22,
+      "save": 0,
+      "request": 1,
+      "approveAndDispatch": 13395,
+      "verifyReceipt": 11565
+    },
+    "replayRejected": true,
+    "totalMs": 36713,
+    "verified": true
+  },
+  {
+    "mode": "full",
+    "date": "2026-12-17T01:00:36.965Z",
+    "timings": {
+      "seed": 3275,
+      "read": 12035,
+      "agent": 21,
+      "save": 0,
+      "request": 0,
+      "approveAndDispatch": 13953,
+      "verifyReceipt": 11742
+    },
+    "replayRejected": true,
+    "totalMs": 37753,
+    "verified": true
+  }
+]

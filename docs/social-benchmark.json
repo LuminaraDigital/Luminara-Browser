@@ -1,0 +1,526 @@
+{
+  "date": "2026-12-17T00:20:20.868Z",
+  "electron": "45.6.1",
+  "trials": [
+    {
+      "platform": "Instagram",
+      "layout": "plain",
+      "generic": {
+        "chars": 40,
+        "retained": true
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "Instagram",
+      "layout": "short navigation",
+      "generic": {
+        "chars": 262,
+        "retained": true
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "Instagram",
+      "layout": "long navigation",
+      "generic": {
+        "chars": 1400,
+        "retained": false
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "Instagram",
+      "layout": "unknown",
+      "generic": {
+        "chars": 40,
+        "retained": true
+      },
+      "focused": {
+        "chars": 0,
+        "retained": false
+      },
+      "gap": true
+    },
+    {
+      "platform": "X",
+      "layout": "plain",
+      "generic": {
+        "chars": 40,
+        "retained": true
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "X",
+      "layout": "short navigation",
+      "generic": {
+        "chars": 262,
+        "retained": true
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "X",
+      "layout": "long navigation",
+      "generic": {
+        "chars": 1400,
+        "retained": false
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "X",
+      "layout": "unknown",
+      "generic": {
+        "chars": 40,
+        "retained": true
+      },
+      "focused": {
+        "chars": 0,
+        "retained": false
+      },
+      "gap": true
+    },
+    {
+      "platform": "LinkedIn",
+      "layout": "plain",
+      "generic": {
+        "chars": 40,
+        "retained": true
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "LinkedIn",
+      "layout": "short navigation",
+      "generic": {
+        "chars": 262,
+        "retained": true
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "LinkedIn",
+      "layout": "long navigation",
+      "generic": {
+        "chars": 1400,
+        "retained": false
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "LinkedIn",
+      "layout": "unknown",
+      "generic": {
+        "chars": 40,
+        "retained": true
+      },
+      "focused": {
+        "chars": 0,
+        "retained": false
+      },
+      "gap": true
+    },
+    {
+      "platform": "TikTok",
+      "layout": "plain",
+      "generic": {
+        "chars": 40,
+        "retained": true
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "TikTok",
+      "layout": "short navigation",
+      "generic": {
+        "chars": 262,
+        "retained": true
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "TikTok",
+      "layout": "long navigation",
+      "generic": {
+        "chars": 1400,
+        "retained": false
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "TikTok",
+      "layout": "unknown",
+      "generic": {
+        "chars": 40,
+        "retained": true
+      },
+      "focused": {
+        "chars": 0,
+        "retained": false
+      },
+      "gap": true
+    },
+    {
+      "platform": "Douyin",
+      "layout": "plain",
+      "generic": {
+        "chars": 40,
+        "retained": true
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "Douyin",
+      "layout": "short navigation",
+      "generic": {
+        "chars": 262,
+        "retained": true
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "Douyin",
+      "layout": "long navigation",
+      "generic": {
+        "chars": 1400,
+        "retained": false
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "Douyin",
+      "layout": "unknown",
+      "generic": {
+        "chars": 40,
+        "retained": true
+      },
+      "focused": {
+        "chars": 0,
+        "retained": false
+      },
+      "gap": true
+    },
+    {
+      "platform": "Xiaohongshu",
+      "layout": "plain",
+      "generic": {
+        "chars": 40,
+        "retained": true
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "Xiaohongshu",
+      "layout": "short navigation",
+      "generic": {
+        "chars": 262,
+        "retained": true
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "Xiaohongshu",
+      "layout": "long navigation",
+      "generic": {
+        "chars": 1400,
+        "retained": false
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "Xiaohongshu",
+      "layout": "unknown",
+      "generic": {
+        "chars": 40,
+        "retained": true
+      },
+      "focused": {
+        "chars": 0,
+        "retained": false
+      },
+      "gap": true
+    },
+    {
+      "platform": "WeChat",
+      "layout": "plain",
+      "generic": {
+        "chars": 40,
+        "retained": true
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "WeChat",
+      "layout": "short navigation",
+      "generic": {
+        "chars": 262,
+        "retained": true
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "WeChat",
+      "layout": "long navigation",
+      "generic": {
+        "chars": 1400,
+        "retained": false
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "WeChat",
+      "layout": "unknown",
+      "generic": {
+        "chars": 40,
+        "retained": true
+      },
+      "focused": {
+        "chars": 0,
+        "retained": false
+      },
+      "gap": true
+    },
+    {
+      "platform": "YouTube",
+      "layout": "plain",
+      "generic": {
+        "chars": 40,
+        "retained": true
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "YouTube",
+      "layout": "short navigation",
+      "generic": {
+        "chars": 262,
+        "retained": true
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "YouTube",
+      "layout": "long navigation",
+      "generic": {
+        "chars": 1400,
+        "retained": false
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "YouTube",
+      "layout": "unknown",
+      "generic": {
+        "chars": 40,
+        "retained": true
+      },
+      "focused": {
+        "chars": 0,
+        "retained": false
+      },
+      "gap": true
+    },
+    {
+      "platform": "GitHub",
+      "layout": "plain",
+      "generic": {
+        "chars": 40,
+        "retained": true
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "GitHub",
+      "layout": "short navigation",
+      "generic": {
+        "chars": 262,
+        "retained": true
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "GitHub",
+      "layout": "long navigation",
+      "generic": {
+        "chars": 1400,
+        "retained": false
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "GitHub",
+      "layout": "unknown",
+      "generic": {
+        "chars": 40,
+        "retained": true
+      },
+      "focused": {
+        "chars": 0,
+        "retained": false
+      },
+      "gap": true
+    },
+    {
+      "platform": "Podcasts",
+      "layout": "plain",
+      "generic": {
+        "chars": 40,
+        "retained": true
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "Podcasts",
+      "layout": "short navigation",
+      "generic": {
+        "chars": 262,
+        "retained": true
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "Podcasts",
+      "layout": "long navigation",
+      "generic": {
+        "chars": 1400,
+        "retained": false
+      },
+      "focused": {
+        "chars": 27,
+        "retained": true
+      },
+      "gap": false
+    },
+    {
+      "platform": "Podcasts",
+      "layout": "unknown",
+      "generic": {
+        "chars": 40,
+        "retained": true
+      },
+      "focused": {
+        "chars": 0,
+        "retained": false
+      },
+      "gap": true
+    }
+  ]
+}

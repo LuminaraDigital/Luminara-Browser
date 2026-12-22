@@ -1,0 +1,64 @@
+.mail {
+  container-type: inline-size;
+}
+.mail-panes {
+  display: grid;
+  grid-template-columns: minmax(210px, 34%) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.mail .mail-list {
+  padding: 10px;
+  display: grid;
+  gap: 4px;
+  overflow: auto;
+  max-height: 64vh;
+}
+.mail-list button {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 12px;
+  color: var(--ink-primary);
+}
+.mail-list button:hover,
+.mail-list button[aria-current] {
+  background: var(--halo);
+}
+.mail-list button[aria-current] {
+  box-shadow: inset 3px 0 var(--accent-brand);
+}
+.mail-list button > * {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mail .mail-empty {
+  color: var(--ink-secondary);
+  text-align: center;
+  padding: 64px 16px;
+}
+.mail .mail-reader {
+  max-height: 68vh;
+  overflow: auto;
+}
+.mail h3 {
+  margin: 0;
+}
+.mail textarea {
+  resize: vertical;
+  user-select: text;
+}
+@container (max-width:660px) {
+  .mail-panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mail-empty,
+  .mail-panes.reading .mail-list {
+    display: none;
+  }
+  .mail .mail-reader {
+    max-height: none;
+  }
+}

@@ -1,0 +1,234 @@
+{
+  "date": "2026-12-17T01:02:58.047Z",
+  "electron": "45.6.1",
+  "acquisitionMs": 107243.52,
+  "results": [
+    {
+      "page": "github.com/electron/electron",
+      "site": "GitHub",
+      "http": 200,
+      "readyMs": 5087.79,
+      "genericChars": 1400,
+      "captureMs": 12.77,
+      "result": "Captured",
+      "chars": 1400,
+      "links": 8,
+      "marker": true,
+      "totalMs": 5143.12
+    },
+    {
+      "page": "podcasts.apple.com/us/podcast/ted-talks-daily/id160904630",
+      "site": "Podcasts",
+      "http": 200,
+      "readyMs": 4837.71,
+      "genericChars": 1400,
+      "captureMs": 17.9,
+      "result": "Captured",
+      "chars": 446,
+      "links": 8,
+      "marker": true,
+      "totalMs": 4876.94
+    },
+    {
+      "page": "www.youtube.com/@GitHub",
+      "site": "YouTube",
+      "http": 200,
+      "error": "ERR_ABORTED",
+      "readyMs": 6766.87,
+      "genericChars": 0,
+      "captureMs": 45.01,
+      "result": "Could not identify public content. Open a post, profile or results page.",
+      "chars": 0,
+      "links": 0,
+      "totalMs": 6815.85
+    },
+    {
+      "page": "www.instagram.com/instagram/",
+      "site": "Instagram",
+      "http": 200,
+      "readyMs": 4249.16,
+      "genericChars": 1400,
+      "captureMs": 4.42,
+      "result": "Page hidden behind a prompt. Review the source tab and retry",
+      "chars": 0,
+      "links": 0,
+      "totalMs": 4256.89
+    },
+    {
+      "page": "x.com/github",
+      "site": "X",
+      "http": 200,
+      "readyMs": 3734.09,
+      "genericChars": 1400,
+      "captureMs": 68.52,
+      "result": "Captured",
+      "chars": 160,
+      "links": 7,
+      "marker": false,
+      "totalMs": 8214.92
+    },
+    {
+      "page": "www.linkedin.com/company/github/",
+      "site": "LinkedIn",
+      "http": 200,
+      "readyMs": 4768.68,
+      "genericChars": 1400,
+      "captureMs": 4.3,
+      "result": "Page hidden behind a prompt. Review the source tab and retry",
+      "chars": 0,
+      "links": 0,
+      "totalMs": 4777.01
+    },
+    {
+      "page": "www.tiktok.com/@tiktok",
+      "site": "TikTok",
+      "http": 200,
+      "readyMs": 3188.34,
+      "genericChars": 94,
+      "captureMs": 7.79,
+      "result": "Captured",
+      "chars": 41,
+      "links": 0,
+      "marker": true,
+      "totalMs": 4058.07
+    },
+    {
+      "page": "www.douyin.com/search/music",
+      "site": "Douyin",
+      "http": 200,
+      "readyMs": 3575.63,
+      "genericChars": 134,
+      "captureMs": 8.29,
+      "result": "Sign in yourself to continue",
+      "chars": 0,
+      "links": 0,
+      "totalMs": 89317.35
+    },
+    {
+      "page": "www.xiaohongshu.com/search_result?keyword=music",
+      "site": "Xiaohongshu",
+      "http": 200,
+      "error": "ERR_ABORTED",
+      "readyMs": 6426.89,
+      "result": "Redirected",
+      "totalMs": 6426.95
+    },
+    {
+      "page": "weixin.sogou.com/weixin?type=2&query=music",
+      "site": "WeChat",
+      "http": 200,
+      "readyMs": 3504.81,
+      "genericChars": 0,
+      "captureMs": 4.96,
+      "result": "Could not identify public content. Open a post, profile or results page.",
+      "chars": 0,
+      "links": 0,
+      "totalMs": 3513.08
+    },
+    {
+      "page": "github.com/microsoft/vscode",
+      "site": "GitHub",
+      "http": 200,
+      "readyMs": 4698.53,
+      "genericChars": 1400,
+      "captureMs": 15.48,
+      "result": "Captured",
+      "chars": 1399,
+      "links": 8,
+      "marker": true,
+      "totalMs": 4721.15
+    },
+    {
+      "page": "github.com/nodejs/node",
+      "site": "GitHub",
+      "http": 200,
+      "readyMs": 4677.3,
+      "genericChars": 1400,
+      "captureMs": 15.63,
+      "result": "Captured",
+      "chars": 1366,
+      "links": 0,
+      "marker": true,
+      "totalMs": 4701.61
+    }
+  ],
+  "selection": [
+    "podcasts.apple.com/us/podcast/ted-talks-daily/id160904630",
+    "github.com/electron/electron",
+    "www.tiktok.com/@tiktok",
+    "github.com/microsoft/vscode",
+    "github.com/nodejs/node"
+  ],
+  "trials": [
+    {
+      "serialReadMs": 32.05,
+      "serial": 60.62,
+      "batchReadMs": 26.17,
+      "batch": 42.15,
+      "equal": true
+    },
+    {
+      "batchReadMs": 23.41,
+      "batch": 43.87,
+      "serialReadMs": 35.02,
+      "serial": 60.29,
+      "equal": true
+    },
+    {
+      "serialReadMs": 31.39,
+      "serial": 61.4,
+      "batchReadMs": 28.13,
+      "batch": 48.31,
+      "equal": true
+    },
+    {
+      "batchReadMs": 26.54,
+      "batch": 44.53,
+      "serialReadMs": 30.24,
+      "serial": 54.59,
+      "equal": true
+    },
+    {
+      "serialReadMs": 32.34,
+      "serial": 58.55,
+      "batchReadMs": 25.44,
+      "batch": 43.14,
+      "equal": true
+    },
+    {
+      "batchReadMs": 28.1,
+      "batch": 45.27,
+      "serialReadMs": 31.96,
+      "serial": 55.69,
+      "equal": true
+    },
+    {
+      "serialReadMs": 36.7,
+      "serial": 66.02,
+      "batchReadMs": 25.12,
+      "batch": 39.53,
+      "equal": true
+    },
+    {
+      "batchReadMs": 27.9,
+      "batch": 47.13,
+      "serialReadMs": 37.27,
+      "serial": 64.6,
+      "equal": true
+    },
+    {
+      "serialReadMs": 32.93,
+      "serial": 55.13,
+      "batchReadMs": 28.91,
+      "batch": 45.45,
+      "equal": true
+    },
+    {
+      "batchReadMs": 26.32,
+      "batch": 41.8,
+      "serialReadMs": 32.19,
+      "serial": 53.89,
+      "equal": true
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+[
+  {
+    "mode": "reconnect",
+    "date": "2026-12-17T01:28:59.857Z",
+    "timings": {
+      "seed": 3364,
+      "read": 11789,
+      "agent": 63,
+      "save": 0,
+      "request": 2,
+      "approveAndDispatch": 13999,
+      "verifyReceipt": 11607
+    },
+    "replayRejected": true,
+    "totalMs": 37466,
+    "verified": true
+  },
+  {
+    "mode": "reuse",
+    "date": "2026-12-17T01:28:59.857Z",
+    "timings": {
+      "seed": 3322,
+      "read": 11567,
+      "agent": 17,
+      "save": 0,
+      "request": 1,
+      "approveAndDispatch": 7881,
+      "verifyReceipt": 5934
+    },
+    "replayRejected": true,
+    "totalMs": 25403,
+    "verified": true
+  },
+  {
+    "mode": "reuse",
+    "date": "2026-12-17T01:28:59.857Z",
+    "timings": {
+      "seed": 3312,
+      "read": 12112,
+      "agent": 22,
+      "save": 0,
+      "request": 1,
+      "approveAndDispatch": 9074,
+      "verifyReceipt": 10508
+    },
+    "replayRejected": true,
+    "totalMs": 31719,
+    "verified": true
+  },
+  {
+    "mode": "reconnect",
+    "date": "2026-12-17T01:28:59.857Z",
+    "timings": {
+      "seed": 4397,
+      "read": 11427,
+      "agent": 13,
+      "save": 0,
+      "request": 0,
+      "approveAndDispatch": 13370,
+      "verifyReceipt": 11575
+    },
+    "replayRejected": true,
+    "totalMs": 36387,
+    "verified": true
+  }
+]

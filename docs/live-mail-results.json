@@ -1,0 +1,15 @@
+{
+  "date": "2026-12-17T00:58:02.338Z",
+  "timings": {
+    "provision": 1112,
+    "seed": 4330,
+    "connect": 12413,
+    "save": 0,
+    "request": 2,
+    "approveAndDispatch": 14106,
+    "verifyReceipt": 12087
+  },
+  "replayRejected": true,
+  "totalMs": 38611,
+  "verified": true
+}

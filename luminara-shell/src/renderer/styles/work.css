@@ -1,0 +1,67 @@
+.work {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.work summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.work fieldset,
+.work article {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.work fieldset {
+  margin: 12px 0;
+}
+.work .field-input {
+  width: 100%;
+  min-width: 0;
+}
+.work article {
+  padding: 16px 0;
+  border-top: 1px solid var(--hairline);
+}
+.work small,
+.work [role="status"] {
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+.work p {
+  margin: 0;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.work-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.work-options {
+  max-height: 160px;
+  overflow: auto;
+  display: grid;
+  gap: 6px;
+}
+.work-options input {
+  margin-right: 8px;
+  accent-color: var(--accent-brand);
+}
+.work button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.work button:focus-visible {
+  outline: 2px solid var(--accent-brand);
+}
+.work button:disabled {
+  opacity: 0.55;
+}

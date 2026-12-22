@@ -1,0 +1,145 @@
+{
+  "date": "2026-12-17T00:12:14.528Z",
+  "trials": [
+    {
+      "added": 0,
+      "cached": 21.957000000000107,
+      "cachedFetches": 0,
+      "full": 50.06619999999998,
+      "fullFetches": 6
+    },
+    {
+      "added": 0,
+      "full": 49.588399999999865,
+      "fullFetches": 6,
+      "cached": 17.944300000000112,
+      "cachedFetches": 0
+    },
+    {
+      "added": 0,
+      "cached": 16.903699999999844,
+      "cachedFetches": 0,
+      "full": 47.65689999999995,
+      "fullFetches": 6
+    },
+    {
+      "added": 0,
+      "full": 43.4563999999998,
+      "fullFetches": 6,
+      "cached": 17.429000000000087,
+      "cachedFetches": 0
+    },
+    {
+      "added": 0,
+      "cached": 16.335199999999986,
+      "cachedFetches": 0,
+      "full": 41.082800000000134,
+      "fullFetches": 6
+    },
+    {
+      "added": 0,
+      "full": 50.93910000000005,
+      "fullFetches": 6,
+      "cached": 17.141099999999824,
+      "cachedFetches": 0
+    },
+    {
+      "added": 0,
+      "cached": 21.207499999999982,
+      "cachedFetches": 0,
+      "full": 50.753200000000106,
+      "fullFetches": 6
+    },
+    {
+      "added": 0,
+      "full": 42.52579999999989,
+      "fullFetches": 6,
+      "cached": 18.965299999999843,
+      "cachedFetches": 0
+    },
+    {
+      "added": 0,
+      "cached": 16.16969999999992,
+      "cachedFetches": 0,
+      "full": 42.485899999999674,
+      "fullFetches": 6
+    },
+    {
+      "added": 0,
+      "full": 40.89879999999994,
+      "fullFetches": 6,
+      "cached": 17.89519999999993,
+      "cachedFetches": 0
+    },
+    {
+      "added": 5,
+      "cached": 18.928699999999935,
+      "cachedFetches": 2,
+      "full": 65.57229999999981,
+      "fullFetches": 6
+    },
+    {
+      "added": 5,
+      "full": 48.69909999999982,
+      "fullFetches": 6,
+      "cached": 18.925000000000182,
+      "cachedFetches": 2
+    },
+    {
+      "added": 5,
+      "cached": 19.728599999999915,
+      "cachedFetches": 2,
+      "full": 44.86329999999998,
+      "fullFetches": 6
+    },
+    {
+      "added": 5,
+      "full": 46.214400000000296,
+      "fullFetches": 6,
+      "cached": 17.72539999999981,
+      "cachedFetches": 2
+    },
+    {
+      "added": 5,
+      "cached": 17.273599999999988,
+      "cachedFetches": 2,
+      "full": 41.308500000000095,
+      "fullFetches": 6
+    },
+    {
+      "added": 5,
+      "full": 39.178100000000086,
+      "fullFetches": 6,
+      "cached": 17.530299999999897,
+      "cachedFetches": 2
+    },
+    {
+      "added": 5,
+      "cached": 18.88020000000006,
+      "cachedFetches": 2,
+      "full": 45.572999999999865,
+      "fullFetches": 6
+    },
+    {
+      "added": 5,
+      "full": 42.33510000000024,
+      "fullFetches": 6,
+      "cached": 19.81959999999981,
+      "cachedFetches": 2
+    },
+    {
+      "added": 5,
+      "cached": 21.496300000000247,
+      "cachedFetches": 2,
+      "full": 42.50779999999986,
+      "fullFetches": 6
+    },
+    {
+      "added": 5,
+      "full": 42.104499999999916,
+      "fullFetches": 6,
+      "cached": 17.16339999999991,
+      "cachedFetches": 2
+    }
+  ]
+}

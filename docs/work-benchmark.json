@@ -1,0 +1,628 @@
+{
+  "date": "2026-12-17T00:12:34.953Z",
+  "node": "v24.15.0",
+  "platform": "win32",
+  "arch": "x64",
+  "summary": {
+    "search-1": {
+      "before": {
+        "medianMs": 3.2785500000001093,
+        "p95Ms": 5.929300000000012
+      },
+      "after": {
+        "medianMs": 3.7807000000000244,
+        "p95Ms": 5.629899999999907
+      },
+      "medianRatio": 0.9740732532293143,
+      "wins": 5
+    },
+    "search-13": {
+      "before": {
+        "medianMs": 42.87914999999987,
+        "p95Ms": 54.25450000000001
+      },
+      "after": {
+        "medianMs": 8.11580000000015,
+        "p95Ms": 16.245499999999993
+      },
+      "medianRatio": 4.817101806951681,
+      "wins": 10
+    },
+    "imap-0": {
+      "before": {
+        "medianMs": 4.530200000000036,
+        "p95Ms": 5.491199999999935
+      },
+      "after": {
+        "medianMs": 2.6360499999999547,
+        "p95Ms": 3.259900000000016
+      },
+      "medianRatio": 1.6551556274659793,
+      "wins": 10,
+      "fullCommands": 29,
+      "incrementalCommands": 3
+    },
+    "imap-5": {
+      "before": {
+        "medianMs": 4.701400000000035,
+        "p95Ms": 6.167500000000018
+      },
+      "after": {
+        "medianMs": 2.682749999999942,
+        "p95Ms": 4.663000000000011
+      },
+      "medianRatio": 1.8684216733712469,
+      "wins": 9,
+      "fullCommands": 29,
+      "incrementalCommands": 5
+    },
+    "imap-500": {
+      "before": {
+        "medianMs": 4.555550000000039,
+        "p95Ms": 6.657000000000153
+      },
+      "after": {
+        "medianMs": 4.929750000000013,
+        "p95Ms": 7.436499999999796
+      },
+      "medianRatio": 0.9780276455372906,
+      "wins": 5,
+      "fullCommands": 29,
+      "incrementalCommands": 29
+    },
+    "mcp-20": {
+      "before": {
+        "medianMs": 28.401749999999993,
+        "p95Ms": 31.66449999999986
+      },
+      "after": {
+        "medianMs": 1.8737499999999727,
+        "p95Ms": 7.625600000000304
+      },
+      "medianRatio": 15.134997592139595,
+      "wins": 10
+    }
+  },
+  "trials": [
+    {
+      "name": "search-1",
+      "seed": 0,
+      "before": 5.658199999999852,
+      "after": 3.777699999999868,
+      "ratio": 1.4977896603753738,
+      "output": "5f235641b47edcbdadbf563552aeaef79cc7d85c9e4cb46160b637fe52676161"
+    },
+    {
+      "name": "search-13",
+      "seed": 0,
+      "before": 49.91949999999997,
+      "after": 8.072800000000143,
+      "ratio": 6.183666138142787,
+      "output": "4afdf0b2ac728bf23dcf92e3ae16e69ca9cf6e23e9178d1b012c08a744e419c2"
+    },
+    {
+      "name": "imap-0",
+      "seed": 0,
+      "before": 5.491199999999935,
+      "after": 2.695899999999938,
+      "ratio": 2.036870803813221,
+      "output": "a41324315dda22eb8087d24dc3e5ca5299c5b1db507d7b544a94d06e9a234d6f",
+      "fullCommands": 29,
+      "incrementalCommands": 3
+    },
+    {
+      "name": "imap-5",
+      "seed": 0,
+      "before": 5.280899999999974,
+      "after": 2.62480000000005,
+      "ratio": 2.01192471807371,
+      "output": "25f51452498b6d3b87e5b276a536033e40fc12888153cdf12292a9c990267b76",
+      "fullCommands": 29,
+      "incrementalCommands": 5
+    },
+    {
+      "name": "imap-500",
+      "seed": 0,
+      "before": 5.4874999999999545,
+      "after": 5.037800000000061,
+      "ratio": 1.0892651554249648,
+      "output": "57826be275393a24780d94046d8ed169d8fca6a3878b8597cb427a5bed98d65c",
+      "fullCommands": 29,
+      "incrementalCommands": 29
+    },
+    {
+      "name": "search-1",
+      "seed": 1,
+      "before": 5.154800000000023,
+      "after": 3.783700000000181,
+      "ratio": 1.3623701667679193,
+      "output": "5f235641b47edcbdadbf563552aeaef79cc7d85c9e4cb46160b637fe52676161"
+    },
+    {
+      "name": "search-13",
+      "seed": 1,
+      "before": 54.25450000000001,
+      "after": 16.245499999999993,
+      "ratio": 3.3396632913729976,
+      "output": "b266274863c4015ab7d700d739217ed2855a66643c4fb4e659a54fbafa3dff11"
+    },
+    {
+      "name": "imap-0",
+      "seed": 1,
+      "before": 4.942600000000084,
+      "after": 2.883600000000115,
+      "ratio": 1.7140380080454596,
+      "output": "77d3ae3d5eeb879b87ba17154b4ebd6ab19afeed86c84e48a8672ace67f007db",
+      "fullCommands": 29,
+      "incrementalCommands": 3
+    },
+    {
+      "name": "imap-5",
+      "seed": 1,
+      "before": 4.783699999999953,
+      "after": 3.109100000000126,
+      "ratio": 1.5386124601974076,
+      "output": "d917957ad79b8cfb1f0b9d122398bb0b8012abe66b09667fcc6eefeefacfc036",
+      "fullCommands": 29,
+      "incrementalCommands": 5
+    },
+    {
+      "name": "imap-500",
+      "seed": 1,
+      "before": 4.064799999999877,
+      "after": 4.821699999999964,
+      "ratio": 0.8430221706037098,
+      "output": "6cc392672f6cf8564050aa361a8c5e8a799aff435e7e6b7220f57485846ad6e5",
+      "fullCommands": 29,
+      "incrementalCommands": 29
+    },
+    {
+      "name": "search-1",
+      "seed": 2,
+      "before": 5.929300000000012,
+      "after": 3.3660999999999603,
+      "ratio": 1.7614747036630172,
+      "output": "5f235641b47edcbdadbf563552aeaef79cc7d85c9e4cb46160b637fe52676161"
+    },
+    {
+      "name": "search-13",
+      "seed": 2,
+      "before": 50.715400000000045,
+      "after": 7.832100000000082,
+      "ratio": 6.475325902376056,
+      "output": "afd9c63468b0f07ebc00d8bcf05a435e9cee67d461334e19889cd5e4842d2457"
+    },
+    {
+      "name": "imap-0",
+      "seed": 2,
+      "before": 4.70880000000011,
+      "after": 3.259900000000016,
+      "ratio": 1.4444614865486938,
+      "output": "3a4e9c60fe5d989bc07192c96791dba447673f3856ba93dfc40723e8968d86b1",
+      "fullCommands": 29,
+      "incrementalCommands": 3
+    },
+    {
+      "name": "imap-5",
+      "seed": 2,
+      "before": 4.619100000000117,
+      "after": 2.5026000000000295,
+      "ratio": 1.8457204507312643,
+      "output": "20cd16c1a28c74c9558fe48bac2204042134b8833c4d754038f3103ad5cd9df5",
+      "fullCommands": 29,
+      "incrementalCommands": 5
+    },
+    {
+      "name": "imap-500",
+      "seed": 2,
+      "before": 6.024699999999939,
+      "after": 4.6155999999998585,
+      "ratio": 1.3052907530982156,
+      "output": "b40eaccd520ececc12f6028ec0ccdbf9ef518d64c9cc5049378870521244c24c",
+      "fullCommands": 29,
+      "incrementalCommands": 29
+    },
+    {
+      "name": "search-1",
+      "seed": 3,
+      "before": 3.2889999999999873,
+      "after": 5.1585999999999785,
+      "ratio": 0.6375760865351066,
+      "output": "5f235641b47edcbdadbf563552aeaef79cc7d85c9e4cb46160b637fe52676161"
+    },
+    {
+      "name": "search-13",
+      "seed": 3,
+      "before": 45.80769999999984,
+      "after": 8.189499999999953,
+      "ratio": 5.593467244642543,
+      "output": "f31d7bb6de69dd156423849d4f628c8c9003d7836d4da062100834f7edb42112"
+    },
+    {
+      "name": "imap-0",
+      "seed": 3,
+      "before": 4.351599999999962,
+      "after": 2.9628999999999905,
+      "ratio": 1.46869620979445,
+      "output": "da31e053800f46af15f39fd95633c9b7ee1430f011b4beb967a0f60d21adf610",
+      "fullCommands": 29,
+      "incrementalCommands": 3
+    },
+    {
+      "name": "imap-5",
+      "seed": 3,
+      "before": 4.3115999999999985,
+      "after": 3.428000000000111,
+      "ratio": 1.2577596266043929,
+      "output": "4af8fadfbc7262769127ebb48093e30f78c83c3ba74d334e620631d9815da698",
+      "fullCommands": 29,
+      "incrementalCommands": 5
+    },
+    {
+      "name": "imap-500",
+      "seed": 3,
+      "before": 4.124400000000151,
+      "after": 4.4909999999999854,
+      "ratio": 0.9183700734803304,
+      "output": "6316568cd4c6bc3eb2fe24345d77f50e4c3504b2ba17f93ba30aa1c0d880003f",
+      "fullCommands": 29,
+      "incrementalCommands": 29
+    },
+    {
+      "name": "search-1",
+      "seed": 4,
+      "before": 3.2964999999999236,
+      "after": 3.2933000000000447,
+      "ratio": 1.0009716697537057,
+      "output": "5f235641b47edcbdadbf563552aeaef79cc7d85c9e4cb46160b637fe52676161"
+    },
+    {
+      "name": "search-13",
+      "seed": 4,
+      "before": 42.553699999999935,
+      "after": 9.25480000000016,
+      "ratio": 4.598014003544021,
+      "output": "c752a7b48e10ceb9d286812c108b0ba831a2f188161eaee50df5db2c3df6aa2a"
+    },
+    {
+      "name": "imap-0",
+      "seed": 4,
+      "before": 5.3396000000000186,
+      "after": 2.5151999999998225,
+      "ratio": 2.122932569974712,
+      "output": "a032f4ee4dc08d1b1472b59d621b8e4aae28c2f7eb5098ba7b70f26aa3d74247",
+      "fullCommands": 29,
+      "incrementalCommands": 3
+    },
+    {
+      "name": "imap-5",
+      "seed": 4,
+      "before": 6.167500000000018,
+      "after": 2.793100000000095,
+      "ratio": 2.208120010024635,
+      "output": "c6952cbae312b2ba8bc6dfdf67d80c38fd39ee9f6ce21c7ed176a702997ed64c",
+      "fullCommands": 29,
+      "incrementalCommands": 5
+    },
+    {
+      "name": "imap-500",
+      "seed": 4,
+      "before": 4.654199999999946,
+      "after": 5.220399999999927,
+      "ratio": 0.8915408780936348,
+      "output": "a8c6e3aef12e7f22f23709354dc4fa5341c1ebaabc9e44160454da2e462f3d56",
+      "fullCommands": 29,
+      "incrementalCommands": 29
+    },
+    {
+      "name": "search-1",
+      "seed": 5,
+      "before": 2.504699999999957,
+      "after": 4.02599999999984,
+      "ratio": 0.6221311475409976,
+      "output": "5f235641b47edcbdadbf563552aeaef79cc7d85c9e4cb46160b637fe52676161"
+    },
+    {
+      "name": "search-13",
+      "seed": 5,
+      "before": 43.2045999999998,
+      "after": 8.802200000000084,
+      "ratio": 4.908386539728634,
+      "output": "4afdf0b2ac728bf23dcf92e3ae16e69ca9cf6e23e9178d1b012c08a744e419c2"
+    },
+    {
+      "name": "imap-0",
+      "seed": 5,
+      "before": 3.8339999999998327,
+      "after": 2.2745999999997366,
+      "ratio": 1.6855710894224376,
+      "output": "25f51452498b6d3b87e5b276a536033e40fc12888153cdf12292a9c990267b76",
+      "fullCommands": 29,
+      "incrementalCommands": 3
+    },
+    {
+      "name": "imap-5",
+      "seed": 5,
+      "before": 5.802700000000186,
+      "after": 2.7406999999998334,
+      "ratio": 2.1172328237313605,
+      "output": "2c429e75537a5dcb2a0031a49e823966a40a359d105ebe757b6faa0de42ee6c9",
+      "fullCommands": 29,
+      "incrementalCommands": 5
+    },
+    {
+      "name": "imap-500",
+      "seed": 5,
+      "before": 4.447000000000116,
+      "after": 4.285499999999956,
+      "ratio": 1.0376852175942508,
+      "output": "00f0b2d26beeaacd8d337bd933174fa0f737cc4c2aa552eac6bc41298d332c17",
+      "fullCommands": 29,
+      "incrementalCommands": 29
+    },
+    {
+      "name": "search-1",
+      "seed": 6,
+      "before": 3.2681000000002314,
+      "after": 3.1899999999996,
+      "ratio": 1.0244827586208907,
+      "output": "5f235641b47edcbdadbf563552aeaef79cc7d85c9e4cb46160b637fe52676161"
+    },
+    {
+      "name": "search-13",
+      "seed": 6,
+      "before": 39.58549999999968,
+      "after": 7.709399999999732,
+      "ratio": 5.134705683970355,
+      "output": "b266274863c4015ab7d700d739217ed2855a66643c4fb4e659a54fbafa3dff11"
+    },
+    {
+      "name": "imap-0",
+      "seed": 6,
+      "before": 4.870199999999841,
+      "after": 2.350300000000061,
+      "ratio": 2.0721610007231903,
+      "output": "d917957ad79b8cfb1f0b9d122398bb0b8012abe66b09667fcc6eefeefacfc036",
+      "fullCommands": 29,
+      "incrementalCommands": 3
+    },
+    {
+      "name": "imap-5",
+      "seed": 6,
+      "before": 4.297399999999925,
+      "after": 4.663000000000011,
+      "ratio": 0.9215955393523301,
+      "output": "4ba5c0a096fd3615f7af6937b694ce0f699db100b462a8a2e10badea85f30d50",
+      "fullCommands": 29,
+      "incrementalCommands": 5
+    },
+    {
+      "name": "imap-500",
+      "seed": 6,
+      "before": 6.460399999999936,
+      "after": 5.243199999999888,
+      "ratio": 1.2321483063777987,
+      "output": "f6ad005509668d4cd3f8d1eebdff9e8294e49d13e15d4f6a08cffe948440633f",
+      "fullCommands": 29,
+      "incrementalCommands": 29
+    },
+    {
+      "name": "search-1",
+      "seed": 7,
+      "before": 2.669800000000123,
+      "after": 5.629899999999907,
+      "ratio": 0.47421801452959506,
+      "output": "5f235641b47edcbdadbf563552aeaef79cc7d85c9e4cb46160b637fe52676161"
+    },
+    {
+      "name": "search-13",
+      "seed": 7,
+      "before": 36.722299999999905,
+      "after": 8.158800000000156,
+      "ratio": 4.500943766240035,
+      "output": "afd9c63468b0f07ebc00d8bcf05a435e9cee67d461334e19889cd5e4842d2457"
+    },
+    {
+      "name": "imap-0",
+      "seed": 7,
+      "before": 3.936999999999898,
+      "after": 2.5761999999999716,
+      "ratio": 1.5282198587065994,
+      "output": "20cd16c1a28c74c9558fe48bac2204042134b8833c4d754038f3103ad5cd9df5",
+      "fullCommands": 29,
+      "incrementalCommands": 3
+    },
+    {
+      "name": "imap-5",
+      "seed": 7,
+      "before": 5.920999999999822,
+      "after": 2.2424000000000888,
+      "ratio": 2.6404744916159415,
+      "output": "f1b1ca4bdf5ed583c0a907dcd4be0442af8f17d1b3ad43069175186178537c89",
+      "fullCommands": 29,
+      "incrementalCommands": 5
+    },
+    {
+      "name": "imap-500",
+      "seed": 7,
+      "before": 4.456900000000132,
+      "after": 7.436499999999796,
+      "ratio": 0.5993276406912196,
+      "output": "c822482dfdc4b187b952ae094aca619fd9c31e58cc7f78b7e8ed51c7b132f740",
+      "fullCommands": 29,
+      "incrementalCommands": 29
+    },
+    {
+      "name": "search-1",
+      "seed": 8,
+      "before": 2.98720000000003,
+      "after": 3.1538000000000466,
+      "ratio": 0.9471748367049229,
+      "output": "5f235641b47edcbdadbf563552aeaef79cc7d85c9e4cb46160b637fe52676161"
+    },
+    {
+      "name": "search-13",
+      "seed": 8,
+      "before": 34.92039999999997,
+      "after": 7.659200000000055,
+      "ratio": 4.559275120116947,
+      "output": "f31d7bb6de69dd156423849d4f628c8c9003d7836d4da062100834f7edb42112"
+    },
+    {
+      "name": "imap-0",
+      "seed": 8,
+      "before": 4.142599999999675,
+      "after": 2.54970000000003,
+      "ratio": 1.6247401655095213,
+      "output": "4af8fadfbc7262769127ebb48093e30f78c83c3ba74d334e620631d9815da698",
+      "fullCommands": 29,
+      "incrementalCommands": 3
+    },
+    {
+      "name": "imap-5",
+      "seed": 8,
+      "before": 3.8536999999996624,
+      "after": 2.3782000000001062,
+      "ratio": 1.620427213859007,
+      "output": "b1c8c48d8c31520e5a59a9bc745eb866e9dff6693e4c3e0aeedfd2582d9157c5",
+      "fullCommands": 29,
+      "incrementalCommands": 5
+    },
+    {
+      "name": "imap-500",
+      "seed": 8,
+      "before": 3.942800000000261,
+      "after": 5.377100000000155,
+      "ratio": 0.7332577039668497,
+      "output": "f230ea05eb920fdec6053749a03f124c6395e9a292fa8c93c1986387c26c165f",
+      "fullCommands": 29,
+      "incrementalCommands": 29
+    },
+    {
+      "name": "search-1",
+      "seed": 9,
+      "before": 2.1907999999998538,
+      "after": 3.786399999999958,
+      "ratio": 0.5785970843016792,
+      "output": "5f235641b47edcbdadbf563552aeaef79cc7d85c9e4cb46160b637fe52676161"
+    },
+    {
+      "name": "search-13",
+      "seed": 9,
+      "before": 34.44270000000006,
+      "after": 7.288199999999961,
+      "ratio": 4.725817074174727,
+      "output": "c752a7b48e10ceb9d286812c108b0ba831a2f188161eaee50df5db2c3df6aa2a"
+    },
+    {
+      "name": "imap-0",
+      "seed": 9,
+      "before": 3.8582000000001244,
+      "after": 2.8730000000000473,
+      "ratio": 1.3429168116951133,
+      "output": "c6952cbae312b2ba8bc6dfdf67d80c38fd39ee9f6ce21c7ed176a702997ed64c",
+      "fullCommands": 29,
+      "incrementalCommands": 3
+    },
+    {
+      "name": "imap-5",
+      "seed": 9,
+      "before": 4.1008999999999105,
+      "after": 2.168499999999767,
+      "ratio": 1.8911228960112294,
+      "output": "7a4803d2c331712ca813ecc3eae8dc209c3a5284e4bab6d77803abbd23891ab5",
+      "fullCommands": 29,
+      "incrementalCommands": 5
+    },
+    {
+      "name": "imap-500",
+      "seed": 9,
+      "before": 6.657000000000153,
+      "after": 4.324500000000171,
+      "ratio": 1.539368713146003,
+      "output": "c746c319e31669fcfb6dc8a4bb4532958ec4154a9587e67efd242800c30fd7d6",
+      "fullCommands": 29,
+      "incrementalCommands": 29
+    },
+    {
+      "name": "mcp-20",
+      "seed": 0,
+      "before": 28.9707999999996,
+      "after": 2.7570999999998094,
+      "ratio": 10.507707373690328,
+      "output": "8ad4ffc700be8109be006839b9ba3d04ddf260e46069e8dfb226f1fba1212e1b"
+    },
+    {
+      "name": "mcp-20",
+      "seed": 1,
+      "before": 31.548299999999927,
+      "after": 2.7476999999998952,
+      "ratio": 11.481711977290509,
+      "output": "c22e2afbb5f94f2481a4cd95fd239cf1d27e6f586fe11c4b0513a666a87b9e29"
+    },
+    {
+      "name": "mcp-20",
+      "seed": 2,
+      "before": 28.140000000000327,
+      "after": 1.3850999999999658,
+      "ratio": 20.31622265540468,
+      "output": "a2e6768f1feac6025b2ec7574fce7224139ae5725e3736e3e6090e668aeb7023"
+    },
+    {
+      "name": "mcp-20",
+      "seed": 3,
+      "before": 29.51319999999987,
+      "after": 1.8809999999998581,
+      "ratio": 15.690164805955394,
+      "output": "3448dc34f3c89f145310a383e8712e7335bde632500bdecf1e5dedbc349e5d3f"
+    },
+    {
+      "name": "mcp-20",
+      "seed": 4,
+      "before": 24.779899999999998,
+      "after": 1.607300000000123,
+      "ratio": 15.417096994959312,
+      "output": "1960de5479ccce08b3ce4dec860ac95c640e45e86e17889e7b19d9c01ec977a5"
+    },
+    {
+      "name": "mcp-20",
+      "seed": 5,
+      "before": 31.66449999999986,
+      "after": 1.5079999999998108,
+      "ratio": 20.99767904509538,
+      "output": "af0dee97dfc5614efba5f676db03ee5a950f0a70fa52ba1a1ef1735953dd7eb0"
+    },
+    {
+      "name": "mcp-20",
+      "seed": 6,
+      "before": 27.103999999999814,
+      "after": 7.625600000000304,
+      "ratio": 3.5543432647921125,
+      "output": "d9e3643c3d1c6504c7a04f5399220b2b99ad36af64a43448c178ad37ccd23319"
+    },
+    {
+      "name": "mcp-20",
+      "seed": 7,
+      "before": 27.070400000000063,
+      "after": 1.8152000000000044,
+      "ratio": 14.913177611282503,
+      "output": "96ed2dbf93884466f8ad875f682e685f37c11b18d3e16e69702a61d185754a69"
+    },
+    {
+      "name": "mcp-20",
+      "seed": 8,
+      "before": 28.663499999999658,
+      "after": 1.8665000000000873,
+      "ratio": 15.356817572996688,
+      "output": "645fae42b010e0d3a6177d9d5548fd91fa35cb244534e296a0898f224a86dd67"
+    },
+    {
+      "name": "mcp-20",
+      "seed": 9,
+      "before": 27.89579999999978,
+      "after": 6.293999999999869,
+      "ratio": 4.432125834127798,
+      "output": "065e9b22e3a9a9d150496ff60229d83ed7d91c76933a5853c3f5577c34fbe365"
+    }
+  ]
+}
