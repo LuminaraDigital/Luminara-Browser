@@ -55,7 +55,7 @@ def write_shield_extension(ext_dir: Path, profile: ForkProfile, ui_key: str = ""
     manifest: dict[str, object] = {
         "manifest_version": 3,
         "name": f"{profile.brand_name} Privacy Shield v3",
-        "version": "4.0.0",
+        "version": "5.3.0",
         "description": f"Interactive tracker/param DNR firewall (.{profile.trap_tld}), deterministic farbling, W3C WebMCP & Mutation Firewall.",
         "permissions": ["declarativeNetRequest", "declarativeNetRequestWithHostAccess", "storage", "tabs"],
         "host_permissions": ["<all_urls>"],

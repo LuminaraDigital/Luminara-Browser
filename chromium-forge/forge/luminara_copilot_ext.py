@@ -336,7 +336,7 @@ def write_copilot_extension(
     manifest = {
         "manifest_version": 3,
         "name": f"{profile.brand_name} Team Side Panel",
-        "version": "4.0.0",
+        "version": "5.3.0",
         "description": "Conversational AI Team Side Panel (Research Team, Pi, Remy, Dana) with plain-English approvals, Teach-It-Once skills, and Live Lens.",
         "permissions": ["sidePanel", "tabs"],
         "host_permissions": [f"{daemon_base}/*"],
@@ -383,7 +383,7 @@ if (chrome.commands && chrome.commands.onCommand) {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="dark light" />
   <link rel="icon" type="image/png" href="icons/icon48.png" />
-  <title>{brand_esc} — Team</title>
+  <title>{brand_esc} - Team</title>
   <style>
 {SHARED_UI_TOKENS_CSS}
     :root {{ --bot-wash: var(--accent); }}
@@ -553,9 +553,9 @@ function initTheme() {{
 }}
 function humanError(err) {{
   if (!err) return 'Something went wrong.';
-  if (err.status === 401 || err.status === 403) return 'Local authorization required — relaunch Luminara Browser to refresh your local key.';
-  if (err.status === 502) return 'Browser tab is busy or reloading — wait a moment and try again.';
-  if (err.status === 0 || /failed to fetch|networkerror/i.test(String(err.message || ''))) return 'Luminara daemon is offline — launch via Luminara Browser.';
+  if (err.status === 401 || err.status === 403) return 'Local authorization required: relaunch Luminara Browser to refresh your local key.';
+  if (err.status === 502) return 'Browser tab is busy or reloading: wait a moment and try again.';
+  if (err.status === 0 || /failed to fetch|networkerror/i.test(String(err.message || ''))) return 'Luminara daemon is offline: launch via Luminara Browser.';
   return err.message || String(err);
 }}
 async function callDaemon(path, body, timeoutMs = 20000, customSignal = null) {{
@@ -703,7 +703,7 @@ function renderInbox(items) {{
       acts.appendChild(mkBtn('btn primary', 'Clear Block', () => actInbox('clear', 'Cleared security pause.')));
     }} else {{
       acts.append(
-        mkBtn('btn', 'Deny', () => actInbox('deny', 'Blocked that request — nothing was sent.')),
+        mkBtn('btn', 'Deny', () => actInbox('deny', 'Blocked that request; nothing was sent.')),
         mkBtn('btn primary', 'Allow once', () => actInbox('allow_once', 'Allowed once and resumed.')),
         mkBtn('btn', 'Always for site', () => actInbox('allow_site', 'Allowed for ' + (it.domain || 'this site') + '.'))
       );

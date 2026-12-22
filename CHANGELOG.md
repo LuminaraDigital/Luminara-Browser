@@ -1,6 +1,6 @@
 # Changelog
 
-## v5.3.0 - Studio REA 7.2, Research Board, Controlled Mail, Pi Virtual Desktop & Space Lifecycle (Unreleased)
+## v5.3.0 - Studio REA 7.2, Research Board, Controlled Mail, Pi Virtual Desktop & Space Lifecycle (2026-12-22)
 
 ### Added
 - **REA Inspector 7.2.0 Studio (`luminara-shell/`)**: Expand scoped single-tab CDP proxy and MCP bridge from 207 to 288 tools across 19 families and 6 guided workflow prompts, with lazy `ReaLazyView` chunk splitting, `ReaStudioDrawer` (`Workflows`, `Ledger` inline `rea://evidence/<id>` loading, `Unknowns` with clickable recommended probes), one-click retained-evidence diff (`compare_web_captures` / `compare_artifacts`), and 30 verified upstream provider env keys.

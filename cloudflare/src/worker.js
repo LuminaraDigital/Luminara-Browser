@@ -1,5 +1,5 @@
 /**
- * Luminara Browser v5.0.0 - Cloudflare Edge Worker, Remote MCP Gateway & Agent Discovery Router
+ * Luminara Browser v5.3.0 - Cloudflare Edge Worker, Remote MCP Gateway & Agent Discovery Router
  * Serves /mcp (Streamable HTTP), /mcp/sse + /mcp/messages (Legacy SSE), OAuth 2.1 + PKCE,
  * /api/health, /api/mcp-spec, /.well-known/agent.json, /.well-known/agent.yml, /llms.txt,
  * /llms-full.txt, /robots.txt, and static Warm Atelier Precision portal assets.
@@ -203,7 +203,7 @@ export default {
   async _route(request, env, ctx, extraOpts) {
     const url = new URL(request.url);
     const path = url.pathname;
-    const version = env.APP_VERSION || "5.0.0";
+    const version = env.APP_VERSION || "5.3.0";
     const chromiumPatchTrack = env.CHROMIUM_BASE || "157.0.8103.78-1.1";
     const portableBinaryBase = env.PORTABLE_BINARY_BASE || "157.0.8103.50-1.1";
     const repo = env.GITHUB_REPO || "https://github.com/LuminaraDigital/Luminara-Browser";
@@ -377,7 +377,8 @@ export default {
         `> Privacy-hardened Ungoogled-Chromium (patch track ${chromiumPatchTrack} · portable binary base ${portableBinaryBase}) fused with the Luminara v4 Warm Atelier Native Desktop Shell (\`Launch-Luminara-v4.cmd\`) and Cloudflare Edge Remote MCP Gateway.`,
         "",
         "## Core Capabilities",
-        "- Warm Atelier Precision v4 Native Desktop Shell (`Launch-Luminara-v4.cmd` / `luminara-shell/`): 3-Zone Spatial OS with adaptive Light/Dark modes, 60/120fps `WebContentsView` tabs, working private omnibox, interactive Privacy Shield, and isolated Spaces.",
+        "- Warm Atelier Precision v4 Native Desktop Shell (`Launch-Luminara-v4.cmd` / `luminara-shell/`): 3-Zone Spatial OS with adaptive Light/Dark modes, 60/120fps `WebContentsView` tabs, working private omnibox, interactive Privacy Shield, saved HTTPS logins, sleeping-tab session restore, and isolated Spaces.",
+        "- Studio v5.3 Workspaces (`luminara-shell/`): Scoped single-tab REA Inspector 7.2.0 Studio (288 tools across 19 families, guided workflows, retained-evidence diff), Lens Research Board with time-limited Streamable HTTP MCP selection sharing, Controlled Mail with loopback PKCE OAuth and quote-verified reply review, and Pi Virtual Desktop with LUKS-encrypted Space drives and loopback TLS checkpoints.",
         "- Remote Cloudflare Edge MCP Gateway (`/mcp` Streamable HTTP `2025-06-18` + `/mcp/sse` Legacy SSE): OAuth 2.1 + PKCE `S256` + RFC 7591 DCR, Durable Object session affinity & sliding-window rate limiter, adaptive 2-tool prefix (`discover_tools`, `execute_tool`), zero-key vertical search, and SSRF-hardened fetch.",
         "- PiBot Multi-Bot Teams & Team Hub (`forge/agent_team_hub.py`): Built-in `Pi`, `Remy`, `Dana`, and `Research Team` coordinator with encrypted local LLM config, Approval Inbox, Teach Recorder, and Cross-Tab Live Lens.",
         "- Zero Google Telemetry & Interactive Privacy Shield v3: `.void0` domain trap + `trk:` protocol sink + 30k DNR tracker rules + query-param stripping + eTLD+1 deterministic farbling.",

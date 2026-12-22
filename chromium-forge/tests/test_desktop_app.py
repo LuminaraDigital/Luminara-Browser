@@ -555,7 +555,7 @@ class TestDesktopApplication(unittest.TestCase):
                 src,
                 install_dir=inst_dir,
                 user_data_root=data_root,
-                app_version="4.0.0",
+                app_version="5.3.0",
                 create_desktop_shortcut=False,
                 create_start_menu=False,
                 registry_backend=reg,

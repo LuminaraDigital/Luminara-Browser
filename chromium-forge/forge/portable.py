@@ -98,7 +98,7 @@ def _write_theme_extension(theme_dir: Path, profile: ForkProfile) -> None:
     manifest: dict[str, object] = {
         "manifest_version": 3,
         "name": f"{profile.brand_name} Warm Atelier Theme",
-        "version": "4.0.0",
+        "version": "5.3.0",
         "description": "Warm Atelier Obsidian window frame, toolbar, tab text, and omnibox styling.",
         "icons": {"16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png"},
         "theme": {
@@ -259,7 +259,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {{
     manifest: dict[str, object] = {
         "manifest_version": 3,
         "name": f"{profile.brand_name} Calm Home & Palette",
-        "version": "4.0.0",
+        "version": "5.3.0",
         "description": "Instant-open Calm Home, private omnibox search provider, and Alt+K / Ctrl+Shift+K Interactive Command Palette.",
         "chrome_url_overrides": {"newtab": "newtab.html"},
         **settings_override,
@@ -449,7 +449,7 @@ def assemble_portable_distribution(
             ]
         )
 
-    # Valid PowerShell launcher (`Launch-<slug>.ps1`) — zero hardcoded machine paths & valid AST syntax!
+    # Valid PowerShell launcher (`Launch-<slug>.ps1`): zero hardcoded machine paths & valid AST syntax!
     ps_switches_lines = ",\n  ".join("'" + sw.replace("'", "''") + "'" for sw in switches)
     cobrowse_ps = "$true" if profile.enable_agent_cobrowsing else "$false"
     ps1_launcher = target_dir / f"Launch-{profile.slug}.ps1"

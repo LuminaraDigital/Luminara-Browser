@@ -10,7 +10,7 @@ from .agent_tools_v31 import MCP_RESOURCES_V31_SPEC, MCP_TOOLS_V31_SPEC
 from .agent_tools_v5 import MCP_TOOLS_V5_SPEC
 from .models import ForkProfile
 
-APP_VERSION = "4.0.0"
+APP_VERSION = "5.3.0"
 MCP_PROTOCOL_VERSION = "2025-06-18"
 
 MCP_RESOURCES_SPEC: list[dict[str, str]] = [

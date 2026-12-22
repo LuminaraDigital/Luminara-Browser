@@ -144,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(
         prog="forge",
-        description="Luminara Browser Forge v5.0.0 - Clean-room Ungoogled-Chromium, PiBot Teams & 34-Tool MCP v2 Search OS",
+        description="Luminara Browser Forge v5.3.0 - Clean-room Ungoogled-Chromium, PiBot Teams & 41-Tool MCP v2 Search OS",
     )
     parser.add_argument("--forge-root", type=Path, default=None)
     parser.add_argument("--core-repo", type=Path, default=None)
