@@ -90,6 +90,21 @@
    cd luminara-shell
    npm run install:rea
    ```
+10. Live Production & Staging Edge Verify Recipe:
+    - Portal & embedded console (real browser): open `https://browser.luminarasuite.com/`, dismiss the splash overlay (`Enter workspace`) if shown, confirm `Luminara Browser v5.3.0` and `#edgeHealthBadge` reads `Edge Active · v5.3.0 · 41 MCP Tools`, drag `#pageSlider` from `12` to `25` and confirm `Raw HTML: 61,425 tokens vs Luminara Set-of-Marks: 1,975 tokens (59,450 tokens saved)`, click `Copy MCP v2 Config`, `Pulse`, and `360° Spin`, scroll to the embedded `/console` iframe and confirm `Hosted search` loads with zero console errors or HTTP `>= 400` responses, then inspect `/api/health`, `/llms.txt`, and `/console`.
+    - API & fail-closed negative probes: verify `200 OK` on `GET /api/health` (`version: "5.3.0"`), `GET /api/mcp-spec` (`2025-06-18`), `GET /.well-known/agent.json`, `GET /llms.txt`, `GET /llms-full.txt`, and staging `GET https://luminara-browser-staging.sparkling-fog-be2d.workers.dev/api/health`; verify fail-closed `401` on unauthenticated `POST /mcp` (`WWW-Authenticate: Bearer resource_metadata=...`), `POST /v1/search`, `POST /mesh/pair/start`, and `GET https://luminara-gateway.sparkling-fog-be2d.workers.dev/gw/v1/health`, plus `405` on `POST /api/health`.
+11. Windows Release Archive Launch & Cross-Stack Version Parity Gate:
+    ```powershell
+    cd luminara-shell
+    npm run build
+    py -3.12 scripts/package-windows.py 5.3.0
+    Get-Content dist/Luminara-Desktop-win64.zip.sha256
+    ..\desktop\target\release\LuminaraBrowser.exe --version
+    ..\desktop\target\release\LuminaraBrowser.exe --diagnostics
+    cd ..\chromium-forge
+    py -3.12 -W error -m unittest tests.test_release_parity -v
+    ```
+    Confirm `LuminaraDesktop.exe` prints `"SMOKE_OK"`, `LuminaraBrowser.exe` reports `5.3.0` and `Luminara.Browser.Desktop`, and `test_release_parity` passes all cross-stack version and dash assertions.
 
 ### Cloudflare Edge & v5 Capabilities
 - **Live Edge Portal (`cloudflare/`)**: `https://browser.luminarasuite.com` and `https://luminara-browser-staging.sparkling-fog-be2d.workers.dev` serve the Warm Atelier portal, `/console.html`, `/api/health`, `/llms.txt`, `/llms-full.txt`, `/.well-known/agent.json`, OAuth 2.1 PKCE (`/oauth/*`), Remote MCP (`/mcp`, `McpSessionDO`, adaptive 2-tool prefix over 11 edge catalog tools including `search`, `contents`, `findSimilar`, `crawl`, `extract`, `websets`), Browser Mesh (`/mesh/*`, `BrowserNodeRelay`), and Hosted Search/Crawl/Extract API (`/v1/*` + `/v1/exa/*`, `HostedApiDO`, SSRF + `robots.txt` + `llms.txt` publisher signals + `LUM-SIG-V2` signed citations).
