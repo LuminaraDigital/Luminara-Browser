@@ -1,28 +1,24 @@
 import path from "node:path";
-import { WebContentsView } from "electron";
+import { BrowserWindow, WebContentsView, type BaseWindow } from "electron";
 import type { TabRecord } from "../shared/types";
 import { attachWindowShortcuts, type ShortcutHost } from "./window-shortcuts";
 import { attachTabContextMenu } from "./tab-context-menu";
+import { attachLogins } from "./logins";
 import type { SharedTab } from "./shared-tab";
 
-export function isAllowedWebNavigation(url: string, allowDataHtml: boolean): boolean {
-  if (url === "about:blank") return true;
-  if (allowDataHtml && url.startsWith("data:text/html")) return true;
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
-  } catch {
-    return false;
-  }
-}
+import { isAllowedWebNavigation } from "./web-navigation";
 
 export interface TabViewFactoryOpts {
+  parent: BaseWindow;
+  canOpenPopup: () => boolean;
+  trackPopup: (child: BrowserWindow) => void;
   record: TabRecord;
   partition: string;
   webPreloadPath: string;
   shortcutHost: ShortcutHost;
   allowDataHtml: boolean;
   isReplayGuarded: () => boolean;
+  isTabInspected?: () => boolean;
   isRecordingTab: (tabId: string) => boolean;
   onOpenNewTab: (spaceId: string, url: string, background: boolean) => void;
   onRecordedNavStep: (tabId: string, url: string) => void;
@@ -49,16 +45,55 @@ export function createManagedWebView(opts: TabViewFactoryOpts): WebContentsView 
   const wc = view.webContents;
   attachWindowShortcuts(wc, opts.shortcutHost, false);
   attachTabContextMenu(wc, {
+    loginItems: attachLogins(wc, record.spaceId, () => opts.isReplayGuarded() ||
+      opts.isRecordingTab(record.id) || opts.sharing.target === record.id || Boolean(opts.isTabInspected?.()), opts.onToast),
     spaceId: record.spaceId,
     onShare: allowBatch => opts.sharing.copyConnection(record.id, wc, opts.onToast, allowBatch),
     onInspectRea: opts.onInspectRea ? () => opts.onInspectRea!(record.id) : undefined,
     onOpenLinkNewTab: opts.onOpenNewTab
   });
 
-  wc.setWindowOpenHandler(({ url, disposition }) => {
-    if (!opts.isReplayGuarded() && isAllowedWebNavigation(url, false)) {
-      opts.onOpenNewTab(record.spaceId, url, disposition === "background-tab");
+  wc.setWindowOpenHandler(({ url, disposition, frameName, postBody }) => {
+    if (opts.isReplayGuarded() || !isAllowedWebNavigation(url, false)) return { action: "deny" };
+    // Reopening just the URL loses window.opener, form data and the handle
+    // used by apps that navigate a blank sign-in window asynchronously.
+    const popup = disposition === "new-window" || url === "about:blank" ||
+      Boolean(postBody || (frameName && frameName.toLowerCase() !== "_blank"));
+    if (popup && disposition !== "background-tab") {
+      if (!opts.canOpenPopup() || opts.sharing.target === record.id ||
+          opts.isTabInspected?.() || opts.isRecordingTab(record.id)) return { action: "deny" };
+      return {
+        action: "allow",
+        overrideBrowserWindowOptions: {
+          webPreferences: { session: wc.session, sandbox: true, contextIsolation: true,
+            nodeIntegration: false, webSecurity: true, allowRunningInsecureContent: false }
+        },
+        createWindow(options) {
+          const win = new BrowserWindow({
+            ...options, parent: opts.parent, show: false, frame: true, fullscreenable: false,
+            width: 560, height: 720, center: true, title: "Luminara"
+          });
+          win.removeMenu();
+          const child = win.webContents;
+          opts.trackPopup(win);
+          child.setWindowOpenHandler(() => ({ action: "deny" }));
+          win.on("page-title-updated", event => event.preventDefault());
+          child.on("will-navigate", (event, next) => {
+            if (!isAllowedWebNavigation(next, false)) event.preventDefault();
+          });
+          child.on("will-redirect", (event, next) => {
+            if (!isAllowedWebNavigation(next, false)) event.preventDefault();
+          });
+          child.on("did-navigate", (_, next) => win.setTitle(new URL(next).origin + " | Luminara"));
+          child.on("did-fail-load", (_, code, _desc, _url, main) => {
+            if (main && code !== -3) opts.onToast("Could not load the pop-up. Close it and try again.");
+          });
+          win.show();
+          return child;
+        }
+      };
     }
+    opts.onOpenNewTab(record.spaceId, url, disposition === "background-tab");
     return { action: "deny" };
   });
 
@@ -118,7 +153,8 @@ export function createManagedWebView(opts: TabViewFactoryOpts): WebContentsView 
     opts.onChanged();
   });
 
-  wc.on("did-navigate-in-page", (_ev, url) => {
+  wc.on("did-navigate-in-page", (_ev, url, isMainFrame) => {
+    if (!isMainFrame) return;
     record.url = url;
     record.canGoBack = wc.navigationHistory.canGoBack();
     record.canGoForward = wc.navigationHistory.canGoForward();

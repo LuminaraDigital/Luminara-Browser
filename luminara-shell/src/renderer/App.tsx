@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ApprovalDecision, BotMode, SettingsUpdate, StageMode, TabRecord, ThemeMode } from "../shared/types";
+import type { ApprovalDecision, BotMode, SettingsUpdate, StageMode, ThemeMode } from "../shared/types";
 import { SpaceRail } from "./components/SpaceRail";
 import { TopBar } from "./components/TopBar";
-import { StageViews } from "./components/StageViews"; import { ReaView } from "./components/ReaView";
+import { StageViews } from "./components/StageViews";
+import { ReaLazyView } from "./components/ReaLazyView";
+import { buildWorktreeUrls } from "./research-tabs";
 import { TeamDrawer } from "./components/TeamDrawer";
 import { CommandPalette } from "./components/CommandPalette";
 import { OnboardingModal } from "./components/OnboardingModal";
@@ -13,16 +15,11 @@ import { useShellShortcuts } from "./hooks/useShellShortcuts";
 import { useTeamChat } from "./hooks/useTeamChat";
 import { useShellState } from "./hooks/useShellState";
 
-function buildWorktreeUrls(activeTab: TabRecord | null, spaceName: string): string[] {
-  const topic = activeTab?.title
-    ? activeTab.title.replace(/\s[-|–—].*$/, "").trim().slice(0, 60)
-    : `${spaceName} overview`;
-  return [`${topic} comparison pricing`, `${topic} independent reviews`];
-}
-
 export function App(): React.JSX.Element {
-  const [reaTabId, setReaTabId] = useState<string | null>(null); const [reaDocked, setReaDocked] = useState(false);
-  const [stageMode, setStageMode] = useState<StageMode>("home");
+  const [machineDraft, setMachineDraft] = useState<{ space: string; text: string } | null>(null);
+  const [reaTabId, setReaTabId] = useState<string | null>(null);
+  const [reaDocked, setReaDocked] = useState(false);
+  const [stageMode, setStageMode] = useState<StageMode>("web");
   const [selectedBotId, setSelectedBotId] = useState("remy");
   const [botMode, setBotMode] = useState<BotMode>("execute");
   const [splashVisible, setSplashVisible] = useState(true);
@@ -69,29 +66,20 @@ export function App(): React.JSX.Element {
   const selectedBot = useMemo(() => snapshot?.bots.find((b) => b.id === selectedBotId) ?? snapshot?.bots[0] ?? null, [snapshot, selectedBotId]);
 
   useWebStageLayout({
-    stageRef,
-    activeTabId: snapshot?.activeTabId ?? null,
-    splitTabId: snapshot?.splitTabId ?? null,
-    stageMode,
+    stageRef, activeTabId: snapshot?.activeTabId ?? null, splitTabId: snapshot?.splitTabId ?? null, stageMode,
     modalBlocking: paletteOpen || settingsOpen || splashVisible,
     layoutEpoch: `${railCollapsed}-${drawerOpen}-${reaDocked}-${shieldStripOpen}-${findOpen}-${snapshot?.recordingTabId ?? ""}-${snapshot?.coPresence.active ?? false}-${Boolean(toast)}`
   });
 
   const closeFind = useCallback(() => {
-    setFindOpen(false);
-    setFindQuery("");
+    setFindOpen(false); setFindQuery("");
     if (snapshot?.activeTabId) void window.luminaraShell.stopFindInTab(snapshot.activeTabId);
   }, [snapshot?.activeTabId]);
 
   useShellShortcuts({
-    activeTabId: snapshot?.activeTabId ?? null,
-    coPresenceActive: snapshot?.coPresence.active ?? false,
-    stageMode,
-    omniboxRef,
-    onTogglePalette: () => setPaletteOpen((v) => !v),
-    onNewTab: () => setStageMode("home"),
-    onToggleDrawer: () => setDrawerOpen(!drawerOpen),
-    onToggleFind: () => setFindOpen((v) => !v),
+    activeTabId: snapshot?.activeTabId ?? null, coPresenceActive: snapshot?.coPresence.active ?? false, stageMode, omniboxRef,
+    onTogglePalette: () => setPaletteOpen((v) => !v), onNewTab: () => setStageMode("home"),
+    onToggleDrawer: () => setDrawerOpen(!drawerOpen), onToggleFind: () => setFindOpen((v) => !v),
     onCloseTab: (id) => void window.luminaraShell.closeTab(id),
     onEscape: () => {
       if (paletteOpen) setPaletteOpen(false);
@@ -121,14 +109,16 @@ export function App(): React.JSX.Element {
   const visibleTab = stageMode === "web" ? activeTab : null;
   const sendBotChat = (prompt: string, sourceTabIds?: string[], modeOverride?: BotMode) => {
     if (!snapshot) return;
+    if (selectedBotId === "pi" && /^\/machine\s+/i.test(prompt.trim())) {
+      setMachineDraft({ space: snapshot.activeSpaceId, text: prompt.trim().replace(/^\/machine\s+/i, "") });
+      setDrawerOpen(false);
+      openStage("machine");
+      return;
+    }
     setDrawerOpen(true);
     void chat.sendMessage({
-      botId: selectedBotId,
-      spaceId: snapshot.activeSpaceId,
-      activeTabId: visibleTab?.id ?? null,
-      sourceTabIds,
-      mode: modeOverride ?? botMode,
-      prompt
+      botId: selectedBotId, spaceId: snapshot.activeSpaceId, activeTabId: visibleTab?.id ?? null,
+      sourceTabIds, mode: modeOverride ?? botMode, prompt
     });
   };
 
@@ -149,9 +139,7 @@ export function App(): React.JSX.Element {
   const handleCycleTheme = () => {
     if (!snapshot) return;
     const order: ThemeMode[] = ["light", "dark", "system"];
-    updatePreference({
-      theme: order[(order.indexOf(snapshot.settings.theme) + 1) % order.length]
-    });
+    updatePreference({ theme: order[(order.indexOf(snapshot.settings.theme) + 1) % order.length] });
   };
 
   const takeWheel = () => void window.luminaraShell.takeWheel()
@@ -181,26 +169,27 @@ export function App(): React.JSX.Element {
         onSelectStage={openStage}
         spaces={snapshot.spaces}
         activeSpaceId={snapshot.activeSpaceId}
-        onSwitchSpace={(id) =>
-          void window.luminaraShell.switchSpace(id).then((next) => setStageMode(next.activeTabId ? "web" : "home"))
-        }
-        onCreateSpace={(name, accent) =>
-          void window.luminaraShell.createSpace(name, accent).then(() => setStageMode("home")).catch(reportProfileError)
-        }
+        onSwitchSpace={(id) => void window.luminaraShell.switchSpace(id).then((next) => setStageMode(next.activeTabId ? "web" : "home"))}
+        onCreateSpace={(name, accent) => void window.luminaraShell.createSpace(name, accent).then(() => setStageMode("home")).catch(reportProfileError)}
+        onDeleteSpace={(id) => {
+          const wasActive = snapshot.activeSpaceId === id;
+          void window.luminaraShell.deleteSpace(id).then((next) => {
+            chat.purgeSpace(id);
+            setMachineDraft((cur) => (cur?.space === id ? null : cur));
+            setReaTabId((cur) => (cur && !next.tabs.some((t) => t.id === cur) ? null : cur));
+            if (wasActive) setReaDocked(false);
+            window.dispatchEvent(new CustomEvent("luminara:space-purged", { detail: id }));
+            setStageMode(next.activeTabId ? "web" : "home");
+            showToast("Space and local data removed.");
+          }).catch((err: unknown) => showToast(err instanceof Error ? err.message : "Could not remove Space."));
+        }}
         tabs={snapshot.tabs}
         activeTabId={snapshot.activeTabId}
         splitTabId={snapshot.splitTabId}
         onActivateTab={(id) => { void window.luminaraShell.activateTab(id); setStageMode("web"); }}
         onNewTab={() => setStageMode("home")}
-        onHibernateTab={(id) => {
-          void window.luminaraShell.hibernateTab(id);
-          showToast("Tab hibernated — 0 MB RAM until you click it again.");
-        }}
-        onSplitTab={(id) => {
-          const next = snapshot.splitTabId === id ? null : id;
-          void window.luminaraShell.setSplitTab(next);
-          if (next) setStageMode("web");
-        }}
+        onHibernateTab={(id) => { void window.luminaraShell.hibernateTab(id); showToast("Tab hibernated - 0 MB RAM until you click it again."); }}
+        onSplitTab={(id) => { const next = snapshot.splitTabId === id ? null : id; void window.luminaraShell.setSplitTab(next); if (next) setStageMode("web"); }}
         onCloseTab={(id) => void window.luminaraShell.closeTab(id)}
         bots={snapshot.bots}
         selectedBotId={selectedBot.id}
@@ -286,7 +275,8 @@ export function App(): React.JSX.Element {
         <div ref={stageRef} className="stage-host">
           {stageMode !== "web" && (
             <StageViews
-              reaTabId={reaTabId} onToggleReaDock={() => openReaDock(reaTabId ?? snapshot.activeTabId)} onToast={showToast}
+              machineDraft={machineDraft?.space === snapshot.activeSpaceId ? machineDraft.text : ""}
+              clearMachineDraft={() => setMachineDraft(null)} reaTabId={reaTabId} onToggleReaDock={() => openReaDock(reaTabId ?? snapshot.activeTabId)} onToast={showToast}
               mode={stageMode}
               activeSpace={activeSpace}
               tabs={snapshot.tabs}
@@ -324,7 +314,7 @@ export function App(): React.JSX.Element {
               onRunRoutine={async (id) => {
                 try {
                   await window.luminaraShell.runRoutineNow(id);
-                  showToast("Routine finished — summary saved.");
+                  showToast("Routine finished - summary saved.");
                 } catch (err) {
                   showToast(err instanceof Error ? err.message : "Routine failed to run.");
                 }
@@ -343,7 +333,22 @@ export function App(): React.JSX.Element {
         />
       </main>
 
-      {reaDocked && stageMode !== "rea" && <aside className="rea-dock-pane" aria-label="Docked REA Inspector"><ReaView key={activeSpace.id} space={activeSpace} tabs={snapshot.tabs} preferredTabId={reaTabId ?? activeTab?.id ?? null} docked onToggleDock={() => { setReaDocked(false); setStageMode("rea"); }} onCloseDock={() => setReaDocked(false)} onActivateTab={(id) => { void window.luminaraShell.activateTab(id); setStageMode("web"); }} onSendToTeam={(p) => sendBotChat(p, [], "plan")} onToast={showToast} /></aside>}
+      {reaDocked && stageMode !== "rea" && (
+        <aside className="rea-dock-pane" aria-label="Docked REA Inspector">
+          <ReaLazyView
+            key={activeSpace.id}
+            space={activeSpace}
+            tabs={snapshot.tabs}
+            preferredTabId={reaTabId ?? activeTab?.id ?? null}
+            docked
+            onToggleDock={() => { setReaDocked(false); setStageMode("rea"); }}
+            onCloseDock={() => setReaDocked(false)}
+            onActivateTab={(id) => { void window.luminaraShell.activateTab(id); setStageMode("web"); }}
+            onSendToTeam={(p) => sendBotChat(p, [], "plan")}
+            onToast={showToast}
+          />
+        </aside>
+      )}
 
       {drawerOpen && (
         <TeamDrawer spaceId={snapshot.activeSpaceId}

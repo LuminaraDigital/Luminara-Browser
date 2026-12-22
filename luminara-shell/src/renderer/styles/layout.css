@@ -90,7 +90,7 @@
 
 .rail-dock {
   display: grid;
-  grid-template-columns: 1fr 1fr 1.3fr 1fr 1.3fr;
+  grid-template-columns: repeat(3,minmax(0,1fr));
   flex: none;
   padding: 4px;
   border: 1px solid color-mix(in srgb, var(--accent-brand) 12%, var(--hairline));

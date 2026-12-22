@@ -38,6 +38,7 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
   const [ollamaHost, setOllamaHost] = useState(props.settings.ollamaHost);
   const [apiKey, setApiKey] = useState("");
   const [clearApiKey, setClearApiKey] = useState(false);
+  const [resumeSignIns, setResumeSignIns] = useState(props.settings.resumeSignIns);
   const [rememberPages, setRememberPages] = useState(props.settings.rememberPages);
   const [firewallAlwaysOn, setFirewallAlwaysOn] = useState(props.settings.firewallAlwaysOn);
   const [ollamaStatus, setOllamaStatus] = useState<{
@@ -66,6 +67,7 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
     setBaseUrl(props.settings.baseUrl);
     setOllamaHost(props.settings.ollamaHost);
     setFirewallAlwaysOn(props.settings.firewallAlwaysOn);
+    setResumeSignIns(props.settings.resumeSignIns);
     setRememberPages(props.settings.rememberPages);
     setApiKey("");
     setClearApiKey(false);
@@ -120,6 +122,7 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
         apiKey: !clearApiKey && apiKey.trim() ? apiKey.trim() : undefined,
         clearApiKey,
         firewallAlwaysOn,
+        resumeSignIns,
         rememberPages,
         onboardingComplete: true
     }, true);
@@ -312,6 +315,18 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
           <input type="checkbox" checked={firewallAlwaysOn} onChange={(e) => setFirewallAlwaysOn(e.target.checked)} />
         </label>
 
+        <label className="studio-card" style={{ display: "flex", alignItems: "center", gap: 12, cursor: "pointer" }}>
+          <div>
+            <div style={{ fontWeight: 600, fontSize: 13 }}>Resume sign-ins for open tabs in each Space</div>
+            <div style={{ fontSize: 12, color: "var(--ink-secondary)" }}>
+              {props.settings.encryptionAvailable
+                ? "Reopen within seven days to resume eligible sessions encrypted on this device. Sites can still ask you to sign in. Sign out on the site to end a session."
+                : "Session restore needs access to your device’s encryption service."}
+            </div>
+          </div>
+          <input type="checkbox" checked={resumeSignIns} disabled={!resumeSignIns && !props.settings.encryptionAvailable}
+            onChange={e => setResumeSignIns(e.target.checked)} />
+        </label>
         <label><input type="checkbox" checked={rememberPages} disabled={!rememberPages && (!props.settings.encryptionAvailable || props.settings.memoriesLocked)} onChange={e => setRememberPages(e.target.checked)} /> Remember visited pages and excerpts in encrypted Space memory</label>
         {props.settings.memoriesLocked && <p role="status">Saved page memories are locked. Restore access to this profile and restart Luminara to try again.</p>}
         <button type="button" className="btn-ghost" disabled={saving}

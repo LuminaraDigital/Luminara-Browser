@@ -1,20 +1,7 @@
 import React, { useState } from "react";
 import type { BotProfile, Space, StageMode, TabRecord, ThemeMode } from "../../shared/types";
-import {
-  ClockIcon,
-  CloseIcon,
-  GloveboxIcon,
-  HomeIcon,
-  InboxIcon,
-  InspectIcon,
-  PanelLeftIcon,
-  PlusIcon,
-  SearchIcon,
-  SettingsIcon,
-  SnowflakeIcon,
-  SplitIcon,
-  TableIcon
-} from "./Icons";
+import { ClockIcon, CloseIcon, GloveboxIcon, HomeIcon, InboxIcon, InspectIcon, PanelLeftIcon,
+  PlusIcon, SearchIcon, SendIcon, SettingsIcon, SnowflakeIcon, SplitIcon, TableIcon } from "./Icons";
 import { LuminaraLogo } from "./LuminaraLogo";
 
 interface SpaceRailProps {
@@ -26,6 +13,7 @@ interface SpaceRailProps {
   activeSpaceId: string;
   onSwitchSpace: (spaceId: string) => void;
   onCreateSpace: (name: string, accent: string) => void;
+  onDeleteSpace?: (spaceId: string) => void;
   tabs: TabRecord[];
   activeTabId: string | null;
   splitTabId: string | null;
@@ -48,6 +36,7 @@ interface SpaceRailProps {
 const DOCK_VIEWS = [
   { mode: "home", label: "Home", short: "Home", Icon: HomeIcon },
   { mode: "inbox", label: "Inbox", short: "Inbox", Icon: InboxIcon },
+  { mode: "mail", label: "Mail", short: "Mail", Icon: SendIcon },
   { mode: "routines", label: "Routines & Skills", short: "Routines", Icon: ClockIcon },
   { mode: "lens", label: "Live Lens", short: "Lens", Icon: TableIcon },
   { mode: "machine", label: "Machine", short: "Machine", Icon: GloveboxIcon }
@@ -56,6 +45,7 @@ const SPACE_ACCENTS = ["#16A095", "#2E7CF6", "#7C4DFF", "#C47F17", "#199473"];
 
 export function SpaceRail(props: SpaceRailProps): React.JSX.Element {
   const [creatingSpace, setCreatingSpace] = useState(false);
+  const [confirmDeleteSpace, setConfirmDeleteSpace] = useState(false);
   const [newSpaceName, setNewSpaceName] = useState("");
   const [accentIdx, setAccentIdx] = useState(0);
   const [brokenFavicons, setBrokenFavicons] = useState<Record<string, boolean>>({});
@@ -211,23 +201,37 @@ export function SpaceRail(props: SpaceRailProps): React.JSX.Element {
         <section>
           <div className="rail-section-head">
             <span className="kicker">Spaces</span>
-            <button
-              type="button"
-              className="tab-mini-btn"
-              title="New isolated Space"
-              aria-label="New Space"
-              onClick={() => setCreatingSpace((v) => !v)}
-            >
-              <PlusIcon size={14} />
-            </button>
+            <span style={{ display: "inline-flex", gap: 3 }}>
+              {props.onDeleteSpace && props.spaces.length > 1 && (
+                <button type="button" className="tab-mini-btn" title="Delete active Space" aria-label="Delete active Space"
+                  onClick={() => setConfirmDeleteSpace((v) => !v)}>
+                  <CloseIcon size={13} />
+                </button>
+              )}
+              <button type="button" className="tab-mini-btn" title="New isolated Space" aria-label="New Space"
+                onClick={() => { setCreatingSpace((v) => !v); setConfirmDeleteSpace(false); }}>
+                <PlusIcon size={14} />
+              </button>
+            </span>
           </div>
+          {confirmDeleteSpace && props.onDeleteSpace && props.spaces.length > 1 && (
+            <div style={{ marginBottom: 8, padding: "6px 8px", borderRadius: 8, border: "1px solid var(--line-subtle)", fontSize: 11.5 }}>
+              <div>Delete <strong>{props.spaces.find((s) => s.id === props.activeSpaceId)?.name ?? "Space"}</strong> and its local data?</div>
+              <div style={{ marginTop: 6, display: "flex", gap: 6 }}>
+                <button type="button" className="btn-danger" style={{ padding: "3px 8px", fontSize: 11 }}
+                  onClick={() => { setConfirmDeleteSpace(false); props.onDeleteSpace?.(props.activeSpaceId); }}>Delete Space</button>
+                <button type="button" className="btn-ghost" style={{ padding: "3px 8px", fontSize: 11 }}
+                  onClick={() => setConfirmDeleteSpace(false)}>Cancel</button>
+              </div>
+            </div>
+          )}
           <div className="space-pills">
             {props.spaces.map((space) => (
               <button
                 key={space.id}
                 type="button"
                 className={`space-pill ${space.id === props.activeSpaceId ? "active" : ""}`}
-                onClick={() => props.onSwitchSpace(space.id)}
+                onClick={() => { setConfirmDeleteSpace(false); props.onSwitchSpace(space.id); }}
                 title={space.description}
               >
                 <span className="color-dot" style={{ background: space.accent }} />

@@ -11,7 +11,7 @@ export type LlmProvider =
   | "openai"
   | "custom";
 
-export type StageMode = "home" | "web" | "lens" | "inbox" | "routines" | "machine" | "rea";
+export type StageMode = "home" | "web" | "lens" | "inbox" | "routines" | "machine" | "mail" | "rea";
 export type BotMode = "execute" | "plan";
 export const MAX_CHAT_SOURCES = 6;
 export type ApprovalDecision = "deny" | "allow-once" | "always-site";
@@ -156,6 +156,9 @@ export interface WebSkill {
 }
 
 export interface RoutineItem {
+  onlyChanges?:boolean;
+  lastKey?:string;
+  reused?:boolean;
   id: string;
   name: string;
   spaceId: string;
@@ -180,6 +183,7 @@ export interface MemoryEntry {
 }
 
 export interface SettingsPublic {
+  resumeSignIns: boolean;
   rememberPages: boolean;
   memoriesLocked: boolean;
   drawerOpen: boolean;
@@ -200,6 +204,7 @@ export interface SettingsPublic {
 }
 
 export interface SettingsUpdate {
+  resumeSignIns?: boolean;
   rememberPages?: boolean;
   clearMemories?: boolean;
   drawerOpen?: boolean;
@@ -264,6 +269,7 @@ export interface ShellSnapshot {
   recordingTabId: string | null;
   recordingSteps: RecordedStep[];
   windowMaximized: boolean;
+  sessionWarning?: string;
   autoOpenOnboarding: boolean;
 }
 
@@ -279,10 +285,14 @@ export interface ChatRequest {
 }
 
 export interface LuminaraShellApi {
+  startShare:(space:string,input:import("./agent-share").ShareInput)=>Promise<import("./agent-share").AgentSession>;
+  stopShare:(id:string)=>Promise<void>;
+  shareStatus:(id:string)=>Promise<import("./agent-share").ShareStatus|null>;
   getSnapshot: () => Promise<ShellSnapshot>;
   syncLayout: (rect: StageLayoutRect) => Promise<void>;
   createSpace: (name: string, accent: string) => Promise<Space>;
   switchSpace: (spaceId: string) => Promise<ShellSnapshot>;
+  deleteSpace: (spaceId: string) => Promise<ShellSnapshot>;
   openTab: (
     spaceId: string,
     input: string,
@@ -308,10 +318,19 @@ export interface LuminaraShellApi {
   abortBotMessage: (requestId: string) => Promise<void>;
   openBotWorktree: (botId: string, spaceId: string, urls: string[]) => Promise<TabRecord[]>;
   takeWheel: () => Promise<void>;
+  grantBoard: (space:string, targets:import("./board").Target[])=>Promise<string>;
+  readBoard: (grant:string, id:string)=>Promise<import("./board").Reading>;
+  stopBoard: (grant:string)=>Promise<void>;
+  boardFile: (space:string, data?:string|null)=>Promise<string|null>;
+  mailReview:(space:string,action:"request"|"list"|"deny"|"allow-once",id:string)=>Promise<import("./mail").MailReview|null>;
+  mail: (space:string, cmd:import("./mail").MailCommand)=>Promise<import("./mail").MailState>;
+  mailHelp: (space:string,endpoint:string,model:string,kind:string,text:string)=>Promise<{kind:string;quote:string;text:string}>;
   buildLiveLens: (spaceId: string) => Promise<LiveLensTable>;
   lensHistory: (spaceId: string, action: "list" | "save" | "delete", timestamp?: number) => Promise<LiveLensTable[]>;
   remy: import("./remy").RemyCall;
   machine: (action: import("./machine").MachineAction, value?: string) => Promise<import("./machine").MachineState>;
+  machinePi: (request: import("./pi-desktop").PiRequest) => Promise<void>;
+  onMachinePi: (cb: (status: import("./pi-desktop").PiStatus) => void) => () => void;
   machineInput: (inputs: import("./machine").MachineInput[]) => Promise<void>;
   machineFrame: (last: string) => Promise<import("./machine").MachineFrame | null>;
   onMachine: (cb: (state: import("./machine").MachineState) => void) => () => void;

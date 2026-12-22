@@ -7,8 +7,11 @@ import type {
   WebSkill
 } from "../../shared/types";
 import { ClockIcon, PlayIcon, ShieldIcon } from "./Icons";
+import { AgentMarkdown } from "./AgentMarkdown";
+import { MailApproval } from "./MailApproval";
 
 export interface InboxViewProps {
+  space:string;
   pendingApprovals: ApprovalCard[];
   allowlistedOrigins: string[];
   firewallAlwaysOn: boolean;
@@ -47,11 +50,12 @@ export function InboxView(props: InboxViewProps): React.JSX.Element {
           </div>
         </div>
 
+        <MailApproval space={props.space}/>
         {props.pendingApprovals.length === 0 ? (
           <div className="studio-card" style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <ShieldIcon size={20} color="var(--accent-brand)" />
             <div>
-              <div style={{ fontWeight: 600 }}>All clear — nothing waiting for approval</div>
+              <div style={{ fontWeight: 600 }}>No network requests waiting for approval</div>
               <div style={{ fontSize: 12.5, color: "var(--ink-secondary)" }}>
                 When a Bot (or any page while Guard All is enabled) attempts to submit or delete data on an outside site, its Approval Card appears right here.
               </div>
@@ -151,6 +155,7 @@ export function RoutinesView(props: RoutinesViewProps): React.JSX.Element {
   const [url, setUrl] = useState("https://");
   const [hour, setHour] = useState(9);
   const [instruction, setInstruction] = useState("");
+  const [onlyChanges, setOnlyChanges] = useState(false);
   const [formError, setFormError] = useState("");
   const [runningId, setRunningId] = useState<string | null>(null);
 
@@ -189,6 +194,7 @@ export function RoutinesView(props: RoutinesViewProps): React.JSX.Element {
       minuteOfHour: 0,
       url: parsed.toString(),
       instruction: instruction.trim() || "Summarise the top updates on this page.",
+      onlyChanges,
       enabled: true
     });
     setName("");
@@ -229,7 +235,12 @@ export function RoutinesView(props: RoutinesViewProps): React.JSX.Element {
               <div className="mono" style={{ fontSize: 11.5, color: "var(--ink-muted)" }}>
                 {routine.url}
               </div>
-              <p style={{ fontSize: 12.5, color: "var(--ink-secondary)" }}>{routine.lastSummary}</p>
+              {routine.onlyChanges && <small>{routine.reused?"Same captured fields · reused last summary":"Review changes only"}</small>}
+              <AgentMarkdown
+                content={routine.lastSummary}
+                compact
+                onOpenUrl={(targetUrl) => void window.luminaraShell.openTab(props.activeSpace.id, targetUrl, null, false).catch(() => undefined)}
+              />
               <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
                 <button
                   type="button"
@@ -268,13 +279,15 @@ export function RoutinesView(props: RoutinesViewProps): React.JSX.Element {
             <input className="field-input mono" value={url} onChange={(e) => setUrl(e.target.value)} />
           </div>
           <div className="field-group">
-            <label className="field-label">Hour (0–23)</label>
+            <label className="field-label">Hour (0-23)</label>
             <input className="field-input mono" type="number" min={0} max={23} value={hour} onChange={(e) => setHour(Number(e.target.value))} />
           </div>
           <div className="field-group">
             <label className="field-label">Instruction</label>
             <input className="field-input" value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="What should Remy check?" />
           </div>
+          <label><input type="checkbox" checked={onlyChanges} onChange={e=>setOnlyChanges(e.target.checked)}/>
+            Reuse the last summary when captured fields match. Skip up to one model call per run. Leave off for time-sensitive tasks.</label>
           <button type="submit" className="btn-primary" style={{ height: 36 }}>
             Add Routine
           </button>

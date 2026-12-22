@@ -3,11 +3,19 @@ import { researchSearchUrl } from "../../shared/research-search";
 import { analyse, changesSinceReview, localPassages, destination, readResearch, type Research, type Round } from "../../shared/council";
 import { MAX_CHAT_SOURCES, type SettingsPublic, type TabRecord } from "../../shared/types";
 import { triggerDownload } from "../download";
+import { AgentMarkdown } from "./AgentMarkdown";
 import "../styles/council.css";
 
 const drafts = new Map<string, string>();
 const sessions = new Map<string, Research>();
 const empty = (): Research => ({ schema: "luminara.research/v1", sources: [], rounds: [] });
+if (typeof window !== "undefined") {
+  window.addEventListener("luminara:space-purged", (e) => {
+    const id = String((e as CustomEvent).detail);
+    drafts.delete(id);
+    sessions.delete(id);
+  });
+}
 
 interface Props {
   space: string;
@@ -22,7 +30,8 @@ export function CouncilPanel({ space, settings, tabs, selected, draft }: Props) 
   const latest = useRef(book);
   const [ids, select] = useState(selected);
   const [question, setQuestion] = useState(drafts.get(space) ?? draft.slice(0, 1200));
-  const ask = (text: string) => { drafts.set(space, text); setQuestion(text); };
+  const purgedRef = useRef(false);
+  const ask = (text: string) => { if (!purgedRef.current) drafts.set(space, text); setQuestion(text); };
   const [models, choose] = useState([settings.model, "", ""]);
   const [seconds, limit] = useState(45);
   const [notice, report] = useState("");
@@ -38,21 +47,33 @@ export function CouncilPanel({ space, settings, tabs, selected, draft }: Props) 
   const checked = tabs.filter(t => ids.includes(t.id));
   const passages = localPassages(question, book.sources);
   const remaining = MAX_CHAT_SOURCES - book.sources.length;
+  const openLink = (url: string) => void window.luminaraShell.openTab(space, url, null, false).catch(() => report("Could not open link."));
+  const citeSources = book.sources.map((s, i) => ({ marker: `[S${i + 1}]`, context: `${s.title}\n${s.location}` }));
   const stop = () => jobs.current.forEach(id => void window.luminaraShell.stopCouncil(id));
 
   function save(value: Research) {
     latest.current = value;
-    sessions.set(space, value);
+    if (!purgedRef.current) sessions.set(space, value);
     setBook(value);
   }
 
   useEffect(() => {
     active.current = true;
+    purgedRef.current = false;
     const running = jobs.current;
+    const onPurged = (e: Event) => {
+      if (String((e as CustomEvent).detail) === space) {
+        purgedRef.current = true;
+        drafts.delete(space);
+        sessions.delete(space);
+      }
+    };
+    window.addEventListener("luminara:space-purged", onPurged);
     return () => {
+      window.removeEventListener("luminara:space-purged", onPurged);
       active.current = false;
       running.forEach(id => void window.luminaraShell.stopCouncil(id));
-      if (running.size) {
+      if (running.size && !purgedRef.current) {
         const b = latest.current;
         sessions.set(space, { ...b, rounds: b.rounds.map(r => ({ ...r, reviews: r.reviews.map(m =>
           m.status === "pending" ? { ...m, status: "stopped" as const } : m) })) });
@@ -195,7 +216,7 @@ export function CouncilPanel({ space, settings, tabs, selected, draft }: Props) 
           return <article key={r.startedAt + (book.rounds.length-i)}>
             <strong>Round {book.rounds.length-i} · {verdict}</strong>
             <p>{r.question}</p>
-            <div>{r.provider} · {r.startedAt} · S1–S{r.sourceCount}</div>
+            <div>{r.provider} · {r.startedAt} · S1-S{r.sourceCount}</div>
             <p>Agreement describes model positions. A matching quote only confirms that the text appears in the excerpt.</p>
             {changesSinceReview(book.rounds, book.rounds.length-i-1, book.sources).map(change =>
               <p key={change}><strong>{change}</strong></p>)}
@@ -205,11 +226,11 @@ export function CouncilPanel({ space, settings, tabs, selected, draft }: Props) 
               return <div className="review" key={j}>
                 <strong>{m.model} · {p?.stance ?? (m.status === "answered" ? "Unstructured answer" : m.status)}</strong>
                 {p ? <>
-                  <p>{p.reason}</p>
+                  <AgentMarkdown content={p.reason} compact sources={citeSources} onOpenUrl={openLink} />
                   <div>{p.source && `[S${p.source}] `}{p.matched ? "Quote found" : "Quote missing or unmatched"}</div>
                   {p.quote && <blockquote>{p.quote}</blockquote>}
                   {p.next && <><p>{p.next}</p><button className="pill" disabled={busy} onClick={() => refine(p.next)}>Use follow-up</button></>}
-                </> : m.text && <p>{m.text}</p>}
+                </> : m.text && <AgentMarkdown content={m.text} compact sources={citeSources} onOpenUrl={openLink} />}
               </div>;
             })}
             {r.reviews.some(m => ["failed","timeout","setup","stopped"].includes(m.status)) &&

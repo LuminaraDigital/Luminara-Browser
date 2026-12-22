@@ -5,7 +5,11 @@ import type { SecretCipher } from "./store";
 import type { LiveLensTable } from "../shared/types";
 
 export class LensHistory {
-  constructor(private directory: string, private cipher: SecretCipher) {}
+  constructor(
+    private directory: string,
+    private cipher: SecretCipher,
+    private hasSpace?: (spaceId: string) => boolean
+  ) {}
 
   private file(spaceId: string) {
     return path.join(this.directory, "lens-" + createHash("sha256").update(spaceId).digest("hex") + ".bin");
@@ -27,6 +31,7 @@ export class LensHistory {
     if (!this.cipher.isAvailable()) throw new Error("History locked");
     const tables = this.read(spaceId).filter(t => t.generatedAt !== timestamp);
     if (capture) {
+      if (this.hasSpace && !this.hasSpace(spaceId)) throw new Error("Unknown Space");
       if (capture.spaceId !== spaceId || capture.generatedAt !== timestamp) throw new Error("Stale capture");
       const rows = capture.rows.filter(row => row.captured && /^https?:\/\//i.test(row.url));
       if (!rows.length) throw new Error("No web pages captured");
@@ -48,5 +53,9 @@ export class LensHistory {
       fs.rmSync(file + ".tmp", { force: true });
     }
     return tables;
+  }
+
+  purge(spaceId: string) {
+    fs.rmSync(this.file(spaceId), { force: true });
   }
 }

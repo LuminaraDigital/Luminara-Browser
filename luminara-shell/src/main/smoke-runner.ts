@@ -62,11 +62,36 @@ export async function runElectronSmokeVerification(deps: {
   await verifyMachine(shellWc, app.getPath("userData"));
   await verifyBrowserFlows(mainWindow, shellWc, store, tabManager, app.getPath("userData"));
   await verifySharedTab(shellWc, tabManager);
+  await shellWc.executeJavaScript(`Array.from(document.querySelectorAll('button')).find(b => b.textContent?.includes('REA Inspector'))?.click()`);
+  let reaChunkVerified = false;
+  for (let i = 0; i < 30; i++) {
+    if (await shellWc.executeJavaScript(`Boolean(document.querySelector('.rea-stage'))`)) { reaChunkVerified = true; break; }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  const createdSpace = (await shellWc.executeJavaScript(`window.luminaraShell.createSpace("Disposable QA", "#199473")`)) as { id: string };
+  const qaTab = tabManager.openTab(createdSpace.id, "about:blank");
+  store.files.write(createdSpace.id, "board", '{"ok":true}');
+  store.recordMemory(createdSpace.id, "https://example.org/qa", "QA Memory", "Snippet");
+  const afterDelete = (await shellWc.executeJavaScript(`window.luminaraShell.deleteSpace(${JSON.stringify(createdSpace.id)})`)) as { activeSpaceId: string; spaces: { id: string }[] };
+  const postDeleteGuardsOk = (await shellWc.executeJavaScript(`(async (sid, tid) => {
+    const fails = async (fn) => { try { await fn(); return false; } catch { return true; } };
+    return (await fails(() => window.luminaraShell.switchSpace(sid))) &&
+      (await fails(() => window.luminaraShell.openTab(sid, "https://example.org", null, true))) &&
+      (await fails(() => window.luminaraShell.activateTab(tid))) &&
+      (await fails(() => window.luminaraShell.openBotWorktree("remy", sid, ["https://example.org"])));
+  })(${JSON.stringify(createdSpace.id)}, ${JSON.stringify(qaTab.id)})`)) as boolean;
+  const spaceDeleteVerified =
+    postDeleteGuardsOk &&
+    afterDelete.activeSpaceId !== createdSpace.id &&
+    !afterDelete.spaces.some((s) => s.id === createdSpace.id) &&
+    !tabManager.listTabs().some((t) => t.spaceId === createdSpace.id) &&
+    store.files.read(createdSpace.id, "board") === null &&
+    !store.getMemories().some((m) => m.spaceId === createdSpace.id);
 
   const ok =
     domCheck.rootChildren > 0 && domCheck.hasApi && domCheck.bodyTextLen > 40 &&
     consoleErrors.length === 0 && hibernated && woke && restored && fallback &&
-    splashAndLogoOk && settingsFailureVisible && Boolean(snap?.prices.includes("$49/mo"));
+    splashAndLogoOk && settingsFailureVisible && reaChunkVerified && spaceDeleteVerified && Boolean(snap?.prices.includes("$49/mo"));
 
   console.log(JSON.stringify({
     event: ok ? "SMOKE_OK" : "SMOKE_FAIL",
@@ -74,6 +99,8 @@ export async function runElectronSmokeVerification(deps: {
     consoleErrors,
     splashAndLogoOk,
     settingsFailureVisible,
+    reaChunkVerified,
+    spaceDeleteVerified,
     replayVerified: true,
     workspaceVerified: true,
     sharedTabVerified: true,

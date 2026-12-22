@@ -28,6 +28,7 @@ const api: LuminaraShellApi = {
   createSpace: (name: string, accent: string) =>
     ipcRenderer.invoke("spaces:create", { name, accent }),
   switchSpace: (spaceId: string) => ipcRenderer.invoke("spaces:switch", { spaceId }),
+  deleteSpace: (spaceId: string) => ipcRenderer.invoke("spaces:delete", { spaceId }),
   openTab: (spaceId: string, input: string, botId?: string | null, background?: boolean) =>
     ipcRenderer.invoke("tabs:open", {
       spaceId,
@@ -59,9 +60,21 @@ const api: LuminaraShellApi = {
   openBotWorktree: (botId: string, spaceId: string, urls: string[]) =>
     ipcRenderer.invoke("bot:worktree", { botId, spaceId, urls }),
   takeWheel: () => ipcRenderer.invoke("bot:take-wheel"),
+  startShare:(space,input)=>ipcRenderer.invoke("agent-share:start",space,input),
+  stopShare:id=>ipcRenderer.invoke("agent-share:stop",id),
+  shareStatus:id=>ipcRenderer.invoke("agent-share:status",id),
+  grantBoard: (space,targets)=>ipcRenderer.invoke("board:grant",space,targets),
+  readBoard: (grant,id)=>ipcRenderer.invoke("board:read",grant,id),
+  stopBoard: grant=>ipcRenderer.invoke("board:stop",grant),
+  boardFile: (space,data)=>ipcRenderer.invoke("board:file",space,data),
+  mailReview:(space,action,id)=>ipcRenderer.invoke("mail:review",space,action,id),
+  mail: (space,cmd)=>ipcRenderer.invoke("mail:command",space,cmd),
+  mailHelp: (space,endpoint,model,kind,text)=>ipcRenderer.invoke("mail:help",space,endpoint,model,kind,text),
   buildLiveLens: (spaceId: string) => ipcRenderer.invoke("lens:build", { spaceId }),
   lensHistory: (spaceId, action, timestamp) => ipcRenderer.invoke("lens:history", spaceId, action, timestamp),
   machine: (action, value) => ipcRenderer.invoke("machine:act", action, value),
+  machinePi: request => ipcRenderer.invoke("machine:pi", request),
+  onMachinePi: cb => subscribe("machine:pi-status", cb),
   machineInput: inputs => ipcRenderer.invoke("machine:input", inputs),
   machineFrame: last => ipcRenderer.invoke("machine:frame", last),
   onMachine: cb => subscribe("machine:state", cb),
@@ -82,7 +95,12 @@ const api: LuminaraShellApi = {
     clearAudit: (spaceId) => ipcRenderer.invoke("rea:audit-clear", spaceId),
     pickPath: (mode, title, defaultName) => ipcRenderer.invoke("rea:pick-path", mode, title, defaultName),
     exportBundle: (spaceId) => ipcRenderer.invoke("rea:export-bundle", spaceId),
-    exportScriptsFromRun: (spaceId, runId) => ipcRenderer.invoke("rea:export-scripts", spaceId, runId)
+    importBundle: (spaceId) => ipcRenderer.invoke("rea:import-bundle", spaceId),
+    exportScriptsFromRun: (spaceId, runId) => ipcRenderer.invoke("rea:export-scripts", spaceId, runId),
+    readResource: (spaceId, uri) => ipcRenderer.invoke("rea:read-resource", spaceId, uri),
+    getPrompt: (spaceId, name, args) => ipcRenderer.invoke("rea:prompt-get", spaceId, name, args),
+    refreshProviders: (spaceId) => ipcRenderer.invoke("rea:refresh-providers", spaceId),
+    compareRuns: (spaceId, beforeRunId, afterRunId) => ipcRenderer.invoke("rea:compare-runs", spaceId, beforeRunId, afterRunId)
   },
   onReaState: cb => subscribe("rea:state", cb),
   onReaOpen: cb => subscribe("rea:open", cb),

@@ -3,6 +3,7 @@ import { clipboard, Menu, type MenuItemConstructorOptions, type WebContents } fr
 export function attachTabContextMenu(
   wc: WebContents,
   opts: {
+    loginItems: (passwordField: boolean) => MenuItemConstructorOptions[];
     spaceId: string;
     onShare: (allowBatch: boolean) => void;
     onInspectRea?: () => void;
@@ -11,6 +12,10 @@ export function attachTabContextMenu(
 ): void {
   wc.on("context-menu", (_ev, params) => {
     const items: MenuItemConstructorOptions[] = [];
+    if (params.frame === wc.mainFrame) {
+      const loginItems = opts.loginItems(params.formControlType === "input-password");
+      if (loginItems.length) items.push(...loginItems, { type: "separator" });
+    }
 
     if (params.linkURL && /^https?:\/\//i.test(params.linkURL)) {
       items.push(

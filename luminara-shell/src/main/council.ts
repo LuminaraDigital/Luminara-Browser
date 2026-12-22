@@ -13,7 +13,7 @@ When unsupported, use uncertain, source 0 and empty quote. Never invent a quotat
 type Register = <A extends unknown[], R>(channel: string, fn: (ev: IpcMainInvokeEvent, ...args: A) => R) => void;
 
 export function registerCouncil(ctx: ShellRuntimeContext, handle: Register) {
-  const running = new Map<string, AbortController>();
+  const running = new Map<string, { spaceId: string; stop: AbortController }>();
   const active = (space: string) => space === ctx.getState().activeSpaceId;
 
   handle("council:capture", async (_, space: string, ids: string[]) => {
@@ -34,8 +34,9 @@ export function registerCouncil(ctx: ShellRuntimeContext, handle: Register) {
     return results.flat();
   });
 
-  handle("council:stop", (_, id: string) => running.get(id)?.abort());
+  handle("council:stop", (_, id: string) => running.get(id)?.stop.abort());
   handle("council:review", async (_, req: CouncilRequest): Promise<Review> => {
+    const epoch = ctx.getState().spaceEpoch;
     const settings = ctx.store.getPublicSettings();
     const { model, id, question, seconds } = req;
     if (!active(req.spaceId) || !req.destination || req.destination !== destination(settings) ||
@@ -43,7 +44,7 @@ export function registerCouncil(ctx: ShellRuntimeContext, handle: Register) {
         running.has(id) || running.size >= 3 || ![15, 45, 90, 180].includes(seconds)) throw Error("Invalid review");
     const sources = readSources(req.sources);
     const stop = new AbortController();
-    running.set(id, stop);
+    running.set(id, { spaceId: req.spaceId, stop });
     const deadline = AbortSignal.timeout(seconds * 1000);
     const signal = AbortSignal.any([stop.signal, deadline]);
     try {
@@ -53,6 +54,7 @@ export function registerCouncil(ctx: ShellRuntimeContext, handle: Register) {
         userMessage: JSON.stringify({ question, sources: sources.map((s, i) => ({ number: i + 1, ...s })) }), signal
       });
       signal.throwIfAborted();
+      if (epoch !== ctx.getState().spaceEpoch) throw Error("Inactive Space");
       if (!answer) return { model, status: "setup", text: "" };
       if (answer.text === "(Empty reply)") return { model, status: "failed", text: "" };
       return { model, status: "answered", text: answer.text.slice(0, 16000) };
@@ -62,4 +64,9 @@ export function registerCouncil(ctx: ShellRuntimeContext, handle: Register) {
       running.delete(id);
     }
   });
+  return (spaceId: string) => {
+    for (const [id, entry] of running) {
+      if (entry.spaceId === spaceId) { entry.stop.abort(); running.delete(id); }
+    }
+  };
 }

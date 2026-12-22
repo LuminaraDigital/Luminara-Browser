@@ -60,8 +60,10 @@ export function useTeamChat(spaceId: string) {
         prompt: opts.prompt,
         history: historySnapshot
       });
+      if (activeReqByBot.current[botId] !== reqId) return;
       setChatByBot((m) => ({ ...m, [botId]: [...(m[botId] ?? []), reply] }));
     } catch {
+      if (activeReqByBot.current[botId] !== reqId) return;
       setErrorByBot((prev) => ({
         ...prev,
         [botId]: "Could not complete the request. Check AI Setup or try again."
@@ -69,8 +71,8 @@ export function useTeamChat(spaceId: string) {
     } finally {
       if (activeReqByBot.current[botId] === reqId) {
         activeReqByBot.current[botId] = null;
+        setLoadingByBot((prev) => ({ ...prev, [botId]: false }));
       }
-      setLoadingByBot((prev) => ({ ...prev, [botId]: false }));
     }
   };
 
@@ -81,10 +83,26 @@ export function useTeamChat(spaceId: string) {
     }
   };
 
+  const purgeSpace = (targetSpaceId: string) => {
+    const prefix = `${targetSpaceId}/`;
+    const drop = <T,>(rec: Record<string, T>): Record<string, T> =>
+      Object.fromEntries(Object.entries(rec).filter(([k]) => !k.startsWith(prefix)));
+    for (const [key, reqId] of Object.entries(activeReqByBot.current)) {
+      if (key.startsWith(prefix)) {
+        delete activeReqByBot.current[key];
+        if (reqId) void window.luminaraShell.abortBotMessage(reqId).catch(() => undefined);
+      }
+    }
+    setChatByBot(drop);
+    setLoadingByBot(drop);
+    setErrorByBot(drop);
+    setDrafts(drop);
+  };
+
   const isBotLoading = (botId: string): boolean => Boolean(loadingByBot[`${spaceId}/${botId}`]);
   const getBotError = (botId: string): string => errorByBot[`${spaceId}/${botId}`] ?? "";
 
   const getDraft = (botId: string) => drafts[`${spaceId}/${botId}`] ?? "";
   const setDraft = (botId: string, text: string) => setDrafts(prev => ({ ...prev, [`${spaceId}/${botId}`]: text }));
-  return { chatByBot, isBotLoading, getBotError, sendMessage, abort, getDraft, setDraft };
+  return { chatByBot, isBotLoading, getBotError, sendMessage, abort, purgeSpace, getDraft, setDraft };
 }

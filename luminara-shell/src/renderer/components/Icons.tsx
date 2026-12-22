@@ -208,6 +208,19 @@ export const DownloadIcon = (p: IconProps) => (
   </Svg>
 );
 
+export const CopyIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="9" y="9" width="11" height="11" rx="2" />
+    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+  </Svg>
+);
+
+export const CheckIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M5 13l4 4L19 7" />
+  </Svg>
+);
+
 export const InspectIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 6l-3 12" />

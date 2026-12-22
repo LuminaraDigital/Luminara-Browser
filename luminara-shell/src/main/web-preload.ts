@@ -1,4 +1,5 @@
 import { ipcRenderer, webFrame } from "electron";
+import "./login-fields";
 
 let teachRecording = false;
 

@@ -1,7 +1,7 @@
 {
   "name": "luminara-shell",
   "version": "4.0.0",
-  "description": "Luminara Browser v4 Native Desktop Browser Shell — Warm Atelier Precision x Calm Spatial OS with 60/120fps Chromium WebContentsView tabs and PiBot Multi-Agent OS",
+  "description": "Luminara Browser v4 Native Desktop Browser Shell - Warm Atelier Precision x Calm Spatial OS with 60/120fps Chromium WebContentsView tabs and PiBot Multi-Agent OS",
   "private": true,
   "main": "dist/main/index.js",
   "scripts": {
@@ -16,17 +16,33 @@
     "test:rea": "node scripts/test-rea.mjs",
     "test:rea:e2e": "node scripts/test-rea-e2e.mjs",
     "install:rea": "node scripts/install-rea-runtime.mjs",
+    "test:markdown": "node scripts/test-markdown.mjs",
+    "test:work": "node scripts/test-work.mjs",
+    "test:social": "node scripts/test-social.cjs",
+    "test:social:live": "node scripts/test-social-live.cjs",
+    "test:mail:live": "node scripts/test-mail-live.mjs",
+    "test:oauth:discovery": "node scripts/test-oauth-discovery.mjs",
+    "test:connections": "node scripts/test-connections.mjs",
+    "test:mail-wire": "node scripts/test-mail-wire.mjs",
+    "bench:work": "node scripts/benchmark-work.mjs",
+    "test:tabs": "node scripts/test-tab-sessions.cjs",
+    "test:logins": "node scripts/test-logins.mjs",
+    "test:rail": "node scripts/test-rail.cjs",
     "test:machine:real": "node scripts/test-machine-real.mjs",
     "smoke": "npm run test:machine && node scripts/smoke-test.mjs && node scripts/benchmark-shared.mjs --check"
   },
   "dependencies": {
+    "imapflow": "2.15.0",
     "ipaddr.js": "2.5.0",
+    "nodemailer": "10.6.7",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
+    "selfsigned": "^5.5.0",
     "undici": "7.30.5"
   },
   "devDependencies": {
     "@types/node": "^22.14.0",
+    "@types/nodemailer": "8.0.2",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^4.4.1",

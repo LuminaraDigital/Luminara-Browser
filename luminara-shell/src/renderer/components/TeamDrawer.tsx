@@ -1,7 +1,8 @@
 import { sourceHost } from "../recall";
 import { RemyPanel } from "./RemyPanel";
 import { CouncilPanel } from "./CouncilPanel";
-import { triggerDownload } from "../download";
+import { AgentMarkdown, CopyButton } from "./AgentMarkdown";
+import { SourceCheck } from "./SourceCheck";
 import React, { useEffect, useRef, useState } from "react";
 import type {
   ApprovalCard,
@@ -10,8 +11,7 @@ import type {
   BotProfile,
   ChatMessage,
   SettingsPublic,
-  TabRecord,
-  WorkReceipt
+  TabRecord
 } from "../../shared/types";
 import { CloseIcon, SendIcon, SettingsIcon, SparklesIcon, StopIcon } from "./Icons";
 import { MAX_CHAT_SOURCES } from "../../shared/types";
@@ -44,13 +44,24 @@ interface TeamDrawerProps {
 }
 
 export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
-  const [operator,setOperator]=useState(false);
+  const [operator, setOperator] = useState(false);
   const [council, showCouncil] = useState(false);
   const { draft, onDraftChange } = props;
   const [sources, setSources] = useState<string[]>(props.activeTab ? [props.activeTab.id] : []);
   const selectedSources = props.sourceTabs.filter(tab => sources.includes(tab.id));
   const [openReceipts, setOpenReceipts] = useState<Record<string, boolean>>({});
+  const [focusedSource, setFocusedSource] = useState("");
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const openMarkdownUrl = (url: string) => void window.luminaraShell.openTab(props.spaceId, url, null, false).catch(() => undefined);
+  const focusCitation = (msgId: string, marker: string) => {
+    const key = `src-${msgId}-${marker.slice(2, -1)}`;
+    setOpenReceipts((prev) => ({ ...prev, [msgId]: true }));
+    setFocusedSource(key);
+    requestAnimationFrame(() => {
+      const el = document.getElementById(key) as HTMLDetailsElement | null;
+      if (el) { el.open = true; el.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+    });
+  };
 
   useEffect(() => {
     if (!council && !operator) scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
@@ -237,24 +248,30 @@ export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
         ) : (
           props.messages.map((msg) => (
             <div key={msg.id} style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-              <div className={`chat-bubble ${msg.role === "user" ? "user" : ""}`}>
+              <div
+                className={`chat-bubble ${msg.role === "user" ? "user" : "assistant"}`}
+                style={msg.role !== "user" ? ({ "--msg-accent": msg.authorColor ?? "var(--accent-brand)" } as React.CSSProperties) : undefined}
+              >
                 {msg.role !== "user" && (
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 6,
-                      marginBottom: 4,
-                      fontSize: 11.5,
-                      fontWeight: 600,
-                      color: msg.authorColor ?? "var(--accent-brand)"
-                    }}
-                  >
-                    <span className="color-dot" style={{ background: msg.authorColor ?? "var(--accent-brand)" }} />
-                    <span>{msg.authorName}</span>
+                  <div className="chat-bubble-head">
+                    <span className="chat-bubble-author">
+                      <span className="color-dot" style={{ background: msg.authorColor ?? "var(--accent-brand)" }} />
+                      <span>{msg.authorName}</span>
+                    </span>
+                    <CopyButton text={msg.content} ariaLabel={`Copy ${msg.authorName} reply as Markdown`} className="chat-bubble-copy" />
                   </div>
                 )}
-                <div>{msg.content}</div>
+                {msg.role === "user" ? (
+                  <div>{msg.content}</div>
+                ) : (
+                  <AgentMarkdown
+                    content={msg.content}
+                    accent={msg.authorColor}
+                    sources={msg.receipt?.sourceCheck?.sources}
+                    onCite={msg.receipt?.sourceCheck ? (marker) => focusCitation(msg.id, marker) : undefined}
+                    onOpenUrl={openMarkdownUrl}
+                  />
+                )}
                 {msg.needsModelSetup && (
                   <button
                     type="button"
@@ -308,7 +325,7 @@ export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
                     >
                       Engine: {msg.receipt.provider} ({msg.receipt.model}) · Mode: {msg.receipt.mode} · WebMCP tools: {msg.receipt.webMcpToolsFound}
                       {msg.receipt.sourceCheck
-                        ? <SourceCheck check={msg.receipt.sourceCheck} answer={msg.content} />
+                        ? <SourceCheck check={msg.receipt.sourceCheck} answer={msg.content} msgId={msg.id} focused={focusedSource} />
                         : <div>Sources: {msg.receipt.sourceTitles?.join(', ') || 'None'}</div>}
                     </div>
                   )}
@@ -351,6 +368,7 @@ export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
           ))}
           </div>
         </details>
+        {props.selectedBot.id === "pi" && <small>Use /machine followed by a task to review it on the virtual desktop.</small>}
         <div className="composer-box">
           <textarea
             className="composer-input"
@@ -399,29 +417,5 @@ export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
         </div>
       </div>
     </aside>
-  );
-}
-
-function SourceCheck({ check, answer }: { check: NonNullable<WorkReceipt["sourceCheck"]>; answer: string }) {
-  return (
-    <div style={{ overflowWrap: "anywhere", marginTop: 6 }}>
-      <div>Page context · {new Date(check.preparedAt).toLocaleString()}</div>
-      <p>Markers link to inputs. Check each claim against the text.</p>
-      {!!check.matchingExcerpts?.length && (
-        <p>Only the first 700 characters were compared. Shared menus can match even when the articles differ.</p>
-      )}
-      {check.sources.map(source => (
-        <details key={source.marker}>
-          <summary style={{ cursor: "pointer", paddingBlock: 4 }}>
-            {source.marker} {source.referenced ? "Referenced" : "No marker"} · {source.context.split("\n")[0]}
-          </summary>
-          <div style={{ whiteSpace: "pre-wrap", userSelect: "text" }}>{source.context}</div>
-        </details>
-      ))}
-      <p>Export includes the answer and page text. Review before sharing.</p>
-      <button type="button" className="pill" onClick={() =>
-        triggerDownload("luminara-sources.json", JSON.stringify({ ...check, answer }, null, 2), "application/json")
-      }>Export sources and answer</button>
-    </div>
   );
 }

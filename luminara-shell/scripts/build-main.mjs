@@ -17,6 +17,7 @@ const sharedConfig = {
 };
 
 await Promise.all([
+  build({ ...sharedConfig, entryPoints:[path.join(rootDir,"src/main/checkpoint-worker.ts")], outfile:path.join(outDir,"checkpoint-worker.js") }),
   build({
     ...sharedConfig,
     entryPoints: [path.join(rootDir, "src/main/index.ts")],

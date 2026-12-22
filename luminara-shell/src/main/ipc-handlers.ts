@@ -1,18 +1,25 @@
 import { registerCouncil } from "./council"; import { registerReaIpc } from "./rea-ipc";
+import { registerMail } from "./mail-ipc";
+import { registerAgentShare } from "./agent-share-ipc";
 import { registerLensIpc } from "./lens-ipc";
+import { purgeSpaceLogins } from "./logins";
 import { registerMachineIpc } from "./machine-ipc";
 import crypto from "node:crypto";
-import { ipcMain, type IpcMainInvokeEvent } from "electron";
-import type { ApprovalDecision, ChatRequest, RecordedStep, RoutineItem, SettingsUpdate, StageLayoutRect } from "../shared/types";
+import { app, ipcMain, session, type IpcMainInvokeEvent } from "electron";
+import type {
+  ApprovalDecision, ChatRequest, RecordedStep, RoutineItem, SettingsUpdate, StageLayoutRect
+} from "../shared/types";
 import { MAX_CHAT_SOURCES } from "../shared/types";
 import { detectOllamaModels, formatSearchUrl, sanitizeRecordedStep, validateHttpUrl } from "./bot-brain";
 import { isTrustedShellSender } from "./session-guards";
 import { registerStackIpc } from "./stack-ipc";
+
 import { IDLE_COPRESENCE, type ShellRuntimeContext } from "./shell-context";
 export { IDLE_COPRESENCE, type ShellRuntimeContext };
 
 export function registerShellIpc(ctx: ShellRuntimeContext): void {
   let replay: { tabId: string; controller: AbortController; done: Promise<unknown> } | null = null;
+  let deletingSpace = false;
   function handleShell<A extends unknown[], R>(
     channel: string,
     fn: (ev: IpcMainInvokeEvent, ...args: A) => R
@@ -37,36 +44,89 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
   });
 
   handleShell("spaces:switch", (_ev, { spaceId }: { spaceId: string }) => {
+    if (!ctx.store.hasSpace(spaceId)) throw new Error("Space not found.");
     ctx.setState({ activeSpaceId: spaceId, activeTabId: ctx.getTabManager().recentTab(spaceId), splitTabId: null });
     ctx.broadcastSnapshot();
     return ctx.buildSnapshot();
   });
 
-  handleShell(
-    "tabs:open",
-    (
-      _ev,
-      {
-        spaceId,
-        input,
-        botId,
-        background
-      }: { spaceId: string; input: string; botId: string | null; background?: boolean }
-    ) => {
-      const url = formatSearchUrl(input, ctx.store.getPublicSettings().searchEngine);
-      const bot = botId ? ctx.brain.getBot(botId) : null;
-      const state = ctx.getState();
-      const destination = spaceId || state.activeSpaceId;
-      if (!ctx.store.getSpaces().some(space => space.id === destination)) throw new Error("Space not found.");
-      const tab = ctx.getTabManager().openTab(destination, url, bot);
-      if (!background) {
-        ctx.setState({ activeSpaceId: tab.spaceId, activeTabId: tab.id,
-          splitTabId: destination === state.activeSpaceId ? state.splitTabId : null });
+  handleShell("spaces:delete", async (_ev, { spaceId }: { spaceId: string }) => {
+    if (deletingSpace) throw new Error("Space deletion is already in progress.");
+    const spaces = ctx.store.getSpaces();
+    if (spaces.length <= 1) throw new Error("Keep at least one Space.");
+    if (!ctx.store.hasSpace(spaceId)) throw new Error("Space not found.");
+    deletingSpace = true;
+    ctx.store.markDeletingSpace(spaceId);
+    try {
+      const tm = ctx.getTabManager();
+      const st0 = ctx.getState();
+      const wasActive = st0.activeSpaceId === spaceId;
+      const survivorId = spaces.find((s) => s.id !== spaceId)!.id;
+      const clearRec = Boolean(st0.recordingTabId && tm.getTab(st0.recordingTabId)?.spaceId === spaceId);
+      const clearSplit = wasActive || Boolean(st0.splitTabId && tm.getTab(st0.splitTabId)?.spaceId === spaceId);
+      if (wasActive) stopShare();
+      if (tm.sharing.target && tm.getTab(tm.sharing.target)?.spaceId === spaceId) tm.sharing.revoke();
+      if (clearRec) tm.setRecordingTab(null);
+      let replayDone: Promise<unknown> | null = null;
+      if (replay && tm.getTab(replay.tabId)?.spaceId === spaceId) {
+        replay.controller.abort();
+        ctx.firewall.cancelTab(replay.tabId);
+        replayDone = replay.done.catch(() => undefined);
       }
+      ctx.setState({
+        ...(wasActive ? { activeSpaceId: survivorId, activeTabId: tm.recentTab(survivorId) } : {}),
+        ...(clearSplit ? { splitTabId: null } : {}),
+        ...(clearRec ? { recordingTabId: null, recordingSteps: [] } : {})
+      });
+      purgeCouncil(spaceId);
+      purgeLens(spaceId);
+      ctx.brain.abortSpace(spaceId);
+      rea.purgeSpace(spaceId);
+      purgeMail(spaceId);
+      await Promise.all([remy.purgeSpace(spaceId), replayDone]);
+      for (const tab of tm.listTabs()) {
+        if (tab.spaceId === spaceId) tm.closeTab(tab.id);
+      }
+      const remaining = ctx.store.deleteSpace(spaceId);
+      rea.purgeSpace(spaceId);
+      ctx.store.files.purge(spaceId);
+      await purgeSpaceLogins(app.getPath("userData"), spaceId).catch(() => undefined);
+      const ses = session.fromPartition(`persist:luminara-space-${spaceId}`);
+      await Promise.all([ses.clearStorageData(), ses.clearCache()]).catch(() => undefined);
+      for (const tab of tm.listTabs()) {
+        if (tab.spaceId === spaceId) tm.closeTab(tab.id);
+      }
+      const st1 = ctx.getState();
+      const nextSpace = ctx.store.hasSpace(st1.activeSpaceId) ? st1.activeSpaceId : remaining[0].id;
+      const nextActiveTab = st1.activeTabId && tm.getTab(st1.activeTabId)?.spaceId === nextSpace
+        ? st1.activeTabId : tm.recentTab(nextSpace);
+      const nextSplitTab = nextActiveTab && st1.splitTabId && tm.getTab(st1.splitTabId)?.spaceId === nextSpace && st1.splitTabId !== nextActiveTab
+        ? st1.splitTabId : null;
+      ctx.setState({ activeSpaceId: nextSpace, activeTabId: nextActiveTab, splitTabId: nextSplitTab });
       ctx.broadcastSnapshot();
-      return tab;
+      return ctx.buildSnapshot();
+    } finally {
+      ctx.store.unmarkDeletingSpace(spaceId);
+      deletingSpace = false;
     }
-  );
+  });
+
+  handleShell("tabs:open", (_ev, { spaceId, input, botId, background }: {
+    spaceId: string; input: string; botId: string | null; background?: boolean;
+  }) => {
+    const url = formatSearchUrl(input, ctx.store.getPublicSettings().searchEngine);
+    const bot = botId ? ctx.brain.getBot(botId) : null;
+    const state = ctx.getState();
+    const destination = spaceId || state.activeSpaceId;
+    if (!ctx.store.hasSpace(destination)) throw new Error("Space not found.");
+    const tab = ctx.getTabManager().openTab(destination, url, bot);
+    if (!background) {
+      ctx.setState({ activeSpaceId: tab.spaceId, activeTabId: tab.id,
+        splitTabId: destination === state.activeSpaceId ? state.splitTabId : null });
+    }
+    ctx.broadcastSnapshot();
+    return tab;
+  });
 
   handleShell("tabs:activate", (_ev, { tabId }: { tabId: string | null }) => {
     const st = ctx.getState();
@@ -75,9 +135,10 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
       ctx.broadcastSnapshot();
       return ctx.buildSnapshot();
     }
-    ctx.getTabManager().ensureAwake(tabId);
     const tab = ctx.getTabManager().getTab(tabId);
-    const targetSpace = tab?.spaceId ?? st.activeSpaceId;
+    if (!tab || !ctx.store.hasSpace(tab.spaceId)) throw new Error("Tab not found.");
+    ctx.getTabManager().ensureAwake(tabId);
+    const targetSpace = tab.spaceId;
     let nextSplit = st.splitTabId;
     if (targetSpace !== st.activeSpaceId) {
       nextSplit = null;
@@ -90,7 +151,9 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
   });
 
   handleShell("tabs:split", (_ev, { tabId }: { tabId: string | null }) => {
-    const splitTabId = tabId && tabId !== ctx.getState().activeTabId ? tabId : null;
+    const st = ctx.getState();
+    const target = tabId ? ctx.getTabManager().getTab(tabId) : null;
+    const splitTabId = st.activeTabId && target && target.id !== st.activeTabId && target.spaceId === st.activeSpaceId ? target.id : null;
     if (splitTabId) ctx.getTabManager().ensureAwake(splitTabId);
     ctx.setState({ splitTabId });
     ctx.broadcastSnapshot();
@@ -163,6 +226,7 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
   handleShell("firewall:demo", () => ctx.firewall.createDemoCard());
 
   handleShell("bot:chat", async (_ev, req: ChatRequest) => {
+    if (!ctx.store.hasSpace(req.spaceId)) throw new Error("Space not found.");
     const bot = ctx.brain.getBot(req.botId);
     const spaceTabs = ctx.getTabManager().listTabs().filter((t) => t.spaceId === req.spaceId);
     const selected = new Set(req.sourceTabIds ?? [req.activeTabId]);
@@ -170,26 +234,17 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
 
     if (req.activeTabId) {
       ctx.setCoPresence({
-        active: true,
-        tabId: req.activeTabId,
-        botId: bot.id,
-        botName: bot.name,
-        botColor: bot.color,
+        active: true, tabId: req.activeTabId, botId: bot.id, botName: bot.name, botColor: bot.color,
         activity: req.mode === "plan" ? "Drafting a step-by-step plan" : "Reading active tab & sources"
       });
     }
-
     try {
-      const snaps = (
-        await Promise.all(targetTabs.map((t) => ctx.getTabManager().readTabSnapshot(t.id)))
-      ).filter((s): s is NonNullable<typeof s> => Boolean(s));
-
+      const snaps = (await Promise.all(targetTabs.map((t) => ctx.getTabManager().readTabSnapshot(t.id))))
+        .filter((s): s is NonNullable<typeof s> => Boolean(s));
+      if (!ctx.store.hasSpace(req.spaceId)) throw new Error("Space was removed.");
       return await ctx.brain.respond({
-        req,
-        settings: ctx.store.getPublicSettings(),
-        apiKey: ctx.store.getDecryptedApiKey(),
-        snapshots: snaps,
-        totalTrackersBlocked: ctx.shield.getStatus(req.activeTabId, "").totalBlocked
+        req, settings: ctx.store.getPublicSettings(), apiKey: ctx.store.getDecryptedApiKey(),
+        snapshots: snaps, totalTrackersBlocked: ctx.shield.getStatus(req.activeTabId, "").totalBlocked
       });
     } finally {
       ctx.setCoPresence(IDLE_COPRESENCE);
@@ -201,27 +256,28 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
     ctx.setCoPresence(IDLE_COPRESENCE);
   });
 
-  handleShell(
-    "bot:worktree",
-    (_ev, { botId, spaceId, urls }: { botId: string; spaceId: string; urls: string[] }) => {
-      const bot = ctx.brain.getBot(botId);
-      const engine = ctx.store.getPublicSettings().searchEngine;
-      const created = urls
-        .slice(0, 4)
-        .map((u) =>
-          ctx.getTabManager().openTab(spaceId || ctx.getState().activeSpaceId, formatSearchUrl(u, engine), bot)
-        );
-      if (created[0]) {
-        ctx.setState({ activeSpaceId: created[0].spaceId, activeTabId: created[0].id });
-      }
-      ctx.setCoPresence(IDLE_COPRESENCE);
-      ctx.broadcastSnapshot();
-      return created;
+  handleShell("bot:worktree", (_ev, { botId, spaceId, urls }: { botId: string; spaceId: string; urls: string[] }) => {
+    const state = ctx.getState();
+    const destination = spaceId || state.activeSpaceId;
+    if (!ctx.store.hasSpace(destination)) throw new Error("Space not found.");
+    const bot = ctx.brain.getBot(botId);
+    const engine = ctx.store.getPublicSettings().searchEngine;
+    const created = urls.slice(0, 4).map((u) =>
+      ctx.getTabManager().openTab(destination, formatSearchUrl(u, engine), bot)
+    );
+    if (created[0]) {
+      ctx.setState({
+        activeSpaceId: created[0].spaceId, activeTabId: created[0].id,
+        splitTabId: created[0].spaceId === state.activeSpaceId ? state.splitTabId : null
+      });
     }
-  );
+    ctx.setCoPresence(IDLE_COPRESENCE);
+    ctx.broadcastSnapshot();
+    return created;
+  });
 
   handleShell("bot:take-wheel", async () => {
-    remy.stop(); rea.detachOnly();
+    stopShare(); remy.stop(); rea.detachOnly();
     ctx.getTabManager().sharing.revoke();
     const active = replay;
     if (active) {
@@ -231,9 +287,10 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
       ctx.firewall.cancelTab(active.tabId);
     }
   });
-
-  registerCouncil(ctx, handleShell);
-  registerLensIpc(ctx, handleShell);
+  const purgeCouncil = registerCouncil(ctx, handleShell);
+  const purgeLens = registerLensIpc(ctx, handleShell);
+  const purgeMail = registerMail(ctx, handleShell);
+  const stopShare = registerAgentShare(ctx, handleShell);
   const remy = registerMachineIpc(ctx, handleShell);
   const rea = registerReaIpc(ctx, handleShell);
 
@@ -324,28 +381,27 @@ export function registerShellIpc(ctx: ShellRuntimeContext): void {
     return skills;
   });
 
-  handleShell(
-    "routines:create",
-    (_ev, item: Omit<RoutineItem, "id" | "lastRunAt" | "lastSummary">) => {
+  const inSpace = (id:string) => {
+    if(!ctx.store.getRoutines().some(r=>r.id===id && r.spaceId===ctx.getState().activeSpaceId)) throw Error("Inactive routine");
+    return id;
+  };
+  handleShell("routines:create", (_ev, item: Omit<RoutineItem, "id" | "lastRunAt" | "lastSummary">) => {
+      if (item.spaceId !== ctx.getState().activeSpaceId || !ctx.store.hasSpace(item.spaceId)) throw Error("Inactive Space");
       const safeUrl = validateHttpUrl(item.url);
-      const created = ctx.store.addRoutine({ ...item, url: safeUrl });
+      const created = ctx.store.addRoutine({ ...item, url: safeUrl, lastKey:undefined, reused:false });
       ctx.broadcastSnapshot();
       return created;
-    }
-  );
-
-  handleShell("routines:toggle", (_ev, { id }: { id: string }) => {
-    const routines = ctx.store.toggleRoutine(id);
-    ctx.broadcastSnapshot();
-    return routines;
   });
-
-  handleShell("routines:run-now", (_ev, { id }: { id: string }) => ctx.runRoutine(id));
-
-  handleShell("routines:delete", (_ev, { id }: { id: string }) => {
-    const routines = ctx.store.deleteRoutine(id);
+  handleShell("routines:toggle", (_ev, { id }: { id: string }) => {
+    const routines = ctx.store.toggleRoutine(inSpace(id));
     ctx.broadcastSnapshot();
-    return routines;
+    return routines.filter(r=>r.spaceId===ctx.getState().activeSpaceId);
+  });
+  handleShell("routines:run-now", (_ev, { id }: { id: string }) => ctx.runRoutine(inSpace(id)));
+  handleShell("routines:delete", (_ev, { id }: { id: string }) => {
+    const routines = ctx.store.deleteRoutine(inSpace(id));
+    ctx.broadcastSnapshot();
+    return routines.filter(r=>r.spaceId===ctx.getState().activeSpaceId);
   });
 
   handleShell("settings:update", (_ev, patch: SettingsUpdate) => {

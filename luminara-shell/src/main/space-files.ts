@@ -3,11 +3,12 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import type { SecretCipher } from "./store";
 
-type Kind = "rea" | "rea-audit";
+type Kind = "board" | "mail" | "connection" | "rea" | "rea-audit";
 export class SpaceFiles {
   constructor(
     private root: string,
     private cipher: SecretCipher,
+    private hasSpace?: (space: string) => boolean,
   ) {}
   private path(space: string, kind: Kind) {
     return path.join(
@@ -32,6 +33,7 @@ export class SpaceFiles {
       fs.rmSync(file, { force: true });
       return;
     }
+    if (this.hasSpace && !this.hasSpace(space)) throw Error("Unknown Space");
     if (!this.cipher.isAvailable() || Buffer.byteLength(data) > 8_000_000) throw Error("Storage unavailable");
     const bytes = this.cipher.encrypt(JSON.stringify({ version: 1, space, kind, data }));
     try {
@@ -39,6 +41,11 @@ export class SpaceFiles {
       fs.renameSync(file + ".tmp", file);
     } finally {
       fs.rmSync(file + ".tmp", { force: true });
+    }
+  }
+  purge(space: string) {
+    for (const kind of ["board", "mail", "connection", "rea", "rea-audit"] as const) {
+      fs.rmSync(this.path(space, kind), { force: true });
     }
   }
 }

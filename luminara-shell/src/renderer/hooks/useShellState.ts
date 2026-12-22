@@ -33,6 +33,7 @@ export function useShellState(onFirstRunOnboarding: () => void) {
     void window.luminaraShell.getSnapshot().then((initial) => {
       if (!mounted) return;
       setSnapshot(initial);
+      if (initial.sessionWarning) showToast(initial.sessionWarning);
       if (!onboardingCheckedRef.current && initial.autoOpenOnboarding) {
         onboardingCheckedRef.current = true;
         onFirstRunOnboarding();
@@ -40,7 +41,7 @@ export function useShellState(onFirstRunOnboarding: () => void) {
     });
     const offSnap = window.luminaraShell.onSnapshot((next) => setSnapshot(next));
     const offApproval = window.luminaraShell.onApproval((card) => {
-      showToast(`Paused ${card.method} on ${card.domain} — review in Inbox or Team Drawer`);
+      showToast(`Paused ${card.method} on ${card.domain} - review in Inbox or Team Drawer`);
     });
     const offCo = window.luminaraShell.onCoPresence((co) => {
       setSnapshot((prev) => (prev ? { ...prev, coPresence: co } : prev));

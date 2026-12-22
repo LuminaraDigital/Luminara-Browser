@@ -42,6 +42,15 @@ export function lensReport(table: LiveLensTable, pinned: LiveLensTable | null) {
   };
 }
 
+// Keep gaps and unfamiliar states visible. Only a comparable reading can be skipped.
+export function lensReview(report: ReturnType<typeof lensReport>, hideUnchanged: boolean) {
+  const review = report.baselineAt ? report.results.filter(result => result.status !== "Unchanged") : report.results;
+  return {
+    unchangedCount: report.results.length - review.length,
+    results: hideUnchanged ? review : report.results
+  };
+}
+
 export function priceSignals(table: LiveLensTable, baseline: LiveLensTable) {
   const signals = new Map<string, string>();
   for (const result of lensReport(table, baseline).results) {

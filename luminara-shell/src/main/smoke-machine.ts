@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import {app, type WebContents } from "electron";
+import { app, type WebContents } from "electron";
 import { finishedDownloads } from "./session-guards";
 
 /** Drives the machine view through the real shell: pick up a download, run, type, close, check the receipt. */
 export async function verifyMachine(shell: WebContents, userData: string): Promise<void> {
-  // Installed builds cannot run the development QEMU substitute. Verify the fresh-profile
-  // onboarding, unavailable guest boundary and bundled guard on those exact bytes.
   if (app.isPackaged) {
-    assert.ok(fs.statSync(path.join(__dirname,"machine-guard.js")).size>0);
+    assert.ok(fs.statSync(path.join(__dirname, "machine-guard.js")).size > 0);
+    assert.ok(fs.statSync(path.join(__dirname, "checkpoint-worker.js")).size > 0);
+    assert.ok(fs.statSync(path.resolve(process.resourcesPath, "../MAIL-NOTICES.txt")).size > 0);
+    assert.ok(fs.statSync(path.resolve(process.resourcesPath, "../docs/saved-logins.md")).size > 0);
+    assert.ok(fs.statSync(path.resolve(process.resourcesPath, "../docs/tab-session-restore.md")).size > 0);
     await shell.executeJavaScript(`(async()=>{
       const button=name=>[...document.querySelectorAll("button")].find(b=>(b.getAttribute("aria-label")||b.textContent).trim()===name);
       button("Machine").click();
@@ -25,7 +27,7 @@ export async function verifyMachine(shell: WebContents, userData: string): Promi
       }
       throw Error("Missing Machine setup");
     })()`);
-    console.log("[smoke] Packaged Machine setup, guard and guest boundary PASS");
+    console.log("[smoke] Packaged Machine setup, guard, checkpoint-worker and guest boundary PASS");
     return;
   }
   const home = path.join(userData, "machine"), file = path.join(userData, "Setup.exe");
@@ -60,6 +62,10 @@ export async function verifyMachine(shell: WebContents, userData: string): Promi
     const before = row();
     (await wait("boot key", () => button("Send Enter"))).click();
     await wait("guest responded to Enter", () => row() !== before);
+    (await wait("Pi task", () => button("Open Writer"))).click();
+    (await wait("Pi run", () => button("Run with Pi"))).click();
+    (await wait("Pi takeover", () => button("Stop Pi"))).click();
+    await wait("Pi stopped", () => document.querySelector(".pi-report")?.innerText.includes("You have control"));
     canvas.focus();
     canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "a", code: "KeyA", bubbles: true, cancelable: true }));
     canvas.blur();

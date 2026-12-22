@@ -1,5 +1,5 @@
-import crypto from "node:crypto";
-import { BaseWindow, WebContentsView, type WebContents } from "electron";
+import { makeTabRecord, type SavedTab } from "./tab-sessions";
+import { BaseWindow, WebContentsView, type BrowserWindow, type WebContents } from "electron";
 import type { BotProfile, StageLayoutRect, TabRecord, WebSkill } from "../shared/types";
 import { PrivacyShieldManager } from "./privacy-shield";
 import { MutationFirewallManager } from "./mutation-firewall";
@@ -25,6 +25,7 @@ export class TabManager {
   private readonly allowDataHtml: boolean;
   private readonly tabs = new Map<string, LiveTabEntry>();
   private readonly webContentsToTabId = new Map<number, string>();
+  private readonly popups = new Map<string, BrowserWindow>();
   private readonly guardedSessions = new Set<string>();
   private mountedViewIds = new Set<string>();
   private replayGuards = new Map<string, BotProfile>();
@@ -37,6 +38,7 @@ export class TabManager {
   private onToast: (message: string) => void;
   private onInspectRea?: (tabId: string) => void;
   private onTabDestroyed?: (tabId: string) => void;
+  private isTabInspected?: (tabId: string) => boolean;
 
   constructor(opts: {
     win: BaseWindow;
@@ -51,14 +53,16 @@ export class TabManager {
     onOpenNewTab: (spaceId: string, url: string, background: boolean) => void;
     onRecordedNavStep: (tabId: string, url: string) => void;
     onRecordingCleared: (tabId: string) => void;
-    onToast: (message: string) => void; onInspectRea?: (tabId: string) => void; onTabDestroyed?: (tabId: string) => void;
+    onToast: (message: string) => void; onInspectRea?: (tabId: string) => void;
+    onTabDestroyed?: (tabId: string) => void; isTabInspected?: (tabId: string) => boolean;
   }) {
     this.win = opts.win; this.sharing = opts.sharing; this.webPreloadPath = opts.webPreloadPath;
     this.shield = opts.shield; this.firewall = opts.firewall; this.shortcutHost = opts.shortcutHost;
     this.allowDataHtml = Boolean(opts.allowDataHtml); this.onChanged = opts.onChanged;
     this.onPageLoaded = opts.onPageLoaded; this.onOpenNewTab = opts.onOpenNewTab;
     this.onRecordedNavStep = opts.onRecordedNavStep; this.onRecordingCleared = opts.onRecordingCleared;
-    this.onToast = opts.onToast; this.onInspectRea = opts.onInspectRea; this.onTabDestroyed = opts.onTabDestroyed;
+    this.onToast = opts.onToast; this.onInspectRea = opts.onInspectRea;
+    this.onTabDestroyed = opts.onTabDestroyed; this.isTabInspected = opts.isTabInspected;
   }
 
   private focusClock = 0;
@@ -101,33 +105,28 @@ export class TabManager {
     return this.webContentsToTabId.get(wcId) ?? null;
   }
 
+  public sessionTabs(): SavedTab[] {
+    return Array.from(this.tabs.values(), ({ record: t }) => ({
+      id: t.id, spaceId: t.spaceId, title: t.title, url: t.url, botId: t.botId,
+      lastActiveAt: t.lastActiveAt, guardId: this.replayGuards.get(t.id)?.id ?? null
+    }));
+  }
+
+  public restoreTabs(tabs: SavedTab[], bots: BotProfile[]): void {
+    for (const { guardId, ...saved } of tabs) {
+      const bot = bots.find(b => b.id === saved.botId) ?? null;
+      const record = { ...makeTabRecord(saved.spaceId, saved.url, bot), ...saved, loading: false, hibernated: true };
+      this.tabs.set(saved.id, { record, view: null });
+      this.focusClock = Math.max(this.focusClock, saved.lastActiveAt);
+      const guard = guardId ?? (bot?.id === "remy" ? bot.id : null);
+      if (guard) this.guardResearchTab(saved.id, bots.find(b => b.id === guard) ?? bots[0]);
+    }
+  }
+
   public guardResearchTab(id: string, bot: BotProfile): void { this.replayGuards.set(id,bot); }
   public openTab(spaceId: string, url: string, bot: BotProfile | null = null): TabRecord {
-    const id = `tab_${crypto.randomUUID().slice(0, 8)}`;
-    let title = "New Tab";
-    try {
-      title = new URL(url).hostname.replace(/^www\./, "") || "New Tab";
-    } catch {
-      title = url.slice(0, 32) || "New Tab";
-    }
-    const record: TabRecord = {
-      id,
-      spaceId,
-      url,
-      title,
-      faviconUrl: "",
-      loading: true,
-      canGoBack: false,
-      canGoForward: false,
-      hibernated: false,
-      botId: bot?.id ?? null,
-      botName: bot?.name ?? null,
-      botColor: bot?.color ?? null,
-      blockedCount: 0,
-      webMcpTools: [],
-      lastActiveAt: 0
-    };
-
+    const record = makeTabRecord(spaceId, url, bot);
+    const { id } = record;
     const view = this.createWebView(record);
     this.tabs.set(id, { record, view });
     if (bot?.id === "remy") this.guardResearchTab(id,bot);
@@ -196,6 +195,7 @@ export class TabManager {
     this.destroyView(entry);
     this.shield.removeTab(tabId);
     this.tabs.delete(tabId);
+    this.replayGuards.delete(tabId);
     if (this.recordingTabId === tabId) { this.recordingTabId = null; this.onRecordingCleared(tabId); }
     this.onChanged();
     return true;
@@ -229,8 +229,7 @@ export class TabManager {
     const wc = this.getTabWebContents(tabId);
     if (!wc) return;
     const trimmed = text.trim();
-    if (!trimmed) wc.stopFindInPage("clearSelection");
-    else wc.findInPage(trimmed, { forward });
+    if (!trimmed) wc.stopFindInPage("clearSelection"); else wc.findInPage(trimmed, { forward });
   }
 
   public stopFindInTab(tabId: string): void {
@@ -310,16 +309,10 @@ export class TabManager {
       const tools = data.webMcpTools ?? [];
       entry.record.webMcpTools = tools;
       return {
-        ...base,
-        title: data.title || entry.record.title,
-        captured: true,
-        textExcerpt: data.textExcerpt ?? "",
-        wordCount: data.wordCount ?? 0,
-        prices: data.prices ?? [],
-        ratings: data.ratings ?? [],
-        headings: data.headings ?? [],
-        webMcpTools: tools,
-        hibernated: false
+        ...base, title: data.title || entry.record.title, captured: true,
+        textExcerpt: data.textExcerpt ?? "", wordCount: data.wordCount ?? 0,
+        prices: data.prices ?? [], ratings: data.ratings ?? [], headings: data.headings ?? [],
+        webMcpTools: tools, hibernated: false
       };
     } catch {
       return base;
@@ -342,9 +335,9 @@ export class TabManager {
   public disposeAll(): void { for (const tabId of Array.from(this.tabs.keys())) this.closeTab(tabId); }
 
   private destroyView(entry: LiveTabEntry): void {
+    this.popups.get(entry.record.id)?.destroy();
     if (this.sharing.target === entry.record.id) this.sharing.revoke();
     this.onTabDestroyed?.(entry.record.id);
-    this.replayGuards.delete(entry.record.id);
     if (!entry.view) return;
     const wc = entry.view.webContents;
     this.webContentsToTabId.delete(wc.id);
@@ -360,11 +353,18 @@ export class TabManager {
     this.ensureSessionGuards(partition);
     const view = createManagedWebView({
       record,
+      parent: this.win,
+      canOpenPopup: () => this.mountedViewIds.has(record.id) && !this.popups.has(record.id),
+      trackPopup: child => {
+        this.popups.set(record.id, child);
+        child.once("closed", () => this.popups.delete(record.id));
+      },
       partition,
       webPreloadPath: this.webPreloadPath,
       shortcutHost: this.shortcutHost,
       allowDataHtml: this.allowDataHtml,
       isReplayGuarded: () => this.replayGuards.has(record.id),
+      isTabInspected: () => Boolean(this.isTabInspected?.(record.id)),
       isRecordingTab: (id) => this.recordingTabId === id,
       onOpenNewTab: this.onOpenNewTab,
       onRecordedNavStep: this.onRecordedNavStep,
@@ -396,6 +396,12 @@ export class TabManager {
       firewall: this.firewall,
       resolveTabByWebContents: (wcId) => {
         const id = this.webContentsToTabId.get(wcId);
+        // Attribute requests for approvals only. A popup is never a tab IPC sender.
+        if (!id) for (const [tabId, popup] of this.popups) {
+          if (popup.isDestroyed() || popup.webContents.id !== wcId) continue;
+          const record = this.tabs.get(tabId)?.record;
+          if (record) return { ...record, url: popup.webContents.getURL() || record.url };
+        }
         return id ? (this.tabs.get(id)?.record ?? null) : null;
       },
       getActiveMutationState: id => ({ tabId: id && this.replayGuards.has(id) ? id : null,
@@ -409,16 +415,15 @@ export class TabManager {
     if (this.mountedViewIds.has(tabId) || this.win.isDestroyed()) return;
     this.win.contentView.addChildView(view);
     this.mountedViewIds.add(tabId);
+    this.popups.get(tabId)?.showInactive();
   }
 
   private detachViewIfMounted(tabId: string, view: WebContentsView | null): void {
     if (!this.mountedViewIds.has(tabId)) return;
+    // Let users switch to their inbox for a code without losing the sign-in.
+    this.popups.get(tabId)?.hide();
     if (view && !this.win.isDestroyed()) {
-      try {
-        this.win.contentView.removeChildView(view);
-      } catch {
-        // already detached
-      }
+      try { this.win.contentView.removeChildView(view); } catch { /* already detached */ }
     }
     this.mountedViewIds.delete(tabId);
   }

@@ -201,7 +201,7 @@
   background: var(--bg-surface);
   font-size: 13px;
   line-height: 1.5;
-  white-space: pre-wrap;
+  min-width: 0;
   word-break: break-word;
   box-shadow: var(--specular-top);
 }
@@ -209,6 +209,7 @@
 .chat-bubble.user {
   background: color-mix(in srgb, var(--accent-brand) 10%, var(--bg-surface));
   border-color: color-mix(in srgb, var(--accent-brand) 28%, var(--hairline));
+  white-space: pre-wrap;
   align-self: flex-end;
   max-width: 92%;
 }

@@ -1,5 +1,6 @@
 import path from "node:path";
 import crypto from "node:crypto";
+import { routineKey, singleRun } from "./routine-checkpoint";
 import { pathToFileURL } from "node:url";
 import { app, BaseWindow, Menu, safeStorage, WebContentsView } from "electron";
 import { SharedTab } from "./shared-tab";
@@ -9,6 +10,7 @@ import { MutationFirewallManager } from "./mutation-firewall";
 import { LocalStore } from "./store";
 import { assertSmokeProfile, runElectronSmokeVerification } from "./smoke-runner";
 import { BotBrain, sanitizeRecordedStep } from "./bot-brain";
+import { onSessionClose, resume } from "./space-continuity";
 import { TabManager } from "./tab-manager";
 import { IDLE_COPRESENCE, resolveBackgroundColor, resolveWindowIcon } from "./shell-context";
 import { registerShellIpc } from "./ipc-handlers";
@@ -29,6 +31,7 @@ let tabManager: TabManager;
 const sharing = new SharedTab(() => broadcastSnapshot());
 let reaHooks: {
   stopForSpace: () => void;
+  purgeSpace?: (spaceId: string) => void;
   detachForTab: (tabId: string) => void;
   isTabAttached: (tabId: string) => boolean;
   presence: (fallback: CoPresenceState) => CoPresenceState;
@@ -58,7 +61,7 @@ function sendToast(message: string): void {
 function syncWindowTitle(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const tab = tabManager?.getTab(activeTabId);
-  mainWindow.setTitle(tab?.title ? `${tab.title} — Luminara Browser` : "Luminara Browser");
+  mainWindow.setTitle(tab?.title ? `${tab.title} - Luminara Browser` : "Luminara Browser");
 }
 
 function buildSnapshot(): ShellSnapshot {
@@ -74,7 +77,7 @@ function buildSnapshot(): ShellSnapshot {
     pendingApprovals: firewall.getPending(),
     allowlistedOrigins: firewall.listAllowlisted(),
     skills: store.getSkills(),
-    routines: store.getRoutines(),
+    routines: store.getRoutines().filter(r=>r.spaceId===activeSpaceId),
     memories: store.getMemories(),
     settings,
     shield: shield.getStatus(activeTabId, activeTab?.url ?? ""),
@@ -82,14 +85,18 @@ function buildSnapshot(): ShellSnapshot {
     recordingTabId,
     recordingSteps,
     windowMaximized: mainWindow?.isMaximized() ?? false,
+    sessionWarning,
     autoOpenOnboarding: !IS_SMOKE && !settings.onboardingComplete
   };
 }
 
+const sessionState = () => ({ activeSpaceId, activeTabId, splitTabId, tabs: tabManager.sessionTabs() });
+let sessionWarning = "";
 let broadcastPending = false;
 function broadcastSnapshot(): void {
   tabManager?.rememberFocus(activeTabId);
   syncWindowTitle();
+  if (mainWindow && tabManager) store.tabSessions.checkpoint(sessionState, sendToast);
   if (broadcastPending || !shellView || shellView.webContents.isDestroyed()) return;
   broadcastPending = true;
   setTimeout(() => {
@@ -109,29 +116,26 @@ function setCoPresence(next: CoPresenceState, isReplay = false): void {
   broadcastSnapshot();
 }
 
-async function runRoutine(id: string): Promise<{ routine: RoutineItem; summary: string }> {
+const runRoutine = singleRun(async (id: string): Promise<{ routine: RoutineItem; summary: string }> => {
   const target = store.getRoutines().find((r) => r.id === id);
-  if (!target) throw new Error("Routine not found");
+  if (!target || !store.hasSpace(target.spaceId)) throw new Error("Routine not found");
   const bot = brain.getBot(target.botId);
   const tab = tabManager.openTab(target.spaceId, target.url, bot);
   setCoPresence({
-    active: true,
-    tabId: tab.id,
-    botId: bot.id,
-    botName: bot.name,
-    botColor: bot.color,
+    active: true, tabId: tab.id, botId: bot.id, botName: bot.name, botColor: bot.color,
     activity: `Running routine "${target.name}"`
   });
 
   try {
     await tabManager.waitForTabLoad(tab.id, 8000);
     const snap = await tabManager.readTabSnapshot(tab.id);
+    if (!store.hasSpace(target.spaceId) || !store.getRoutines().some(r=>r.id===id&&r.enabled===target.enabled)) throw Error("Routine changed");
+    const key = routineKey(target, snap, store.getPublicSettings());
+    if (key && target.lastKey===key) return {routine: store.updateRoutineRun(id,target.lastSummary,key,true)??target,summary:target.lastSummary};
     const msg = await brain.respond({
       req: {
         requestId: `rtn_${crypto.randomUUID().slice(0, 6)}`,
-        botId: bot.id,
-        spaceId: target.spaceId,
-        activeTabId: tab.id,
+        botId: bot.id, spaceId: target.spaceId, activeTabId: tab.id,
         mode: "execute",
         prompt: target.instruction,
         history: []
@@ -142,15 +146,14 @@ async function runRoutine(id: string): Promise<{ routine: RoutineItem; summary: 
       totalTrackersBlocked: shield.getStatus(tab.id, tab.url).totalBlocked
     });
 
-    const updated = store.updateRoutineRun(id, msg.content) ?? target;
+    const updated = store.updateRoutineRun(id, msg.content, msg.needsModelSetup || msg.receipt?.provider==="cancelled" ? undefined : key) ?? target;
     return { routine: updated, summary: msg.content };
   } finally {
     tabManager.closeTab(tab.id);
     setCoPresence(IDLE_COPRESENCE);
     broadcastSnapshot();
   }
-}
-
+});
 function startRoutineScheduler(): void {
   routineTimer = setInterval(() => {
     const now = new Date();
@@ -166,7 +169,7 @@ function startRoutineScheduler(): void {
   }, 30_000);
 }
 
-function createWindow(): void {
+async function createWindow(): Promise<void> {
   const settings = store.getPublicSettings();
 
   mainWindow = new BaseWindow({
@@ -227,7 +230,10 @@ function createWindow(): void {
   });
   mainWindow.on("enter-full-screen", syncShellBounds);
   mainWindow.on("leave-full-screen", syncShellBounds);
+  const continuation = onSessionClose(mainWindow, () => tabManager.sessionTabs(),
+    () => store.getPublicSettings().resumeSignIns, sendToast);
   mainWindow.on("closed", () => {
+    store.tabSessions.checkpoint(() => ({ ...sessionState(), continuation: continuation() }), sendToast, true);
     shellView = null;
     mainWindow = null;
     tabManager.disposeAll();
@@ -252,9 +258,11 @@ function createWindow(): void {
       broadcastSnapshot();
     },
     onOpenNewTab: (spaceId, url, background) => {
+      if (!store.hasSpace(spaceId)) return;
       const tab = tabManager.openTab(spaceId, url, null);
       if (!background) {
-        if (activeSpaceId !== tab.spaceId) { spaceEpoch++; activeSpaceId = tab.spaceId; reaHooks?.stopForSpace(); }
+        const spaceChanged = activeSpaceId !== tab.spaceId;
+        if (spaceChanged) { spaceEpoch++; activeSpaceId = tab.spaceId; splitTabId = null; reaHooks?.stopForSpace(); }
         activeTabId = tab.id;
       }
       broadcastSnapshot();
@@ -276,18 +284,35 @@ function createWindow(): void {
       broadcastSnapshot();
     },
     onRecordingCleared: (tabId) => {
-      if (recordingTabId === tabId) recordingTabId = null;
+      if (recordingTabId === tabId) {
+        recordingTabId = null;
+        recordingSteps = [];
+      }
     },
     onToast: sendToast,
     onInspectRea: (tabId) => { if (shellView && !shellView.webContents.isDestroyed()) shellView.webContents.send("rea:open", tabId); },
-    onTabDestroyed: (tabId) => { reaHooks?.detachForTab(tabId); }
+    onTabDestroyed: (tabId) => { reaHooks?.detachForTab(tabId); },
+    isTabInspected: (tabId) => Boolean(reaHooks?.isTabAttached(tabId))
   });
 
+  try {
+    const restored = store.tabSessions.read(new Set(store.getSpaces().map(space => space.id)));
+    if (restored) {
+      tabManager.restoreTabs(restored.tabs, brain.getBots());
+      if (settings.resumeSignIns && restored.continuation) {
+        await resume(restored.tabs, restored.continuation).catch(() => { sessionWarning = "Some sites need you to sign in again."; });
+        if (!shellView) return;
+      }
+      ({ activeSpaceId, activeTabId, splitTabId } = restored);
+      broadcastSnapshot();
+    }
+  } catch {
+    sessionWarning = "Saved tabs could not be read. The original session is protected and saving is paused.";
+  }
   void shellView.webContents.loadFile(rendererHtml);
-  if (IS_SMOKE && shellView && mainWindow) void runElectronSmokeVerification({ mainWindow, shellWc: shellView.webContents, store, tabManager, brain }).catch(error => {
-    console.error("Electron smoke failed:", error);
-    app.exit(1);
-  });
+  if (IS_SMOKE) {
+    await runElectronSmokeVerification({ mainWindow, shellWc: shellView.webContents, store, tabManager, brain });
+  }
 }
 
 if (!app.requestSingleInstanceLock()) app.exit(0);
@@ -352,8 +377,7 @@ app.whenReady().then(() => {
     resolveBg: resolveBackgroundColor
   });
 
-  createWindow();
-  if (!IS_SMOKE) startRoutineScheduler();
+  return createWindow().then(() => { if (!IS_SMOKE) startRoutineScheduler(); });
 }).catch(error => {
   console.error("Luminara could not start:", error);
   app.exit(1);

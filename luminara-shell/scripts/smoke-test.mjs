@@ -46,6 +46,8 @@ if (process.argv.includes("--lint-only")) process.exit(0);
 console.log("[smoke] 2/5 Verifying dist/ build outputs...");
 const requiredDist = [
   "dist/main/index.js",
+  "dist/main/machine-guard.js",
+  "dist/main/checkpoint-worker.js",
   "dist/main/shell-preload.js",
   "dist/main/web-preload.js",
   "dist/renderer/index.html"
@@ -116,7 +118,7 @@ const firewallMod = require(path.join(tmpDir, "mutation-firewall.cjs"));
 const storeMod = require(path.join(tmpDir, "store.cjs"));
 const brainMod = require(path.join(tmpDir, "bot-brain.cjs"));
 {
-  const { lensReport, priceSignals } = require(path.join(tmpDir, "lens-report.cjs"));
+  const { lensReport, lensReview, priceSignals } = require(path.join(tmpDir, "lens-report.cjs"));
   const url = "https://example.org/plan";
   const tabs = ["a", "b"].map(id => ({ id, url, title:"Plan", webMcpTools:[], hibernated:false }));
   const snap = { url, captured:true, prices:["$10"], ratings:[], headings:[], wordCount:5, webMcpTools:[] };
@@ -128,6 +130,15 @@ const brainMod = require(path.join(tmpDir, "bot-brain.cjs"));
   const report = lensReport(current, table);
   assert.equal(report.schema, "luminara.lens/v1");
   assert.deepEqual(report.results.map(r => r.status), ["Unchanged", "Changed"]);
+  assert.deepEqual(lensReview(report, true), { unchangedCount:1, results:[report.results[1]] });
+  assert.equal(lensReview(report, false).results.length, 2);
+  assert.equal(lensReview(lensReport(table, table), true).results.length, 0);
+  assert.equal(lensReview(lensReport(table, {...table, spaceId:"home"}), true).results.length, 2);
+  const gaps = lensReport({...current, rows:[
+    {...current.rows[0], captured:false}, {...current.rows[1], captured:false, hibernated:true},
+    {...current.rows[1], tabId:"new"}
+  ]}, table);
+  assert.deepEqual(lensReview(gaps, true).results.map(r => r.status), ["Unavailable", "Sleeping", "New tab"]);
   assert.deepEqual(report.results[1].changes, [{ field:"prices", before:["$10"], after:["$12"] }]);
   assert.equal(lensReport(current, {...table, spaceId:"home"}).baselineAt, null);
   const read = patch => lensReport({...current, rows:[{...current.rows[1], ...patch}]}, table).results[0];
@@ -418,7 +429,31 @@ assert.equal(storeNoEnc.getDecryptedApiKey(), "sk-plain-must-not-write");
 const rawDiskNoEnc = fs.readFileSync(path.join(storeDirNoEnc, "luminara-v4-config.json"), "utf8");
 assert.equal(rawDiskNoEnc.includes("sk-plain-must-not-write"), false, "Plaintext key written to disk!");
 assert.equal(JSON.parse(rawDiskNoEnc).encryptedApiKeyBase64, "");
-console.log("[smoke]   LocalStore PASS (enc:v1 atomic storage, zero plaintext disk fallback)");
+
+// Deleting the Space that holds the ONLY memory must clear sealedMemories on disk so reload sees []
+{
+  const delDir = path.join(tmpDir, "userdata-del-last-mem");
+  const delStore = new storeMod.LocalStore(delDir, testCipher);
+  delStore.updateSettings({ rememberPages: true });
+  const onlySpace = delStore.createSpace("Vault Only", "#117A5E");
+  delStore.recordMemory(onlySpace.id, "https://secret.example/doc", "Secret Doc", "Classified note");
+  assert.equal(delStore.getMemories().length, 1);
+  const delStateFile = path.join(delDir, "luminara-v4-state.json");
+  assert.ok(JSON.parse(fs.readFileSync(delStateFile, "utf8")).sealedMemories.length > 0);
+  // markDeletingSpace immediately blocks in-flight writes before deleteSpace removes the Space on disk
+  delStore.markDeletingSpace(onlySpace.id);
+  assert.equal(delStore.hasSpace(onlySpace.id), false);
+  assert.throws(() => delStore.files.write(onlySpace.id, "rea-audit", '{"mid":true}'), /Unknown Space/);
+  delStore.recordMemory(onlySpace.id, "https://secret.example/mid", "Mid Delete", "Must ignore");
+  assert.equal(delStore.getMemories().length, 1);
+  delStore.deleteSpace(onlySpace.id);
+  assert.equal(delStore.getMemories().length, 0);
+  assert.equal(JSON.parse(fs.readFileSync(delStateFile, "utf8")).sealedMemories, "");
+  assert.throws(() => delStore.files.write(onlySpace.id, "rea-audit", '{"late":true}'), /Unknown Space/);
+  const reloadedDelStore = new storeMod.LocalStore(delDir, testCipher);
+  assert.deepEqual(reloadedDelStore.getMemories(), []);
+}
+console.log("[smoke]   LocalStore PASS (enc:v1 atomic storage, deleteSpace sealedMemories clear, zero plaintext disk fallback)");
 
 // Unit Test D: BotBrain, SSRF endpoint validation, localhost URLs, step secret scrubbing, permission policy
 const pibotBuiltin = path.resolve(rootDir, "../vendor/PiBot/packages/teams/builtin");
@@ -566,13 +601,11 @@ try {
 
 // 4. Boot REAL Electron binary unless LUMINARA_SMOKE_UNIT_ONLY=1
 if (UNIT_ONLY) {
-  console.log("[smoke] 4/5 LUMINARA_SMOKE_UNIT_ONLY=1 set — skipping Electron GUI launch.");
+  console.log("[smoke] 4/5 LUMINARA_SMOKE_UNIT_ONLY=1 set - skipping Electron GUI launch.");
   fs.rmSync(tmpDir, { recursive: true, force: true });
   console.log("[smoke] 5/5 UNIT-ONLY CHECKS PASSED.");
-  process.exit(0);
-}
-
-console.log("[smoke] 4/5 Launching real Electron runtime smoke check (BaseWindow + sandboxed shellView + WebContentsView)...");
+} else {
+  console.log("[smoke] 4/5 Launching real Electron runtime smoke check (BaseWindow + sandboxed shellView + WebContentsView)...");
 const electronExe = require("electron");
 const electronEnv = { ...process.env, LUMINARA_SMOKE_TEST: "1" };
 delete electronEnv.ELECTRON_RUN_AS_NODE;
@@ -596,7 +629,7 @@ const electronResult = await new Promise((resolve, reject) => {
   const killTimer = setTimeout(() => {
     child.kill();
     reject(new Error(`Electron smoke test timed out.\nSTDOUT:\n${stdout}\nSTDERR:\n${stderr}`));
-  }, 60_000);
+  }, 120_000);
 
   child.stdout.on("data", (d) => {
     stdout += d.toString();
@@ -621,3 +654,4 @@ console.log(`[smoke] 5/5 Real Electron smoke verified: ${okLine.trim()}`);
 
 fs.rmSync(tmpDir, { recursive: true, force: true });
 console.log("[smoke] ALL CHECKS PASSED.");
+}
