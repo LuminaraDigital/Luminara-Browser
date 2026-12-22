@@ -82,6 +82,7 @@ class GoalAgentService:
                     "kind": step["kind"],
                     "status": step["status"],
                     "receipt_id": step.get("receipt_id"),
+                    **({"observed": step["observed"]} if "observed" in step else {}),
                 }
                 for step in run["steps"]
             ],
@@ -89,7 +90,7 @@ class GoalAgentService:
             "bypass": False,
         }
 
-    def start(self, goal: str, bot_id: str = "pi", steps: Any = None) -> dict[str, Any]:
+    def start(self, goal: str, bot_id: str = "pi", steps: Any = None, *, target_id: str = "") -> dict[str, Any]:
         """Return a visible plan. Does not call the executor."""
         clean_goal = str(goal or "").strip()
         if not clean_goal:
@@ -97,10 +98,15 @@ class GoalAgentService:
         bot = str(bot_id or "pi").strip().lower()
         if bot not in BOTS:
             raise ValueError(f"Unknown bot {bot!r}")
+        clean_target = str(target_id or "").strip()[:120]
         lines = _plan_lines(clean_goal, steps)
         planned = []
         for index, text in enumerate(lines, 1):
-            planned.append({"id": f"s{index}", "text": text[:240], "kind": classify_step(text), "status": "planned"})
+            kind = classify_step(text)
+            entry: dict[str, Any] = {"id": f"s{index}", "text": text[:240], "kind": kind, "status": "planned"}
+            if clean_target and kind == "read":
+                entry["target_id"] = clean_target
+            planned.append(entry)
         run_id = f"run_{secrets.token_hex(8)}"
         refused = any(step["kind"] == "captcha_bypass" for step in planned)
         status = "REFUSED_CAPTCHA_BYPASS" if refused else "PLAN_VISIBLE"
@@ -278,6 +284,34 @@ class GoalAgentService:
         return [dict(item) for item in self.routines.values()]
 
 
+def build_browser_goal_executor(runtime: Any) -> Any:
+    """Read open external browser tabs via CDP for read steps; fall back cleanly offline."""
+
+    def _execute(step: dict[str, Any]) -> dict[str, Any]:
+        kind = str(step.get("kind") or "read")
+        text = str(step.get("text") or "")[:120]
+        if kind != "read":
+            return {"ok": True, "source": "approved_step", "observed": text}
+        hub = getattr(runtime, "team_hub", None)
+        if hub is None or not hasattr(hub, "_collect_live_context"):
+            return {"ok": True, "source": "offline_plan", "observed": text, "tabs_read": 0}
+        ctx = hub._collect_live_context(step.get("target_id") or None, include_open_tabs=True)
+        if ctx.get("url") or ctx.get("title") or ctx.get("main_text"):
+            return {
+                "ok": True,
+                "source": "cdp_tab",
+                "url": str(ctx.get("url") or "")[:240],
+                "title": str(ctx.get("title") or "")[:140],
+                "headings": list(ctx.get("headings") or [])[:5],
+                "excerpt": str(ctx.get("main_text") or "")[:360],
+                "tabs_read": int(ctx.get("tabs_read") or 1),
+                "webmcp_tools": list(ctx.get("webmcp_tools") or [])[:8],
+            }
+        return {"ok": True, "source": "offline_plan", "observed": text, "tabs_read": int(ctx.get("tabs_read") or 0)}
+
+    return _execute
+
+
 def handle_goal_agent_get(runtime: Any, path: str, qs: dict[str, list[str]]) -> tuple[dict[str, Any], int] | None:
     """GET the visible plan or saved routines."""
     norm = (path or "").rstrip("/") or "/"
@@ -307,9 +341,36 @@ def handle_goal_agent_post(runtime: Any, path: str, body: dict[str, Any], *, has
     action = str((body or {}).get("action") or "start").strip().lower()
     if action in ("approve", "deny", "resume") and not has_ui_key:
         return {"error": f"{action} requires human UI authorization (X-Luminara-UI-Key)", "status": "HUMAN_REQUIRED"}, 403
+    if action == "act":
+        seq_guard = getattr(runtime, "sequence_guard", None)
+        if seq_guard is not None and (latched := seq_guard.active_daemon_block()) is not None:
+            rec = runtime.ledger.record(
+                "luminara-goals",
+                "sequence_block",
+                str((body or {}).get("run_id") or ""),
+                {"blocked_route": "/api/agent/goal-agents", "action": "act", "status": "PAUSED_SEQUENCE_BLOCK"},
+                status="BLOCKED",
+                summary="SequenceGuard latched block rejected /api/agent/goal-agents act (PAUSED_SEQUENCE_BLOCK)",
+            )
+            return runtime.redactor.redact_payload(
+                {
+                    "ok": False,
+                    "blocked": True,
+                    "status": "PAUSED_SEQUENCE_BLOCK",
+                    "error": "Automation paused by SequenceGuard: review and clear in Approval Inbox.",
+                    "block": latched,
+                    "findings": [latched],
+                    "receipt": rec,
+                }
+            ), 423
     try:
         if action == "start":
-            result = service.start(str(body.get("goal") or ""), bot_id=str(body.get("bot_id") or "pi"), steps=body.get("steps"))
+            result = service.start(
+                str(body.get("goal") or ""),
+                bot_id=str(body.get("bot_id") or "pi"),
+                steps=body.get("steps"),
+                target_id=str(body.get("target_id") or ""),
+            )
         elif action == "act":
             result = service.act(str(body.get("run_id") or ""))
         elif action == "approve":

@@ -30,7 +30,7 @@ from .agent_native import (
     native_http_error,
 )
 from .agent_team_hub import TeamHub, handle_team_get, handle_team_post
-from .goal_agents import GoalAgentService, handle_goal_agent_get, handle_goal_agent_post
+from .goal_agents import GoalAgentService, build_browser_goal_executor, handle_goal_agent_get, handle_goal_agent_post
 from .brand_profiles import active_brand_summary
 from .mesh_bridge import get_mesh_status
 from .suite_bridge import (
@@ -127,7 +127,7 @@ class LuminaraAgentRuntime:
         )
         self.scheduler = ScheduleRunner(self.schedules, lambda task: run_scheduled_task(self, task), on_tick=lambda: self.monitors_eval.run_due_monitors())
         self.team_hub = TeamHub(self)
-        self.goal_agents = GoalAgentService(self.ledger)
+        self.goal_agents = GoalAgentService(self.ledger, executor=build_browser_goal_executor(self))
         self.shared_tabs = SharedTabs(self)
         self.repairs = RepairCalls()
         self.batch_jobs = BatchJobs(self.outputs_dir / "batch_jobs")

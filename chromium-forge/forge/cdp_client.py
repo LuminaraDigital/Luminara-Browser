@@ -54,12 +54,12 @@ def is_internal_browser_url(url: str, *, cdp_port: int | None = None) -> bool:
         return True
     parsed = urllib.parse.urlsplit(low)
     host = (parsed.hostname or "").rstrip(".")
-    if host in ("127.0.0.1", "localhost", "::1"):
+    if _is_loopback_or_unspecified_host(host):
         try:
             port = parsed.port
         except ValueError:
             return True
-        blocked = {8795, 8796} | ({cdp_port} if cdp_port else set())
+        blocked = set(_INTERNAL_CONTROL_PORTS) | ({cdp_port} if cdp_port else set())
         if port in blocked or parsed.path.startswith(("/newtab", "/ui/newtab", "/workspace", "/ui/workspace")):
             return True
     return False

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from forge.action_ledger import ActionLedger
 from forge.agent_server import LuminaraAgentRuntime
-from forge.goal_agents import BOTS, classify_step, handle_goal_agent_post
+from forge.goal_agents import BOTS, build_browser_goal_executor, classify_step, handle_goal_agent_post
 from forge.luminara_crypto import EphemeralSessionSigner
 
 
@@ -102,6 +102,182 @@ class TestGoalAgents(unittest.TestCase):
             final = ledger.verify_ledger()
             self.assertTrue(final["valid"], final)
             self.assertGreaterEqual(final["checked_count"], 1)
+
+    def test_live_cdp_tab_read_binding_and_offline_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            rt = LuminaraAgentRuntime(Path(tmp) / "forge")
+            self.assertIsNotNone(rt.goal_agents.executor)
+            self.assertTrue(callable(build_browser_goal_executor(rt)))
+
+            evaluated_targets: list[str] = []
+            rt.cdp.list_tabs = lambda: [  # type: ignore[method-assign]
+                {"target_id": "t_internal", "title": "Workspace", "url": "http://127.0.0.1:8796/workspace"},
+                {"target_id": "t_alias_studio", "title": "Studio Alias", "url": "http://sub.localhost:8795/"},
+                {"target_id": "t_alias_ip", "title": "Loopback Alias", "url": "http://127.0.0.2:8796/workspace"},
+                {"target_id": "t_dyn_srv", "title": "Ephemeral Daemon", "url": "http://127.0.0.1:19876/api/agent/status"},
+                {"target_id": "t_pricing", "title": "Pricing Docs", "url": "https://docs.example.org/pricing"},
+            ]
+            rt.server_port = 19876
+
+            eval_url = "https://docs.example.org/pricing"
+            eval_raise = False
+            outline_calls: list[str] = []
+            webmcp_calls: list[str] = []
+            rt.outline.snapshot = lambda tid, **_kw: outline_calls.append(tid) or {"outline": "btn"}  # type: ignore[method-assign]
+            rt.webmcp.list_page_tools = lambda tid: webmcp_calls.append(tid) or {"tools": []}  # type: ignore[method-assign]
+
+            def fake_eval(target_id: str, expr: str) -> dict:
+                self.assertNotIn("__luminaraDialogSupervisor", expr)
+                evaluated_targets.append(target_id)
+                if eval_raise:
+                    raise RuntimeError("Execution context was destroyed")
+                return {
+                    "url": eval_url,
+                    "title": "Pricing Docs",
+                    "outer_html": (
+                        "<html><head><title>Pricing Docs</title></head>"
+                        "<body><h1>Enterprise Tier</h1><p>Transparent usage pricing at $19/mo.</p></body></html>"
+                    ),
+                }
+
+            rt.cdp.evaluate_js = fake_eval  # type: ignore[method-assign]
+            started, code = handle_goal_agent_post(
+                rt,
+                "/api/agent/goal-agents",
+                {"action": "start", "bot_id": "remy", "goal": "read the pricing page"},
+                has_ui_key=False,
+            )
+            self.assertEqual(code, 200)
+            acted, code = handle_goal_agent_post(
+                rt,
+                "/api/agent/goal-agents",
+                {"action": "act", "run_id": started["run_id"]},
+                has_ui_key=False,
+            )
+            self.assertEqual(code, 200)
+            self.assertEqual(acted["status"], "COMPLETED")
+            self.assertEqual(evaluated_targets, ["t_pricing"])
+            self.assertEqual(outline_calls, ["t_pricing"])
+            self.assertEqual(webmcp_calls, ["t_pricing"])
+            observed = acted["plan"][0]["observed"]
+            self.assertEqual(observed["source"], "cdp_tab")
+            self.assertEqual(observed["title"], "Pricing Docs")
+            self.assertIn("Enterprise Tier", observed["headings"])
+            self.assertIn("$19/mo", observed["excerpt"])
+
+            # Explicit target_id pointing to internal, loopback-alias, or dynamic daemon surfaces must never evaluate_js
+            for forbidden_tid in ("t_internal", "t_alias_studio", "t_alias_ip", "t_dyn_srv", "t_nonexistent"):
+                bad_start, _ = handle_goal_agent_post(
+                    rt,
+                    "/api/agent/goal-agents",
+                    {"action": "start", "bot_id": "remy", "goal": "read target tab", "target_id": forbidden_tid},
+                    has_ui_key=False,
+                )
+                bad_act, bad_code = handle_goal_agent_post(
+                    rt,
+                    "/api/agent/goal-agents",
+                    {"action": "act", "run_id": bad_start["run_id"]},
+                    has_ui_key=False,
+                )
+                self.assertEqual(bad_code, 200)
+                self.assertEqual(bad_act["plan"][0]["observed"]["source"], "offline_plan")
+                self.assertEqual(evaluated_targets, ["t_pricing"])
+
+            # Explicit target_id pointing to an allowed external tab reads that tab
+            ok_start, _ = handle_goal_agent_post(
+                rt,
+                "/api/agent/goal-agents",
+                {"action": "start", "bot_id": "remy", "goal": "read target pricing tab", "target_id": "t_pricing"},
+                has_ui_key=False,
+            )
+            ok_act, ok_code = handle_goal_agent_post(
+                rt,
+                "/api/agent/goal-agents",
+                {"action": "act", "run_id": ok_start["run_id"]},
+                has_ui_key=False,
+            )
+            self.assertEqual(ok_code, 200)
+            self.assertEqual(ok_act["plan"][0]["observed"]["source"], "cdp_tab")
+            self.assertEqual(evaluated_targets, ["t_pricing", "t_pricing"])
+
+            # Mid-evaluation redirect or navigation exception must NOT fall through to outline.snapshot or webmcp.list_page_tools
+            outline_calls.clear()
+            webmcp_calls.clear()
+            eval_url = "http://127.0.0.1:19876/api/agent/status"
+            redir_start, _ = handle_goal_agent_post(
+                rt,
+                "/api/agent/goal-agents",
+                {"action": "start", "bot_id": "remy", "goal": "read redirected tab", "target_id": "t_pricing"},
+                has_ui_key=False,
+            )
+            redir_act, redir_code = handle_goal_agent_post(
+                rt,
+                "/api/agent/goal-agents",
+                {"action": "act", "run_id": redir_start["run_id"]},
+                has_ui_key=False,
+            )
+            self.assertEqual(redir_code, 200)
+            self.assertEqual(redir_act["plan"][0]["observed"]["source"], "offline_plan")
+            self.assertEqual(outline_calls, [])
+            self.assertEqual(webmcp_calls, [])
+
+            eval_url = "https://docs.example.org/pricing"
+            eval_raise = True
+            err_start, _ = handle_goal_agent_post(
+                rt,
+                "/api/agent/goal-agents",
+                {"action": "start", "bot_id": "remy", "goal": "read navigating tab", "target_id": "t_pricing"},
+                has_ui_key=False,
+            )
+            err_act, err_code = handle_goal_agent_post(
+                rt,
+                "/api/agent/goal-agents",
+                {"action": "act", "run_id": err_start["run_id"]},
+                has_ui_key=False,
+            )
+            self.assertEqual(err_code, 200)
+            self.assertEqual(err_act["plan"][0]["observed"]["source"], "offline_plan")
+            self.assertEqual(outline_calls, [])
+            self.assertEqual(webmcp_calls, [])
+            eval_raise = False
+
+            # SequenceGuard latched block pauses `act` with HTTP 423 PAUSED_SEQUENCE_BLOCK
+            rt.sequence_guard.active_daemon_block = lambda: {"rule_id": "SEQ-TEST", "agent_id": "bot-a"}  # type: ignore[method-assign]
+            seq_start, _ = handle_goal_agent_post(
+                rt,
+                "/api/agent/goal-agents",
+                {"action": "start", "bot_id": "pi", "goal": "read pricing"},
+                has_ui_key=False,
+            )
+            seq_act, seq_code = handle_goal_agent_post(
+                rt,
+                "/api/agent/goal-agents",
+                {"action": "act", "run_id": seq_start["run_id"]},
+                has_ui_key=False,
+            )
+            self.assertEqual(seq_code, 423)
+            self.assertEqual(seq_act["status"], "PAUSED_SEQUENCE_BLOCK")
+            rt.sequence_guard.active_daemon_block = lambda: None  # type: ignore[method-assign]
+
+            def offline_tabs() -> list[dict]:
+                raise ConnectionRefusedError("CDP offline")
+
+            rt.cdp.list_tabs = offline_tabs  # type: ignore[method-assign]
+            offline_start, _ = handle_goal_agent_post(
+                rt,
+                "/api/agent/goal-agents",
+                {"action": "start", "bot_id": "pi", "goal": "read local summary"},
+                has_ui_key=False,
+            )
+            offline_act, code = handle_goal_agent_post(
+                rt,
+                "/api/agent/goal-agents",
+                {"action": "act", "run_id": offline_start["run_id"]},
+                has_ui_key=False,
+            )
+            self.assertEqual(code, 200)
+            self.assertEqual(offline_act["plan"][0]["observed"]["source"], "offline_plan")
+            rt.close()
 
 
 if __name__ == "__main__":
