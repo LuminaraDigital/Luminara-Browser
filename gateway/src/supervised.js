@@ -10,7 +10,7 @@ import {
   CANCEL_WINDOW_EFFECTS,
   classifyEffect,
   containsSecret,
-  destinationPolicy,
+  checkDestination,
   isSafeEffect,
   needsHumanApproval,
   supervisionCanMove,
@@ -55,7 +55,7 @@ export async function handleSupervised(ctx) {
     return issueLease(app, rawBody, env, secrets, log, clock, provenance);
   }
   if (request.method === "GET" && parts.length === 4 && parts[2] === "leases") {
-    return readLease(decodeURIComponent(parts[3]), env, secrets);
+    return readLease(decodeURIComponent(parts[3]), app, env, secrets);
   }
   if (request.method === "POST" && parts.length === 5 && parts[2] === "leases") {
     return leaseAction(decodeURIComponent(parts[3]), parts[4], app, rawBody, env, secrets, log, clock, provenance);
@@ -64,13 +64,13 @@ export async function handleSupervised(ctx) {
     return createProposal(app, rawBody, env, secrets, log, clock, provenance);
   }
   if (request.method === "GET" && parts.length === 4 && parts[2] === "proposals") {
-    return readProposal(decodeURIComponent(parts[3]), env, secrets);
+    return readProposal(decodeURIComponent(parts[3]), app, env, secrets);
   }
   if (request.method === "POST" && parts.length === 5 && parts[2] === "proposals") {
     return proposalAction(decodeURIComponent(parts[3]), parts[4], app, rawBody, env, secrets, log, clock, provenance);
   }
   if (request.method === "GET" && parts.length === 5 && parts[2] === "jobs" && parts[4] === "receipts") {
-    return readJobReceipts(decodeURIComponent(parts[3]), env, secrets);
+    return readJobReceipts(decodeURIComponent(parts[3]), app, env, secrets);
   }
   if (request.method === "POST" && parts.length === 5 && parts[2] === "jobs" && parts[4] === "supervision") {
     return setSupervision(decodeURIComponent(parts[3]), rawBody, env, secrets, clock, provenance);
@@ -102,6 +102,10 @@ async function issueLease(app, rawBody, env, secrets, log, clock, provenance) {
   }
   const granteeApp = body.value.grantee_app || app;
   const granteeAgent = body.value.grantee_agent_id;
+  const tenantId = typeof body.value.tenant_id === "string" && ID_RE.test(body.value.tenant_id)
+    ? body.value.tenant_id
+    : "";
+  if (!tenantId) return fail(400, "invalid_lease", "tenant_id is required.", secrets);
   if (!APPS.has(granteeApp) || !isAgentId(granteeAgent)) {
     return fail(400, "invalid_lease", "grantee_app and grantee_agent_id are required.", secrets);
   }
@@ -139,24 +143,30 @@ async function issueLease(app, rawBody, env, secrets, log, clock, provenance) {
   await env.DB.prepare(
     `INSERT INTO authority_leases (
        lease_id, parent_lease_id, grantor_id, grantee_app, grantee_agent_id, job_id,
-       epoch, status, lease_json, created_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       epoch, status, lease_json, created_at, updated_at, tenant_id, issuer_app
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).bind(
     lease.lease_id, lease.parent_lease_id || null, lease.grantor_id, lease.grantee.app,
     lease.grantee.agent_id, lease.job_id, lease.epoch, lease.status, JSON.stringify(lease), nowIso, nowIso,
+    tenantId, app,
   ).run();
   await appendLeaseEvent(env, lease, "issued", grantor, clock);
-  await ensureJob(env.DB, jobId, body.value.tenant_id || "ten_1", app, clock);
+  await ensureJob(env.DB, jobId, tenantId, app, clock);
+  if (typeof body.value.handoff_id === "string" && /^hnd_.+$/.test(body.value.handoff_id)) {
+    await bindHandoff(env.DB, jobId, lease.lease_id, body.value.handoff_id);
+  }
   log.info({ event: "lease_issued", app, lease_id: lease.lease_id, job_id: jobId });
   return ok(200, { lease }, secrets);
 }
 
-async function readLease(id, env, secrets) {
-  const lease = await loadLease(env.DB, id);
-  if (!lease) return fail(404, "not_found", "Lease not found.", secrets);
+async function readLease(id, app, env, secrets) {
+  const row = await loadLeaseRow(env.DB, id);
+  if (!row) return fail(404, "not_found", "Lease not found.", secrets);
+  if (!leaseVisible(row, app)) return fail(404, "not_found", "Lease not found.", secrets);
+  const lease = JSON.parse(row.lease_json);
   const checked = await verifyLease(lease, env.LUMINARA_GATEWAY_SIGNING_SECRET);
   if (!checked.ok) return fail(409, "forged", "Lease failed verification.", secrets);
-  return ok(200, { lease }, secrets);
+  return ok(200, { lease, tenant_id: row.tenant_id, issuer_app: row.issuer_app }, secrets);
 }
 
 async function leaseAction(id, action, app, rawBody, env, secrets, log, clock, provenance) {
@@ -169,8 +179,9 @@ async function leaseAction(id, action, app, rawBody, env, secrets, log, clock, p
   if (!envelopeCanApprove(provenance)) {
     return fail(403, "human_authority_required", "Only a signed human owner can pause, stop, or revoke a lease.", secrets);
   }
-  const lease = await loadLease(env.DB, id);
-  if (!lease) return fail(404, "not_found", "Lease not found.", secrets);
+  const row = await loadLeaseRow(env.DB, id);
+  if (!row || !leaseVisible(row, app)) return fail(404, "not_found", "Lease not found.", secrets);
+  const lease = JSON.parse(row.lease_json);
   if (action === "resume") {
     if (lease.status !== "paused") return fail(409, "lease_inactive", "Only a paused lease can resume.", secrets);
     const next = await resignLease(lease, { status: "active" }, env, clock);
@@ -194,10 +205,14 @@ async function handoffLease(id, app, body, env, secrets, log, clock, provenance)
   if (!envelopeCanApprove(provenance) && provenance?.authority_class !== "delegated_agent") {
     return fail(403, "human_authority_required", "A signed caller is required to hand on a lease.", secrets);
   }
-  const parent = await loadLease(env.DB, id);
-  if (!parent) return fail(404, "not_found", "Lease not found.", secrets);
+  const parentRow = await loadLeaseRow(env.DB, id);
+  if (!parentRow || !leaseVisible(parentRow, app)) return fail(404, "not_found", "Lease not found.", secrets);
+  const parent = JSON.parse(parentRow.lease_json);
   const live = leaseLive(parent, clock);
   if (!live.ok) return fail(live.status, live.code, live.message, secrets);
+  if (!callerIsGrantee(parent, app, provenance)) {
+    return fail(403, "lease_grantee_mismatch", "Only the current grantee can hand on this lease.", secrets);
+  }
   if (!scopeNarrows(parent.scope, body.scope)) {
     return fail(403, "lease_must_narrow", "A lease handed on can only narrow.", secrets);
   }
@@ -221,11 +236,12 @@ async function handoffLease(id, app, body, env, secrets, log, clock, provenance)
   await env.DB.prepare(
     `INSERT INTO authority_leases (
        lease_id, parent_lease_id, grantor_id, grantee_app, grantee_agent_id, job_id,
-       epoch, status, lease_json, created_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       epoch, status, lease_json, created_at, updated_at, tenant_id, issuer_app
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).bind(
     lease.lease_id, lease.parent_lease_id, lease.grantor_id, lease.grantee.app,
     lease.grantee.agent_id, lease.job_id, lease.epoch, lease.status, JSON.stringify(lease), nowIso, nowIso,
+    parentRow.tenant_id, app,
   ).run();
   await appendLeaseEvent(env, lease, "narrowed", provenance.sender_id, clock);
   log.info({ event: "lease_handed_on", app, lease_id: lease.lease_id, parent_lease_id: parent.lease_id });
@@ -241,12 +257,16 @@ async function createProposal(app, rawBody, env, secrets, log, clock, provenance
   if (!provenance || provenance.authority_class !== "delegated_agent") {
     return fail(403, "agent_required", "A delegated agent envelope is required to propose.", secrets);
   }
-  const lease = await loadLease(env.DB, body.value.lease_id);
-  if (!lease) return fail(404, "not_found", "Lease not found.", secrets);
+  const leaseRow = await loadLeaseRow(env.DB, body.value.lease_id);
+  if (!leaseRow || !leaseVisible(leaseRow, app)) return fail(404, "not_found", "Lease not found.", secrets);
+  const lease = JSON.parse(leaseRow.lease_json);
   const live = leaseLive(lease, clock);
   if (!live.ok) return fail(live.status, live.code, live.message, secrets);
-  if (lease.grantee.app !== app || lease.grantee.agent_id !== provenance.sender_id) {
+  if (!callerIsGrantee(lease, app, provenance)) {
     return fail(403, "lease_grantee_mismatch", "This lease is not granted to the calling agent.", secrets);
+  }
+  if (body.value.tenant_id && leaseRow.tenant_id && body.value.tenant_id !== leaseRow.tenant_id) {
+    return fail(404, "not_found", "Lease not found.", secrets);
   }
   if (Number(body.value.epoch) !== lease.epoch) {
     return fail(409, "epoch_mismatch", "The proposal epoch does not match the current lease.", secrets);
@@ -270,13 +290,13 @@ async function createProposal(app, rawBody, env, secrets, log, clock, provenance
   } else if (!leaseAllows(lease, target && target.locator, effect)) {
     return fail(403, "lease_scope", "The lease does not allow this target or effect.", secrets);
   }
-  const dest = destinationPolicy(target, body.value.payload || {}, env, clock);
+  const dest = await checkDestination(target, body.value.payload || {}, env, clock);
   if (!dest.ok) return fail(dest.status, dest.code, dest.message, secrets);
   if (dest.host) {
     const limited = await hitRateLimit(env.DB, dest.host, dest.maxHits, clock);
     if (!limited.ok) return fail(429, "rate_limited", "This destination is over the rate limit.", secrets);
   }
-  const job = await ensureJob(env.DB, lease.job_id, body.value.tenant_id || "ten_1", app, clock);
+  const job = await ensureJob(env.DB, lease.job_id, leaseRow.tenant_id || body.value.tenant_id || "ten_1", app, clock);
   if (job.status === "paused" || job.status === "stopped") {
     return fail(409, "job_paused", "The job is paused and needs a person.", secrets);
   }
@@ -293,7 +313,7 @@ async function createProposal(app, rawBody, env, secrets, log, clock, provenance
   if (!ID_RE.test(idempotencyKey)) return fail(400, "invalid_idempotency_key", "idempotency_key is required.", secrets);
   const existing = await env.DB.prepare(
     "SELECT proposal_json, payload_sha256 FROM action_proposals WHERE app = ? AND tenant_id = ? AND idempotency_key = ?",
-  ).bind(app, body.value.tenant_id || "ten_1", idempotencyKey).first();
+  ).bind(app, leaseRow.tenant_id || body.value.tenant_id || "ten_1", idempotencyKey).first();
   if (existing) {
     if (existing.payload_sha256 !== payloadSha) {
       return fail(409, "idempotency_conflict", "This idempotency key was already used with a different payload.", secrets);
@@ -338,10 +358,11 @@ async function createProposal(app, rawBody, env, secrets, log, clock, provenance
        status, proposal_json, approval_id, cancel_until, created_at, updated_at
      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).bind(
-    proposal.proposal_id, proposal.job_id, proposal.lease_id, app, body.value.tenant_id || "ten_1",
+    proposal.proposal_id, proposal.job_id, proposal.lease_id, app, leaseRow.tenant_id || body.value.tenant_id || "ten_1",
     idempotencyKey, payloadSha, proposal.epoch, status, JSON.stringify(proposal),
     approval ? approval.id : null, null, nowIso, nowIso,
   ).run();
+  if (body.value.handoff_id) await bindHandoff(env.DB, proposal.job_id, lease.lease_id, body.value.handoff_id);
   log.info({ event: "proposal_created", app, proposal_id: proposal.proposal_id, effect_class: effect, status });
   const http = status === "awaiting_approval" ? 202 : 200;
   return ok(http, {
@@ -354,9 +375,9 @@ async function createProposal(app, rawBody, env, secrets, log, clock, provenance
   }, secrets);
 }
 
-async function readProposal(id, env, secrets) {
+async function readProposal(id, app, env, secrets) {
   const row = await loadProposal(env.DB, id);
-  if (!row) return fail(404, "not_found", "Proposal not found.", secrets);
+  if (!row || row.app !== app) return fail(404, "not_found", "Proposal not found.", secrets);
   const proposal = JSON.parse(row.proposal_json);
   const checked = await verifyProposal(proposal, env.LUMINARA_GATEWAY_SIGNING_SECRET);
   if (!checked.ok) return fail(409, "forged", "Proposal failed verification.", secrets);
@@ -367,7 +388,7 @@ async function proposalAction(id, action, app, rawBody, env, secrets, log, clock
   const body = parseBody(rawBody);
   if (body.error) return fail(400, body.error, "Request body must be a JSON object.", secrets);
   const row = await loadProposal(env.DB, id);
-  if (!row) return fail(404, "not_found", "Proposal not found.", secrets);
+  if (!row || row.app !== app) return fail(404, "not_found", "Proposal not found.", secrets);
   if (action === "approve") return approveProposal(row, body.value, env, secrets, log, clock, provenance);
   if (action === "apply") return applyProposal(row, body.value, app, env, secrets, log, clock, provenance);
   if (action === "cancel") return cancelProposal(row, env, secrets, clock, provenance);
@@ -427,6 +448,9 @@ async function applyProposal(row, body, app, env, secrets, log, clock, provenanc
   const lease = await loadLease(env.DB, proposal.lease_id);
   const live = leaseLive(lease, clock);
   if (!live.ok) return fail(live.status, live.code, live.message, secrets);
+  if (!callerIsGrantee(lease, app, provenance)) {
+    return fail(403, "lease_grantee_mismatch", "Only the current grantee can apply this proposal.", secrets);
+  }
   if (proposal.epoch !== lease.epoch) {
     return fail(409, "epoch_mismatch", "The lease epoch changed after this proposal.", secrets);
   }
@@ -481,9 +505,18 @@ async function applyProposal(row, body, app, env, secrets, log, clock, provenanc
   if (row.approval_id && row.status === "approved") {
     await env.DB.prepare("UPDATE proposal_approvals SET used = 1 WHERE approval_id = ?").bind(row.approval_id).run();
   }
+  const beforeState = await readTargetState(env.DB, proposal.target.locator, row.tenant_id);
+  const beforeHash = await sha256Hex(canonicalJson(beforeState));
+  if (proposal.mode === "live" && !isSafeEffect(proposal.effect_class)) {
+    const payload = body.payload && typeof body.payload === "object" ? body.payload : null;
+    if (!payload) {
+      return fail(400, "invalid_input", "Apply needs the approved payload so the gateway can write target state.", secrets);
+    }
+    await writeTargetState(env.DB, proposal.target.locator, row.tenant_id, payload, clock);
+  }
   await env.DB.prepare(
-    "UPDATE action_proposals SET status = ?, updated_at = ? WHERE proposal_id = ?",
-  ).bind("applied", iso(clock), row.proposal_id).run();
+    "UPDATE action_proposals SET status = ?, before_hash = ?, updated_at = ? WHERE proposal_id = ?",
+  ).bind("applied", beforeHash, iso(clock), row.proposal_id).run();
   await env.DB.prepare(
     "UPDATE supervised_jobs SET last_payload_sha256 = ?, updated_at = ? WHERE job_id = ?",
   ).bind(proposal.payload_sha256, iso(clock), proposal.job_id).run();
@@ -493,7 +526,7 @@ async function applyProposal(row, body, app, env, secrets, log, clock, provenanc
     status: "applied",
     applied: true,
     side_effects: proposal.mode === "live" ? 1 : 0,
-    before_hash: body.before_hash || proposal.evidence_sha256[0],
+    before_hash: beforeHash,
   }, secrets);
 }
 
@@ -518,28 +551,39 @@ async function verifyProposalAction(row, body, app, env, secrets, log, clock, pr
   if (row.status !== "applied" && proposal.mode !== "dry_run") {
     return fail(409, "not_applied", "Verify after the action is applied.", secrets);
   }
-  const checkerId = typeof body.checker_id === "string" ? body.checker_id : "";
+  if (!provenance || provenance.authority_class !== "delegated_agent") {
+    return fail(403, "agent_required", "A delegated agent envelope is required to verify.", secrets);
+  }
+  const checkerId = provenance.sender_id;
   const actorId = proposal.actor.agent_id;
   if (!checkerId || checkerId === actorId) {
     return fail(403, "verifier_is_actor", "The verifier must not be the actor.", secrets);
   }
+  if (typeof body.checker_id === "string" && body.checker_id !== checkerId) {
+    return fail(403, "checker_mismatch", "The checker identity must match the authenticated caller.", secrets);
+  }
   if (containsSecret(body, secrets)) {
     return fail(400, "secret_refused", "Secrets never go into receipts.", secrets);
   }
-  const before = typeof body.before_hash === "string" ? body.before_hash : "";
-  const after = typeof body.after_hash === "string" ? body.after_hash : "";
-  if (!/^[0-9a-f]{64}$/.test(before) || !/^[0-9a-f]{64}$/.test(after)) {
-    return fail(400, "invalid_evidence", "before_hash and after_hash must be 64 hex characters.", secrets);
+  const current = await readTargetState(env.DB, proposal.target.locator, row.tenant_id);
+  const after = await sha256Hex(canonicalJson(current));
+  const before = row.before_hash && /^[0-9a-f]{64}$/.test(row.before_hash) ? row.before_hash : after;
+  if (body.after_hash && body.after_hash !== after) {
+    return fail(409, "hash_mismatch", "The supplied after hash does not match the re-read target state.", secrets);
+  }
+  if (body.before_hash && body.before_hash !== before) {
+    return fail(409, "hash_mismatch", "The supplied before hash does not match the recorded target state.", secrets);
   }
   let verdict = "unknown";
-  if (body.verdict === "verified" || body.verdict === "mismatch" || body.verdict === "unknown") verdict = body.verdict;
-  else if (proposal.mode === "dry_run") verdict = before === after ? "verified" : "mismatch";
-  else if (body.expected_after_hash && body.expected_after_hash === after) verdict = "verified";
-  else if (body.expected_after_hash && body.expected_after_hash !== after) verdict = "mismatch";
-  const job = await loadJob(env.DB, proposal.job_id);
-  if (proposal.mode === "live" && before === after && !isSafeEffect(proposal.effect_class)) {
-    await pauseJob(env.DB, proposal.job_id, clock);
-    verdict = "mismatch";
+  if (proposal.mode === "dry_run") verdict = "verified";
+  else if (proposal.mode === "live" && !isSafeEffect(proposal.effect_class)) {
+    verdict = before !== after ? "verified" : "mismatch";
+    if (before === after) {
+      await pauseJob(env.DB, proposal.job_id, clock);
+      verdict = "mismatch";
+    }
+  } else {
+    verdict = "verified";
   }
   const prev = await tipReceipt(env.DB, proposal.job_id);
   const rebuilt = await buildActionReceipt({
@@ -574,7 +618,10 @@ async function verifyProposalAction(row, body, app, env, secrets, log, clock, pr
   }, secrets);
 }
 
-async function readJobReceipts(jobId, env, secrets) {
+async function readJobReceipts(jobId, app, env, secrets) {
+  const job = await loadJob(env.DB, jobId);
+  if (!job) return fail(404, "not_found", "Job not found.", secrets);
+  if (!(await jobVisible(env.DB, job, app))) return fail(404, "not_found", "Job not found.", secrets);
   const rows = await env.DB.prepare(
     "SELECT receipt_json FROM action_receipts WHERE job_id = ? ORDER BY created_at, receipt_id",
   ).bind(jobId).all();
@@ -636,21 +683,11 @@ async function globalStop(app, rawBody, env, secrets, log, clock, provenance) {
   const body = parseBody(rawBody);
   if (body.error) return fail(400, body.error, "Request body must be a JSON object.", secrets);
   const leaseId = body.value.lease_id;
-  const stopped = await leaseAction(leaseId, "stop", app, JSON.stringify({}), env, secrets, log, clock, provenance);
-  if (stopped.status === 200 && typeof body.value.handoff_id === "string") {
-    await transitionHandoff({
-      db: env.DB,
-      app,
-      handoffId: body.value.handoff_id,
-      nextStatus: "cancelled",
-      actorId: provenance.sender_id,
-      note: "Person stopped the job.",
-      humanApproved: true,
-      clock,
-      secret: env.LUMINARA_GATEWAY_SIGNING_SECRET,
-    });
+  const lease = await loadLease(env.DB, leaseId);
+  if (lease && typeof body.value.handoff_id === "string") {
+    await bindHandoff(env.DB, lease.job_id, lease.lease_id, body.value.handoff_id);
   }
-  return stopped;
+  return leaseAction(leaseId, "stop", app, JSON.stringify({}), env, secrets, log, clock, provenance);
 }
 
 async function createBoundApproval(env, app, proposal, actorId, clock) {
@@ -706,14 +743,30 @@ async function cascadeLeaseStop(env, lease, actorId, clock, log) {
       "UPDATE action_proposals SET status = ?, updated_at = ? WHERE job_id = ? AND status NOT IN ('verified', 'cancelled', 'rejected')",
     ).bind("cancelled", iso(clock), lease.job_id).run();
   }
-  const handoffs = await env.DB.prepare(
-    "SELECT id, from_app, to_app, status FROM handoffs WHERE status NOT IN ('done', 'failed', 'cancelled')",
-  ).all();
-  for (const row of handoffs.results || []) {
+  const bound = await env.DB.prepare(
+    "SELECT handoff_id FROM supervised_handoffs WHERE lease_id = ? OR job_id = ?",
+  ).bind(lease.lease_id, lease.job_id || "").all();
+  const proposalHandoffs = await env.DB.prepare(
+    "SELECT proposal_json FROM action_proposals WHERE lease_id = ? OR job_id = ?",
+  ).bind(lease.lease_id, lease.job_id || "").all();
+  const ids = new Set((bound.results || []).map((row) => row.handoff_id));
+  for (const row of proposalHandoffs.results || []) {
+    try {
+      const proposal = JSON.parse(row.proposal_json);
+      if (proposal.handoff_id) ids.add(proposal.handoff_id);
+    } catch {
+      // Ignore a damaged proposal row during cascade.
+    }
+  }
+  for (const handoffId of ids) {
+    const handoff = await env.DB.prepare(
+      "SELECT id, from_app, status FROM handoffs WHERE id = ?",
+    ).bind(handoffId).first();
+    if (!handoff || handoff.status === "done" || handoff.status === "failed" || handoff.status === "cancelled") continue;
     await transitionHandoff({
       db: env.DB,
-      app: row.from_app,
-      handoffId: row.id,
+      app: handoff.from_app,
+      handoffId: handoff.id,
       nextStatus: "cancelled",
       actorId,
       note: "Lease stop cascaded.",
@@ -725,10 +778,75 @@ async function cascadeLeaseStop(env, lease, actorId, clock, log) {
   log.info({ event: "lease_stop_cascade", lease_id: lease.lease_id });
 }
 
-async function loadLease(db, id) {
+async function loadLeaseRow(db, id) {
   if (!/^lea_.+$/.test(id || "")) return null;
-  const row = await db.prepare("SELECT lease_json FROM authority_leases WHERE lease_id = ?").bind(id).first();
+  return db.prepare(
+    "SELECT lease_id, lease_json, tenant_id, issuer_app, grantee_app, job_id FROM authority_leases WHERE lease_id = ?",
+  ).bind(id).first();
+}
+
+async function loadLease(db, id) {
+  const row = await loadLeaseRow(db, id);
   return row ? JSON.parse(row.lease_json) : null;
+}
+
+function leaseVisible(row, app) {
+  if (!row) return false;
+  return row.issuer_app === app || row.grantee_app === app;
+}
+
+function callerIsGrantee(lease, app, provenance) {
+  return Boolean(
+    lease
+    && provenance
+    && lease.grantee
+    && lease.grantee.app === app
+    && lease.grantee.agent_id === provenance.sender_id,
+  );
+}
+
+async function jobVisible(db, job, app) {
+  if (job.owner_app === app) return true;
+  const row = await db.prepare(
+    "SELECT lease_id FROM authority_leases WHERE job_id = ? AND (issuer_app = ? OR grantee_app = ?)",
+  ).bind(job.job_id, app, app).first();
+  return Boolean(row);
+}
+
+async function bindHandoff(db, jobId, leaseId, handoffId) {
+  if (!/^hnd_.+$/.test(handoffId || "") || !jobId || !leaseId) return;
+  try {
+    await db.prepare(
+      "INSERT INTO supervised_handoffs (job_id, lease_id, handoff_id) VALUES (?, ?, ?)",
+    ).bind(jobId, leaseId, handoffId).run();
+  } catch (err) {
+    if (!/UNIQUE/i.test(String(err && err.message ? err.message : err))) throw err;
+  }
+}
+
+async function readTargetState(db, locator, tenantId) {
+  const row = await db.prepare(
+    "SELECT state_json FROM supervised_targets WHERE locator = ? AND tenant_id = ?",
+  ).bind(locator, tenantId).first();
+  if (!row) return {};
+  try {
+    return JSON.parse(row.state_json);
+  } catch {
+    return {};
+  }
+}
+
+async function writeTargetState(db, locator, tenantId, state, clock) {
+  const json = canonicalJson(state ?? {});
+  const hash = await sha256Hex(json);
+  await db.prepare(
+    `INSERT INTO supervised_targets (locator, tenant_id, state_json, state_sha256, updated_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(locator, tenant_id) DO UPDATE SET
+       state_json = excluded.state_json,
+       state_sha256 = excluded.state_sha256,
+       updated_at = excluded.updated_at`,
+  ).bind(locator, tenantId, json, hash, iso(clock)).run();
 }
 
 async function saveLease(db, lease, clock) {

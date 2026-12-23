@@ -427,21 +427,27 @@ test("verifier cannot be the actor, mismatch is flagged, and a tampered chain is
     body: { payload: { title: "Verified title" } },
   });
   assert.equal(applied.status, 200);
-  const before = await sha256Hex("before");
-  const after = await sha256Hex("after");
   const selfCheck = await agentCall(env, {
     method: "POST",
     path: `/gw/v1/proposals/${proposed.json.proposal.proposal_id}/verify`,
-    body: { checker_id: "agent_lsi_1", before_hash: before, after_hash: after, expected_after_hash: after },
+    body: { checker_id: "agent_lsi_1" },
   });
   assert.equal(selfCheck.status, 403);
   assert.equal(selfCheck.json.error.code, "verifier_is_actor");
+
+  const namedOther = await agentCall(env, {
+    method: "POST",
+    path: `/gw/v1/proposals/${proposed.json.proposal.proposal_id}/verify`,
+    body: { checker_id: "agent_lsi_checker" },
+  });
+  assert.equal(namedOther.status, 403);
+  assert.equal(["checker_mismatch", "verifier_is_actor"].includes(namedOther.json.error.code), true);
 
   const verified = await agentCall(env, {
     method: "POST",
     path: `/gw/v1/proposals/${proposed.json.proposal.proposal_id}/verify`,
     actorId: "agent_lsi_checker",
-    body: { checker_id: "agent_lsi_checker", before_hash: before, after_hash: after, expected_after_hash: after },
+    body: {},
   });
   assert.equal(verified.status, 200);
   assert.equal(verified.json.verdict, "verified");
@@ -714,28 +720,21 @@ test("three fake apps complete the supervised listing flow and a stop cascades",
     body: { decision: "approve", decided_by_user_id: "user_owner" },
   });
   assert.equal(approved.status, 200);
-  const before = await sha256Hex(canonicalJson(suite.seo.lst_1));
   const applied = await agentCall(env, {
     app: "suite",
     actorId: "agent_suite_1",
     method: "POST",
     path: `/gw/v1/proposals/${live.json.proposal.proposal_id}/apply`,
-    body: { payload: { meta_title: "Harbour flat for sale" }, before_hash: before },
+    body: { payload: { meta_title: "Harbour flat for sale" } },
   });
   assert.equal(applied.status, 200);
   suite.seo.lst_1.meta_title = "Harbour flat for sale";
-  const after = await sha256Hex(canonicalJson(suite.seo.lst_1));
   const verified = await agentCall(env, {
     app: "suite",
     actorId: "agent_suite_checker",
     method: "POST",
     path: `/gw/v1/proposals/${live.json.proposal.proposal_id}/verify`,
-    body: {
-      checker_id: "agent_suite_checker",
-      before_hash: before,
-      after_hash: after,
-      expected_after_hash: after,
-    },
+    body: {},
   });
   assert.equal(verified.status, 200);
   assert.equal(verified.json.verdict, "verified");
@@ -805,6 +804,234 @@ test("three fake apps complete the supervised listing flow and a stop cascades",
     },
   });
   assert.equal(suiteAfter.status, 409);
+});
+
+test("stop leaves an unrelated open handoff alone", async () => {
+  const env = actionEnv();
+  const leased = await issueLease(env);
+  const related = await agentCall(env, {
+    method: "POST",
+    path: "/gw/v1/handoffs",
+    body: {
+      tenant_id: "ten_1",
+      idempotency_key: "related-handoff",
+      from_agent_id: "agent_lsi_1",
+      to_app: "browser",
+      to_agent_id: "agent_browser_1",
+      job: "related research",
+      payload: { listing_id: "lst_1" },
+      approval_required: false,
+    },
+  });
+  const unrelated = await agentCall(env, {
+    method: "POST",
+    path: "/gw/v1/handoffs",
+    body: {
+      tenant_id: "ten_1",
+      idempotency_key: "unrelated-handoff",
+      from_agent_id: "agent_lsi_1",
+      to_app: "suite",
+      to_agent_id: "agent_suite_9",
+      job: "unrelated work",
+      payload: { listing_id: "lst_other" },
+      approval_required: false,
+    },
+  });
+  assert.equal(related.status, 200);
+  assert.equal(unrelated.status, 200);
+  await agentCall(env, {
+    method: "POST",
+    path: "/gw/v1/proposals",
+    body: {
+      lease_id: leased.json.lease.lease_id,
+      epoch: 1,
+      tenant_id: "ten_1",
+      idempotency_key: "bind-related",
+      handoff_id: related.json.assignment.id,
+      target: { app: "lsi", surface: "record", locator: "listing:lst_1" },
+      effect_class: "read",
+      payload: { listing_id: "lst_1" },
+    },
+  });
+  const stopped = await humanCall(env, {
+    method: "POST",
+    path: "/gw/v1/stop",
+    body: { lease_id: leased.json.lease.lease_id, handoff_id: related.json.assignment.id },
+  });
+  assert.equal(stopped.status, 200);
+  const relatedView = await agentCall(env, { path: `/gw/v1/handoffs/${related.json.assignment.id}` });
+  const unrelatedView = await agentCall(env, { path: `/gw/v1/handoffs/${unrelated.json.assignment.id}` });
+  assert.equal(relatedView.json.assignment.status, "cancelled");
+  assert.equal(unrelatedView.json.assignment.status, "offered");
+});
+
+test("Suite cannot read an LSI lease, and apply binds the current grantee", async () => {
+  const env = actionEnv();
+  const leased = await issueLease(env);
+  const stolen = await agentCall(env, {
+    app: "suite",
+    actorId: "agent_suite_1",
+    path: `/gw/v1/leases/${leased.json.lease.lease_id}`,
+  });
+  assert.equal(stolen.status, 404);
+
+  const proposed = await agentCall(env, {
+    method: "POST",
+    path: "/gw/v1/proposals",
+    body: {
+      lease_id: leased.json.lease.lease_id,
+      epoch: 1,
+      tenant_id: "ten_1",
+      idempotency_key: "grantee-write",
+      target: { app: "lsi", surface: "record", locator: "listing:lst_1" },
+      effect_class: "write",
+      payload: { title: "Bound" },
+    },
+  });
+  await humanCall(env, {
+    method: "POST",
+    path: `/gw/v1/proposals/${proposed.json.proposal.proposal_id}/approve`,
+    body: { decision: "approve", decided_by_user_id: "user_owner" },
+  });
+  const otherAgent = await agentCall(env, {
+    actorId: "agent_lsi_2",
+    method: "POST",
+    path: `/gw/v1/proposals/${proposed.json.proposal.proposal_id}/apply`,
+    body: { payload: { title: "Bound" } },
+  });
+  assert.equal(otherAgent.status, 403);
+  assert.equal(otherAgent.json.error.code, "lease_grantee_mismatch");
+});
+
+test("web policy fails closed without robots, refuses private locators, and can fetch robots", async () => {
+  const env = actionEnv({
+    DESTINATION_FIXTURES: {},
+    SITE_TERMS: { "listings.example": "allow" },
+  });
+  env.FETCH = async (url) => {
+    if (String(url).endsWith("/robots.txt")) {
+      return new Response("User-agent: *\nAllow: /\n", { status: 200 });
+    }
+    throw new Error("network disabled");
+  };
+  const leased = await issueLease(env, {
+    scope: {
+      targets: ["https://listings.example/lst_1", "http://127.0.0.1/admin", "https://unknown.example/page"],
+      effect_classes: ["read"],
+    },
+  });
+  const loopback = await agentCall(env, {
+    method: "POST",
+    path: "/gw/v1/proposals",
+    body: {
+      lease_id: leased.json.lease.lease_id,
+      epoch: 1,
+      tenant_id: "ten_1",
+      idempotency_key: "loop-1",
+      target: { app: "browser", surface: "web", locator: "http://127.0.0.1/admin" },
+      effect_class: "read",
+      payload: { url: "http://127.0.0.1/admin" },
+    },
+  });
+  assert.equal(loopback.status, 403);
+  assert.equal(loopback.json.error.code, "private_locator");
+
+  const fetched = await agentCall(env, {
+    method: "POST",
+    path: "/gw/v1/proposals",
+    body: {
+      lease_id: leased.json.lease.lease_id,
+      epoch: 1,
+      tenant_id: "ten_1",
+      idempotency_key: "fetch-robots",
+      target: { app: "browser", surface: "web", locator: "https://listings.example/lst_1" },
+      effect_class: "read",
+      payload: { url: "https://listings.example/lst_1" },
+    },
+  });
+  assert.equal(fetched.status, 200);
+
+  const closed = actionEnv({ DESTINATION_FIXTURES: {} });
+  const leasedClosed = await issueLease(closed, {
+    scope: {
+      targets: ["https://unknown.example/page"],
+      effect_classes: ["read"],
+    },
+  });
+  const unchecked = await agentCall(closed, {
+    method: "POST",
+    path: "/gw/v1/proposals",
+    body: {
+      lease_id: leasedClosed.json.lease.lease_id,
+      epoch: 1,
+      tenant_id: "ten_1",
+      idempotency_key: "unchecked-1",
+      target: { app: "browser", surface: "web", locator: "https://unknown.example/page" },
+      effect_class: "read",
+      payload: { url: "https://unknown.example/page" },
+    },
+  });
+  assert.equal(unchecked.status, 403);
+  assert.equal(unchecked.json.error.code, "robots_unchecked");
+});
+
+test("agent lease grant, expiry, unsigned calls, and production HTTP are refused", async () => {
+  const env = actionEnv();
+  const agentGrant = await agentCall(env, {
+    method: "POST",
+    path: "/gw/v1/leases",
+    body: {
+      grantor_id: "user_owner",
+      grantee_app: "lsi",
+      grantee_agent_id: "agent_lsi_1",
+      tenant_id: "ten_1",
+      scope: { targets: ["listing:lst_1"], effect_classes: ["read"] },
+    },
+  });
+  assert.equal(agentGrant.status, 403);
+  assert.equal(agentGrant.json.error.code, "human_authority_required");
+
+  const leased = await issueLease(env, { ttl_seconds: 10 });
+  env.NOW_UNIX = String(NOW + 20);
+  const expired = await agentCall(env, {
+    unix: NOW + 20,
+    method: "POST",
+    path: "/gw/v1/proposals",
+    body: {
+      lease_id: leased.json.lease.lease_id,
+      epoch: 1,
+      tenant_id: "ten_1",
+      idempotency_key: "expired-1",
+      target: { app: "lsi", surface: "record", locator: "listing:lst_1" },
+      effect_class: "read",
+      payload: { listing_id: "lst_1" },
+    },
+  });
+  assert.equal(expired.status, 409);
+  assert.equal(expired.json.error.code, "lease_expired");
+
+  const unsigned = await callGateway(actionEnv(), {
+    method: "POST",
+    path: "/gw/v1/leases",
+    body: { tenant_id: "ten_1" },
+  });
+  assert.equal(unsigned.status, 401);
+  assert.equal(unsigned.json.error.code, "provenance_required");
+
+  const production = actionEnv({ ENVIRONMENT: "production" });
+  const refused = await humanCall(production, {
+    unix: Math.floor(Date.now() / 1000),
+    method: "POST",
+    path: "/gw/v1/leases",
+    body: {
+      grantor_id: "user_owner",
+      grantee_app: "lsi",
+      grantee_agent_id: "agent_lsi_1",
+      tenant_id: "ten_1",
+      scope: { targets: ["listing:lst_1"], effect_classes: ["read"] },
+    },
+  });
+  assert.equal(refused.status, 404);
 });
 
 test("clean-room note records that the DeskDive clone was not opened", () => {

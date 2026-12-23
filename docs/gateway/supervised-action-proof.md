@@ -4,7 +4,7 @@ Local gateway handler evidence, 23 Dec 2026. Fakes only. No network. No paid cal
 
 Command used: in-process `worker.fetch` through the same helper as `gateway/tests/*.test.mjs`, with `ENVIRONMENT=test`, `LUMINARA_TEAM_LAYER_V1=1`, and `LUMINARA_SUPERVISED_ACTION_V1=1`.
 
-Gateway tests after this draft: 82 passed, 0 failed.
+Gateway tests after this draft: 86 passed, 0 failed.
 
 ## Three-app flow
 
@@ -128,6 +128,19 @@ Then `GET /gw/v1/handoffs/hnd_d9fd9c0e630dbebe3d2a93d534ab2c3d` status `cancelle
 
 The automated test `three fake apps complete the supervised listing flow and a stop cascades` also shows Browser and Suite proposals after the stop return HTTP 409.
 
+## Judge follow-up fixes
+
+Independent review: `/cursor/stores/bot/reviews/supervised-action-judge.md`. Canonical contract bytes were not changed.
+
+- Stop cascade is limited to the stopped lease, its descendant leases, and handoffs bound to that job. An unrelated open handoff stays open.
+- Browser remains the lease source of truth. LSI and Suite must send `X-Luminara-Provenance` and reuse the gateway `lease_id` and `epoch`. Missing provenance still returns HTTP 401 `provenance_required`.
+- Verify uses the authenticated caller as checker. The actor cannot name another checker. The gateway re-reads stored target state and computes the hashes.
+- Web policy fails closed when robots.txt cannot be checked. Loopback, link-local, and private locators are refused.
+- A Suite caller cannot read an LSI lease.
+- Apply, verify, and lease handoff bind the caller to the current grantee, except verify, which must be a different authenticated agent.
+
+Local evidence for these cases is in the tests added on this branch and is repeated in the turn report.
+
 ## What remains speculative
 
-Suite and LSI have not copied these contracts yet. Live robots.txt fetches stay with Browser. Desktop control is not built. Staging deploy was not run.
+LSI and Suite have copied the three contracts, but their gateway clients still need to send provenance and reuse the Browser lease id. Desktop control is not built. Staging deploy was not run. Live robots.txt fetches in this draft use the gateway fetch adapter and fail closed when that check cannot run.
