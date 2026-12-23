@@ -58,7 +58,7 @@ Lease flow:
 2. Read `lease.lease_id` and `lease.epoch` from that response.
 3. Hand the lease on with `POST /gw/v1/leases/:id/handoff` as the current grantee.
 4. Propose, apply, and verify with the gateway `lease_id` and `epoch`.
-5. `GET /gw/v1/leases/:id?tenant_id=` only succeeds for the issuer app or the current grantee app, and only for that tenant. The same rule applies to `GET /gw/v1/proposals/:id?tenant_id=`. A caller may also send `X-Luminara-Tenant`.
+5. Tenant is bound to the signed provenance `sender_id` when the lease is issued. `GET /gw/v1/leases/:id` uses that bound tenant. A query `tenant_id` or `X-Luminara-Tenant` is ignored unless it matches the binding, and a mismatch is refused. The same rule applies to proposal reads, pause, stop, revoke, and handoff.
 
 ## What Suite still needs
 
@@ -90,8 +90,8 @@ These routes exist only when `LUMINARA_SUPERVISED_ACTION_V1=1`, `LUMINARA_TEAM_L
 - `POST /gw/v1/leases/:id/handoff|pause|stop|revoke`
 - `POST /gw/v1/proposals`
 - `POST /gw/v1/proposals/:id/approve|apply|cancel|verify`
-- `GET /gw/v1/leases/:id?tenant_id=`
-- `GET /gw/v1/proposals/:id?tenant_id=`
+- `GET /gw/v1/leases/:id`
+- `GET /gw/v1/proposals/:id`
 - `GET /gw/v1/jobs/:id/receipts`
 - `POST /gw/v1/stop`
 

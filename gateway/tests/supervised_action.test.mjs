@@ -1068,8 +1068,45 @@ test("same-app callers cannot read another tenant lease or proposal", async () =
   const otherProposal = await agentCall(env, {
     path: `/gw/v1/proposals/${proposed.json.proposal.proposal_id}?tenant_id=ten_other`,
   });
-  assert.equal(otherProposal.status, 404);
-  assert.equal(otherProposal.json.error.code, "not_found");
+  assert.equal(otherProposal.status, 403);
+  assert.equal(otherProposal.json.error.code, "tenant_mismatch");
+});
+
+test("a different same-app sender cannot use the victim tenant on read, stop, or revoke", async () => {
+  const env = actionEnv();
+  const leased = await issueLease(env);
+  const victim = leased.json.lease.lease_id;
+
+  const stolenRead = await humanCall(env, {
+    userId: "user_other",
+    path: `/gw/v1/leases/${victim}?tenant_id=ten_1`,
+  });
+  assert.equal(stolenRead.status, 404);
+  assert.equal(stolenRead.json.error.code, "not_found");
+
+  const stolenStop = await humanCall(env, {
+    userId: "user_other",
+    method: "POST",
+    path: `/gw/v1/leases/${victim}/stop`,
+    body: { tenant_id: "ten_1" },
+  });
+  assert.equal(stolenStop.status, 404);
+  assert.equal(stolenStop.json.error.code, "not_found");
+
+  const stolenRevoke = await humanCall(env, {
+    userId: "user_other",
+    method: "POST",
+    path: `/gw/v1/leases/${victim}/revoke`,
+    body: { tenant_id: "ten_1" },
+  });
+  assert.equal(stolenRevoke.status, 404);
+  assert.equal(stolenRevoke.json.error.code, "not_found");
+
+  const still = await agentCall(env, {
+    path: `/gw/v1/leases/${victim}?tenant_id=ten_1`,
+  });
+  assert.equal(still.status, 200);
+  assert.equal(still.json.lease.status, "active");
 });
 
 test("stopping or revoking a parent lease stops child leases in other apps", async () => {

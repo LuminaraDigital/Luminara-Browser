@@ -55,7 +55,7 @@ export async function handleSupervised(ctx) {
     return issueLease(app, rawBody, env, secrets, log, clock, provenance);
   }
   if (request.method === "GET" && parts.length === 4 && parts[2] === "leases") {
-    return readLease(decodeURIComponent(parts[3]), app, request, env, secrets);
+    return readLease(decodeURIComponent(parts[3]), app, request, env, secrets, provenance);
   }
   if (request.method === "POST" && parts.length === 5 && parts[2] === "leases") {
     return leaseAction(decodeURIComponent(parts[3]), parts[4], app, rawBody, env, secrets, log, clock, provenance);
@@ -64,13 +64,13 @@ export async function handleSupervised(ctx) {
     return createProposal(app, rawBody, env, secrets, log, clock, provenance);
   }
   if (request.method === "GET" && parts.length === 4 && parts[2] === "proposals") {
-    return readProposal(decodeURIComponent(parts[3]), app, request, env, secrets);
+    return readProposal(decodeURIComponent(parts[3]), app, request, env, secrets, provenance);
   }
   if (request.method === "POST" && parts.length === 5 && parts[2] === "proposals") {
     return proposalAction(decodeURIComponent(parts[3]), parts[4], app, rawBody, env, secrets, log, clock, provenance);
   }
   if (request.method === "GET" && parts.length === 5 && parts[2] === "jobs" && parts[4] === "receipts") {
-    return readJobReceipts(decodeURIComponent(parts[3]), app, request, env, secrets);
+    return readJobReceipts(decodeURIComponent(parts[3]), app, request, env, secrets, provenance);
   }
   if (request.method === "POST" && parts.length === 5 && parts[2] === "jobs" && parts[4] === "supervision") {
     return setSupervision(decodeURIComponent(parts[3]), rawBody, env, secrets, clock, provenance);
@@ -106,6 +106,10 @@ async function issueLease(app, rawBody, env, secrets, log, clock, provenance) {
     ? body.value.tenant_id
     : "";
   if (!tenantId) return fail(400, "invalid_lease", "tenant_id is required.", secrets);
+  const existingBind = await loadSenderTenant(env.DB, app, provenance.sender_id);
+  if (existingBind && existingBind.tenant_id !== tenantId) {
+    return fail(403, "tenant_mismatch", "The signed sender is bound to a different tenant.", secrets);
+  }
   if (!APPS.has(granteeApp) || !isAgentId(granteeAgent)) {
     return fail(400, "invalid_lease", "grantee_app and grantee_agent_id are required.", secrets);
   }
@@ -151,6 +155,9 @@ async function issueLease(app, rawBody, env, secrets, log, clock, provenance) {
     tenantId, app,
   ).run();
   await appendLeaseEvent(env, lease, "issued", grantor, clock);
+  await bindSenderTenant(env.DB, app, grantor, tenantId, grantor, clock);
+  await bindSenderTenant(env.DB, granteeApp, granteeAgent, tenantId, grantor, clock);
+  await bindSenderTenant(env.DB, granteeApp, `agent_${granteeApp}_mcp`, tenantId, grantor, clock);
   await ensureJob(env.DB, jobId, tenantId, app, clock);
   if (typeof body.value.handoff_id === "string" && /^hnd_.+$/.test(body.value.handoff_id)) {
     await bindHandoff(env.DB, jobId, lease.lease_id, body.value.handoff_id);
@@ -159,12 +166,12 @@ async function issueLease(app, rawBody, env, secrets, log, clock, provenance) {
   return ok(200, { lease }, secrets);
 }
 
-async function readLease(id, app, request, env, secrets) {
-  const tenantId = requestTenant(request);
-  if (!tenantId) return fail(400, "invalid_caller", "tenant_id is required.", secrets);
+async function readLease(id, app, request, env, secrets, provenance) {
+  const bound = await callerTenant(env.DB, app, provenance, request, null, secrets);
+  if (bound.error) return bound.error;
   const row = await loadLeaseRow(env.DB, id);
   if (!row) return fail(404, "not_found", "Lease not found.", secrets);
-  if (!leaseVisible(row, app, tenantId)) return fail(404, "not_found", "Lease not found.", secrets);
+  if (!leaseVisible(row, app, bound.tenantId)) return fail(404, "not_found", "Lease not found.", secrets);
   const lease = JSON.parse(row.lease_json);
   const checked = await verifyLease(lease, env.LUMINARA_GATEWAY_SIGNING_SECRET);
   if (!checked.ok) return fail(409, "forged", "Lease failed verification.", secrets);
@@ -181,8 +188,10 @@ async function leaseAction(id, action, app, rawBody, env, secrets, log, clock, p
   if (!envelopeCanApprove(provenance)) {
     return fail(403, "human_authority_required", "Only a signed human owner can pause, stop, or revoke a lease.", secrets);
   }
+  const bound = await callerTenant(env.DB, app, provenance, null, body.value, secrets);
+  if (bound.error) return bound.error;
   const row = await loadLeaseRow(env.DB, id);
-  if (!row || !leaseVisible(row, app)) return fail(404, "not_found", "Lease not found.", secrets);
+  if (!row || !leaseVisible(row, app, bound.tenantId)) return fail(404, "not_found", "Lease not found.", secrets);
   const lease = JSON.parse(row.lease_json);
   if (action === "resume") {
     if (lease.status !== "paused") return fail(409, "lease_inactive", "Only a paused lease can resume.", secrets);
@@ -207,8 +216,12 @@ async function handoffLease(id, app, body, env, secrets, log, clock, provenance)
   if (!envelopeCanApprove(provenance) && provenance?.authority_class !== "delegated_agent") {
     return fail(403, "human_authority_required", "A signed caller is required to hand on a lease.", secrets);
   }
+  const bound = await callerTenant(env.DB, app, provenance, null, body, secrets);
+  if (bound.error) return bound.error;
   const parentRow = await loadLeaseRow(env.DB, id);
-  if (!parentRow || !leaseVisible(parentRow, app)) return fail(404, "not_found", "Lease not found.", secrets);
+  if (!parentRow || !leaseVisible(parentRow, app, bound.tenantId)) {
+    return fail(404, "not_found", "Lease not found.", secrets);
+  }
   const parent = JSON.parse(parentRow.lease_json);
   const live = leaseLive(parent, clock);
   if (!live.ok) return fail(live.status, live.code, live.message, secrets);
@@ -246,6 +259,8 @@ async function handoffLease(id, app, body, env, secrets, log, clock, provenance)
     parentRow.tenant_id, app,
   ).run();
   await appendLeaseEvent(env, lease, "narrowed", provenance.sender_id, clock);
+  await bindSenderTenant(env.DB, lease.grantee.app, lease.grantee.agent_id, parentRow.tenant_id, parent.grantor_id, clock);
+  await bindSenderTenant(env.DB, lease.grantee.app, `agent_${lease.grantee.app}_mcp`, parentRow.tenant_id, parent.grantor_id, clock);
   log.info({ event: "lease_handed_on", app, lease_id: lease.lease_id, parent_lease_id: parent.lease_id });
   return ok(200, { lease }, secrets);
 }
@@ -259,8 +274,12 @@ async function createProposal(app, rawBody, env, secrets, log, clock, provenance
   if (!provenance || provenance.authority_class !== "delegated_agent") {
     return fail(403, "agent_required", "A delegated agent envelope is required to propose.", secrets);
   }
+  const bound = await callerTenant(env.DB, app, provenance, null, body.value, secrets);
+  if (bound.error) return bound.error;
   const leaseRow = await loadLeaseRow(env.DB, body.value.lease_id);
-  if (!leaseRow || !leaseVisible(leaseRow, app)) return fail(404, "not_found", "Lease not found.", secrets);
+  if (!leaseRow || !leaseVisible(leaseRow, app, bound.tenantId)) {
+    return fail(404, "not_found", "Lease not found.", secrets);
+  }
   const lease = JSON.parse(leaseRow.lease_json);
   const live = leaseLive(lease, clock);
   if (!live.ok) return fail(live.status, live.code, live.message, secrets);
@@ -377,11 +396,11 @@ async function createProposal(app, rawBody, env, secrets, log, clock, provenance
   }, secrets);
 }
 
-async function readProposal(id, app, request, env, secrets) {
-  const tenantId = requestTenant(request);
-  if (!tenantId) return fail(400, "invalid_caller", "tenant_id is required.", secrets);
+async function readProposal(id, app, request, env, secrets, provenance) {
+  const bound = await callerTenant(env.DB, app, provenance, request, null, secrets);
+  if (bound.error) return bound.error;
   const row = await loadProposal(env.DB, id);
-  if (!row || row.app !== app || row.tenant_id !== tenantId) {
+  if (!row || row.app !== app || row.tenant_id !== bound.tenantId) {
     return fail(404, "not_found", "Proposal not found.", secrets);
   }
   const proposal = JSON.parse(row.proposal_json);
@@ -624,11 +643,11 @@ async function verifyProposalAction(row, body, app, env, secrets, log, clock, pr
   }, secrets);
 }
 
-async function readJobReceipts(jobId, app, request, env, secrets) {
-  const tenantId = requestTenant(request);
-  if (!tenantId) return fail(400, "invalid_caller", "tenant_id is required.", secrets);
+async function readJobReceipts(jobId, app, request, env, secrets, provenance) {
+  const bound = await callerTenant(env.DB, app, provenance, request, null, secrets);
+  if (bound.error) return bound.error;
   const job = await loadJob(env.DB, jobId);
-  if (!job || job.tenant_id !== tenantId) return fail(404, "not_found", "Job not found.", secrets);
+  if (!job || job.tenant_id !== bound.tenantId) return fail(404, "not_found", "Job not found.", secrets);
   if (!(await jobVisible(env.DB, job, app))) return fail(404, "not_found", "Job not found.", secrets);
   const rows = await env.DB.prepare(
     "SELECT receipt_json FROM action_receipts WHERE job_id = ? ORDER BY created_at, receipt_id",
@@ -804,13 +823,50 @@ function leaseVisible(row, app, tenantId) {
   return row.issuer_app === app || row.grantee_app === app;
 }
 
-function requestTenant(request) {
-  if (!request) return "";
-  const url = new URL(request.url);
-  const query = url.searchParams.get("tenant_id") || "";
-  const header = request.headers.get("x-luminara-tenant") || "";
-  const value = (query || header).trim();
-  return ID_RE.test(value) ? value : "";
+function requestTenant(request, body) {
+  const claimed = [];
+  if (request) {
+    const url = new URL(request.url);
+    const query = (url.searchParams.get("tenant_id") || "").trim();
+    const header = (request.headers.get("x-luminara-tenant") || "").trim();
+    if (query) claimed.push(query);
+    if (header) claimed.push(header);
+  }
+  if (body && typeof body.tenant_id === "string" && body.tenant_id.trim()) claimed.push(body.tenant_id.trim());
+  return claimed;
+}
+
+async function loadSenderTenant(db, app, senderId) {
+  if (!app || !senderId) return null;
+  return db.prepare(
+    "SELECT app, sender_id, tenant_id, grantor_id FROM sender_tenants WHERE app = ? AND sender_id = ?",
+  ).bind(app, senderId).first();
+}
+
+async function bindSenderTenant(db, app, senderId, tenantId, grantorId, clock) {
+  if (!app || !senderId || !tenantId) return;
+  const existing = await loadSenderTenant(db, app, senderId);
+  if (existing) return;
+  await db.prepare(
+    `INSERT INTO sender_tenants (app, sender_id, tenant_id, grantor_id, created_at)
+     VALUES (?, ?, ?, ?, ?)`,
+  ).bind(app, senderId, tenantId, grantorId || null, iso(clock)).run();
+}
+
+async function callerTenant(db, app, provenance, request, body, secrets) {
+  if (!provenance || typeof provenance.sender_id !== "string") {
+    return { error: fail(401, "provenance_required", "A signed provenance envelope is required.", secrets) };
+  }
+  const bound = await loadSenderTenant(db, app, provenance.sender_id);
+  if (!bound) {
+    return { error: fail(404, "not_found", "Lease not found.", secrets) };
+  }
+  for (const claimed of requestTenant(request, body)) {
+    if (claimed !== bound.tenant_id) {
+      return { error: fail(403, "tenant_mismatch", "The supplied tenant does not match the signed sender.", secrets) };
+    }
+  }
+  return { tenantId: bound.tenant_id };
 }
 
 function callerIsGrantee(lease, app, provenance) {
