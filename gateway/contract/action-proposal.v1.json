@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://luminarasuite.com/contracts/action-proposal.v1.json",
+  "title": "Luminara signed action proposal",
+  "version": "1.0.0",
+  "description": "Every action an agent wants to take is described as data with an effect class, payload hash, evidence hashes, lease epoch, and provenance envelope. Anything beyond a safe read waits for a human through approval-receipt.v1. Unknown effect is treated as risky. Signature is HMAC-SHA256 over unix time, a period, and canonical sorted JSON without the signature field.",
+  "$defs": {
+    "EffectClass": {
+      "type": "string",
+      "enum": ["read", "annotate", "write", "send", "spend", "publish", "delete", "permission", "production", "unknown"]
+    },
+    "SupervisionLevel": {
+      "type": "string",
+      "enum": ["observe", "propose", "ask", "step_by_step"]
+    },
+    "ActionMode": {
+      "type": "string",
+      "enum": ["live", "dry_run", "guide"]
+    },
+    "Surface": {
+      "type": "string",
+      "enum": ["web", "api", "record", "desktop"]
+    },
+    "ProposalActor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["app", "agent_id", "provenance"],
+      "properties": {
+        "app": { "type": "string", "enum": ["suite", "lsi", "browser"] },
+        "agent_id": { "type": "string", "pattern": "^(agent_|bot_).+$" },
+        "provenance": {
+          "type": "object",
+          "description": "A provenance-envelope.v1 object. Receivers verify that envelope before trusting the actor."
+        }
+      }
+    },
+    "ProposalTarget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["app", "surface", "locator"],
+      "properties": {
+        "app": { "type": "string", "enum": ["suite", "lsi", "browser"] },
+        "surface": { "$ref": "#/$defs/Surface" },
+        "locator": { "type": "string", "minLength": 1, "maxLength": 500 }
+      }
+    },
+    "ActionProposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "proposal_id",
+        "idempotency_key",
+        "job_id",
+        "actor",
+        "target",
+        "effect_class",
+        "supervision_level",
+        "mode",
+        "payload_sha256",
+        "evidence_sha256",
+        "lease_id",
+        "epoch",
+        "expires_at",
+        "signature"
+      ],
+      "properties": {
+        "version": { "type": "string", "const": "1.0.0" },
+        "proposal_id": { "type": "string", "pattern": "^prp_.+$" },
+        "idempotency_key": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "job_id": { "type": "string", "pattern": "^job_.+$" },
+        "handoff_id": { "type": "string", "pattern": "^hnd_.+$" },
+        "actor": { "$ref": "#/$defs/ProposalActor" },
+        "target": { "$ref": "#/$defs/ProposalTarget" },
+        "effect_class": { "$ref": "#/$defs/EffectClass" },
+        "supervision_level": { "$ref": "#/$defs/SupervisionLevel" },
+        "mode": { "$ref": "#/$defs/ActionMode" },
+        "payload_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "evidence_sha256": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        },
+        "lease_id": { "type": "string", "pattern": "^lea_.+$" },
+        "epoch": { "type": "integer", "minimum": 1 },
+        "expires_at": { "type": "string", "format": "date-time" },
+        "approval_request_id": { "type": "string", "pattern": "^apr_.+$" },
+        "signature": {
+          "type": "string",
+          "pattern": "^t=[0-9]+,v1=[0-9a-fA-F]{64}$",
+          "description": "HMAC-SHA256 over unix time, a period, and canonical JSON of the proposal without signature. Same scheme as X-Luminara-Signature."
+        }
+      }
+    }
+  }
+}

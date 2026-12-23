@@ -32,6 +32,17 @@ This section records the clean-room team-layer draft. The builder is the integra
 | Ask-by-default enforcement in `gateway/src/team_layer.js` and `gateway/src/index.js` | builder | Blueprint safety gates and the inversion of full-access default. Existing spend approval path. | no | 21 Dec 2026. Sends, spend, deletes, publishes, and new tools ask. Flag is staging and test only. |
 | `docs/provenance/openmausbot-clean-room.md` | builder | The blueprint clean-room rules. | no | 21 Dec 2026. Dedicated clean-room note for this spec. |
 
+## Supervised Action Layer draft (23 Dec 2026)
+
+This section records the clean-room supervised-action draft. The builder is the integration desk cloud agent for `cursor/supervised-action-layer-04ef`.
+
+| Item | Author role | Sources read | DeskDive clone opened | Date and notes |
+| --- | --- | --- | --- | --- |
+| Blueprint used as the behaviour source | builder | `/cursor/stores/bot/specs/deskdive-blueprint.md`, read 23 Dec 2026. Sections used: safest capabilities, simplest 3 features, idea-to-upgrade table, safety gates, phased plan, clean-room rules. | no | 23 Dec 2026. Behaviour was restated. No DeskDive names, text, or structure were reused. |
+| `contracts/action-proposal.v1.json`, `authority-lease.v1.json`, `action-receipt.v1.json` | builder | Blueprint section 3.4 and this repo's HMAC scheme. | no | 23 Dec 2026. Original schemas. Existing Team Layer contracts were not changed. |
+| Gateway modules and tests | builder | Same blueprint and Team Layer Phase 1 in this repo. | no | 23 Dec 2026. Staging and test only. |
+| `docs/provenance/deskdive-clean-room.md` | builder | The blueprint clean-room rules. | no | 23 Dec 2026. Dedicated clean-room note for this spec. |
+
 ## Confirmation for the phase 2 acceptance line
 
 The provenance log exists. The behaviour notes exist. The builder confirms they did not open the Treg or Monid clones or search those repositories.
@@ -39,4 +50,8 @@ The provenance log exists. The behaviour notes exist. The builder confirms they 
 ## Confirmation for the team layer Phase 1 clean-room line
 
 The builder confirms they did not open the OpenMausBot clone or any research copy of that product. Sources were the blueprint, the approval receipt contract, and this repository.
+
+## Confirmation for the Supervised Action Layer clean-room line
+
+The builder confirms they did not open the DeskDive clone or any research copy of that product. Sources were the DeskDive blueprint, the OpenMausBot blueprint for reused Team Layer contracts, and this repository.
 

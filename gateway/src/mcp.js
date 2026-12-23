@@ -2,6 +2,7 @@ import { GATEWAY_CONTRACT, approvalLink } from "./contract.js";
 import { signRawBody } from "./sign.js";
 import { teamLayerEnabled } from "./team_layer.js";
 import { encodeProvenanceHeader, signDelegatedEnvelope } from "./provenance.js";
+import { supervisedActionEnabled } from "./supervised.js";
 
 const APP_SECRETS = {
   suite: "LUMINARA_GATEWAY_HMAC_SUITE",
@@ -10,6 +11,18 @@ const APP_SECRETS = {
 };
 
 const TOOLS = ["find_tools", "describe_tool", "quote_tool", "run_tool"];
+const ACTION_TOOLS = [
+  "action_observe",
+  "action_propose",
+  "action_annotate",
+  "action_status",
+  "action_resume_check",
+  "action_stop",
+];
+
+function toolsFor(env) {
+  return supervisedActionEnabled(env) ? TOOLS.concat(ACTION_TOOLS) : TOOLS;
+}
 
 export async function handleMcpRequest({ rawBody, env, app, clock, dispatch }) {
   let message;
@@ -29,7 +42,7 @@ export async function handleMcpRequest({ rawBody, env, app, clock, dispatch }) {
   if (message.method === "tools/list") {
     return rpcResult(id, {
       contract_version: GATEWAY_CONTRACT.version,
-      tools: TOOLS.map((name) => ({ name, contract_version: GATEWAY_CONTRACT.version })),
+      tools: toolsFor(env).map((name) => ({ name, contract_version: GATEWAY_CONTRACT.version })),
     });
   }
   if (message.method !== "tools/call") {
@@ -38,7 +51,7 @@ export async function handleMcpRequest({ rawBody, env, app, clock, dispatch }) {
   const name = message.params && message.params.name;
   const args = (message.params && message.params.arguments) || {};
   const secret = env[APP_SECRETS[app]];
-  if (!secret || !TOOLS.includes(name)) {
+  if (!secret || !toolsFor(env).includes(name)) {
     return rpcError(id, "tool_not_found", "Tool is not on the v1 contract.");
   }
   const call = restCall(name, args);
@@ -81,6 +94,21 @@ function restCall(name, args) {
   }
   if (name === "describe_tool") return { method: "GET", path: `/gw/v1/tools/${encodeURIComponent(args.tool_id || "")}` };
   if (name === "quote_tool") return { method: "POST", path: `/gw/v1/tools/${encodeURIComponent(args.tool_id || "")}/quote`, body: {} };
+  if (name === "action_observe") {
+    return { method: "GET", path: `/gw/v1/leases/${encodeURIComponent(args.lease_id || "")}` };
+  }
+  if (name === "action_propose" || name === "action_annotate") {
+    return { method: "POST", path: "/gw/v1/proposals", body: args };
+  }
+  if (name === "action_status") {
+    return { method: "GET", path: `/gw/v1/proposals/${encodeURIComponent(args.proposal_id || "")}` };
+  }
+  if (name === "action_resume_check") {
+    return { method: "GET", path: `/gw/v1/jobs/${encodeURIComponent(args.job_id || "")}/receipts` };
+  }
+  if (name === "action_stop") {
+    return { method: "POST", path: "/gw/v1/stop", body: args };
+  }
   return {
     method: "POST",
     path: `/gw/v1/tools/${encodeURIComponent(args.tool_id || "")}/run`,
