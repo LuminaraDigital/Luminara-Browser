@@ -63,9 +63,12 @@ export async function handleMcpRequest({ rawBody, env, app, clock, dispatch }) {
     "x-luminara-signature": signature,
   };
   if (teamLayerEnabled(env)) {
+    const actorId = typeof args.actor_id === "string" && /^(agent_|bot_).+$/.test(args.actor_id)
+      ? args.actor_id
+      : `agent_${app}_mcp`;
     const envelope = await signDelegatedEnvelope({
       app,
-      actorId: `agent_${app}_mcp`,
+      actorId,
       rawBody: raw,
       secret,
       nowUnix: clock,

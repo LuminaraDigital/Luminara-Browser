@@ -54,11 +54,11 @@ A call that omits `X-Luminara-Provenance` stays refused with HTTP 401 `provenanc
 
 Lease flow:
 
-1. Person `POST /gw/v1/leases` on the Browser gateway, with a human envelope.
+1. Person `POST /gw/v1/leases` on the Browser gateway, with a human envelope and a signed `X-Luminara-Tenant-Binding`. The binding is HMAC-SHA256 over `t + "." + canonical sorted JSON` using the app HMAC secret. Fields: `version`, `app`, `sender_id`, `tenant_id`, `issued_at`, `expires_at`, `signature`. The gateway cannot see a tenant directory of its own. It trusts the calling app to attest that this signed sender belongs to that tenant.
 2. Read `lease.lease_id` and `lease.epoch` from that response.
 3. Hand the lease on with `POST /gw/v1/leases/:id/handoff` as the current grantee.
 4. Propose, apply, and verify with the gateway `lease_id` and `epoch`.
-5. Tenant is bound to the signed provenance `sender_id` when the lease is issued. `GET /gw/v1/leases/:id` uses that bound tenant. A query `tenant_id` or `X-Luminara-Tenant` is ignored unless it matches the binding, and a mismatch is refused. The same rule applies to proposal reads, pause, stop, revoke, and handoff.
+5. Tenant is bound to the signed provenance `sender_id` when the lease is issued, using the app-attested tenant binding. `GET /gw/v1/leases/:id` uses that bound tenant. A query `tenant_id` or `X-Luminara-Tenant` is ignored unless it matches the binding, and a mismatch is refused. The same rule applies to proposal reads, pause, stop, revoke, and handoff. The shared MCP sender `agent_<app>_mcp` is not pinned to one tenant. MCP reads must name a bound `actor_id`.
 
 ## What Suite still needs
 

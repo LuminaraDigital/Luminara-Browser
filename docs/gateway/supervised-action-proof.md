@@ -4,7 +4,7 @@ Local gateway handler evidence, 23 Dec 2026. Fakes only. No network. No paid cal
 
 Command used: in-process `worker.fetch` through the same helper as `gateway/tests/*.test.mjs`, with `ENVIRONMENT=test`, `LUMINARA_TEAM_LAYER_V1=1`, and `LUMINARA_SUPERVISED_ACTION_V1=1`.
 
-Gateway tests after this draft: 89 passed, 0 failed.
+Gateway tests after this draft: 90 passed, 0 failed.
 
 ## Three-app flow
 
@@ -137,6 +137,7 @@ Independent review: `/cursor/stores/bot/reviews/supervised-action-judge.md`. Can
 - Verify uses the authenticated caller as checker. The actor cannot name another checker. The gateway re-reads stored target state and computes the hashes.
 - Web policy fails closed when robots.txt cannot be checked. Loopback, link-local, and private locators are refused.
 - A Suite caller cannot read an LSI lease. Tenant is bound to the signed provenance sender. A different same-app sender who supplies the victim `tenant_id` is refused on read, stop, and revoke.
+- Lease issue requires a signed app tenant binding. A fresh sender without that binding cannot claim an existing tenant. The shared MCP sender is not pinned to one tenant.
 - Apply, verify, and lease handoff bind the caller to the current grantee, except verify, which must be a different authenticated agent.
 
 Local evidence for these cases is in the tests added on this branch and is repeated in the turn report.

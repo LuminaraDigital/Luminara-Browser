@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { canonicalJson } from "../src/canonical.js";
 import { classifyEffect } from "../src/effect.js";
 import { signDelegatedEnvelope, signHumanEnvelope } from "../src/provenance.js";
-import { supervisedActionEnabled } from "../src/supervised.js";
+import { signTenantBinding, supervisedActionEnabled } from "../src/supervised.js";
 import { verifyLease } from "../src/lease.js";
 import { verifyProposal } from "../src/proposal.js";
 import { verifyActionReceiptChain } from "../src/action_receipt.js";
@@ -79,12 +79,23 @@ async function humanCall(env, opts) {
     nowUnix: unix,
     nonce: opts.nonce,
   });
+  const headers = { "x-luminara-provenance": canonicalJson(envelope) };
+  if (opts.path === "/gw/v1/leases" && opts.body && opts.body.tenant_id && opts.bindTenant !== false) {
+    const binding = await signTenantBinding({
+      app,
+      senderId: opts.userId || "user_owner",
+      tenantId: opts.body.tenant_id,
+      secret: secretFor(app),
+      nowUnix: unix,
+    });
+    headers["x-luminara-tenant-binding"] = canonicalJson(binding);
+  }
   return callGateway(env, {
     ...opts,
     app,
     secret: secretFor(app),
     unix,
-    headers: { "x-luminara-provenance": canonicalJson(envelope) },
+    headers,
   });
 }
 
@@ -562,7 +573,7 @@ test("MCP action tools share the proposal path and cannot confirm", async () => 
       jsonrpc: "2.0",
       id: "o",
       method: "tools/call",
-      params: { name: "action_observe", arguments: { lease_id: leased.json.lease.lease_id, tenant_id: "ten_1" } },
+      params: { name: "action_observe", arguments: { lease_id: leased.json.lease.lease_id, tenant_id: "ten_1", actor_id: "agent_lsi_1" } },
     },
   });
   assert.equal(observed.json.result.rest_status, 200);
@@ -1182,6 +1193,78 @@ test("stopping or revoking a parent lease stops child leases in other apps", asy
   });
   assert.equal(suiteAfter.status, 200);
   assert.equal(suiteAfter.json.lease.status, "stopped");
+});
+
+test("a fresh sender cannot claim an existing tenant without a matching app binding", async () => {
+  const env = actionEnv();
+  const first = await issueLease(env);
+  assert.equal(first.status, 200);
+
+  const unbound = await humanCall(env, {
+    userId: "user_fresh",
+    method: "POST",
+    path: "/gw/v1/leases",
+    bindTenant: false,
+    body: {
+      grantor_id: "user_fresh",
+      grantee_app: "lsi",
+      grantee_agent_id: "agent_lsi_fresh",
+      tenant_id: "ten_1",
+      scope: { targets: ["listing:lst_1"], effect_classes: ["read"] },
+    },
+  });
+  assert.equal(unbound.status, 403);
+  assert.equal(unbound.json.error.code, "tenant_binding_required");
+
+  const mismatched = await humanCall(env, {
+    userId: "user_fresh",
+    method: "POST",
+    path: "/gw/v1/leases",
+    bindTenant: false,
+    body: {
+      grantor_id: "user_fresh",
+      grantee_app: "lsi",
+      grantee_agent_id: "agent_lsi_fresh",
+      tenant_id: "ten_1",
+      scope: { targets: ["listing:lst_1"], effect_classes: ["read"] },
+    },
+  });
+  assert.equal(mismatched.status, 403);
+
+  const stolenHeader = await signTenantBinding({
+    app: "lsi",
+    senderId: "user_owner",
+    tenantId: "ten_1",
+    secret: SECRETS.lsi,
+    nowUnix: NOW,
+  });
+  const raw = JSON.stringify({
+    grantor_id: "user_fresh",
+    grantee_app: "lsi",
+    grantee_agent_id: "agent_lsi_fresh",
+    tenant_id: "ten_1",
+    scope: { targets: ["listing:lst_1"], effect_classes: ["read"] },
+  });
+  const envelope = await signHumanEnvelope({
+    app: "lsi",
+    userId: "user_fresh",
+    rawBody: raw,
+    secret: SECRETS.lsi,
+    nowUnix: NOW,
+  });
+  const reused = await callGateway(env, {
+    method: "POST",
+    path: "/gw/v1/leases",
+    app: "lsi",
+    secret: SECRETS.lsi,
+    body: JSON.parse(raw),
+    headers: {
+      "x-luminara-provenance": canonicalJson(envelope),
+      "x-luminara-tenant-binding": canonicalJson(stolenHeader),
+    },
+  });
+  assert.equal(reused.status, 403);
+  assert.equal(reused.json.error.code, "tenant_binding_rejected");
 });
 
 test("clean-room note records that the DeskDive clone was not opened", () => {

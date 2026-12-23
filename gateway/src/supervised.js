@@ -1,7 +1,7 @@
 // Staging-only Supervised Action Layer. Production stays on the existing gateway path.
 
 import { canonicalJson } from "./canonical.js";
-import { sha256Hex } from "./sign.js";
+import { sha256Hex, signPayload, verifyPayload } from "./sign.js";
 import { highImpactCardOk, isHumanUserId } from "./approvals.js";
 import { envelopeCanApprove, isAgentId } from "./provenance.js";
 import { teamLayerEnabled } from "./team_layer.js";
@@ -52,7 +52,7 @@ export function cancelWindowSeconds(env) {
 export async function handleSupervised(ctx) {
   const { request, parts, app, rawBody, env, secrets, log, clock, provenance } = ctx;
   if (request.method === "POST" && parts.length === 3 && parts[2] === "leases") {
-    return issueLease(app, rawBody, env, secrets, log, clock, provenance);
+    return issueLease(app, rawBody, env, secrets, log, clock, provenance, request);
   }
   if (request.method === "GET" && parts.length === 4 && parts[2] === "leases") {
     return readLease(decodeURIComponent(parts[3]), app, request, env, secrets, provenance);
@@ -87,7 +87,7 @@ export async function handleSupervised(ctx) {
   return null;
 }
 
-async function issueLease(app, rawBody, env, secrets, log, clock, provenance) {
+async function issueLease(app, rawBody, env, secrets, log, clock, provenance, request) {
   if (!envelopeCanApprove(provenance)) {
     return fail(403, "human_authority_required", "Only a signed human owner can grant a lease.", secrets);
   }
@@ -106,6 +106,10 @@ async function issueLease(app, rawBody, env, secrets, log, clock, provenance) {
     ? body.value.tenant_id
     : "";
   if (!tenantId) return fail(400, "invalid_lease", "tenant_id is required.", secrets);
+  const attested = await verifyTenantBinding(request, app, provenance.sender_id, tenantId, env, clock);
+  if (!attested.ok) {
+    return fail(attested.status, attested.code, attested.message, secrets);
+  }
   const existingBind = await loadSenderTenant(env.DB, app, provenance.sender_id);
   if (existingBind && existingBind.tenant_id !== tenantId) {
     return fail(403, "tenant_mismatch", "The signed sender is bound to a different tenant.", secrets);
@@ -157,7 +161,6 @@ async function issueLease(app, rawBody, env, secrets, log, clock, provenance) {
   await appendLeaseEvent(env, lease, "issued", grantor, clock);
   await bindSenderTenant(env.DB, app, grantor, tenantId, grantor, clock);
   await bindSenderTenant(env.DB, granteeApp, granteeAgent, tenantId, grantor, clock);
-  await bindSenderTenant(env.DB, granteeApp, `agent_${granteeApp}_mcp`, tenantId, grantor, clock);
   await ensureJob(env.DB, jobId, tenantId, app, clock);
   if (typeof body.value.handoff_id === "string" && /^hnd_.+$/.test(body.value.handoff_id)) {
     await bindHandoff(env.DB, jobId, lease.lease_id, body.value.handoff_id);
@@ -260,7 +263,6 @@ async function handoffLease(id, app, body, env, secrets, log, clock, provenance)
   ).run();
   await appendLeaseEvent(env, lease, "narrowed", provenance.sender_id, clock);
   await bindSenderTenant(env.DB, lease.grantee.app, lease.grantee.agent_id, parentRow.tenant_id, parent.grantor_id, clock);
-  await bindSenderTenant(env.DB, lease.grantee.app, `agent_${lease.grantee.app}_mcp`, parentRow.tenant_id, parent.grantor_id, clock);
   log.info({ event: "lease_handed_on", app, lease_id: lease.lease_id, parent_lease_id: parent.lease_id });
   return ok(200, { lease }, secrets);
 }
@@ -843,8 +845,64 @@ async function loadSenderTenant(db, app, senderId) {
   ).bind(app, senderId).first();
 }
 
+function appHmacSecret(env, app) {
+  if (app === "lsi") return env.LUMINARA_GATEWAY_HMAC_LSI;
+  if (app === "browser") return env.LUMINARA_GATEWAY_HMAC_BROWSER;
+  return env.LUMINARA_GATEWAY_HMAC_SUITE;
+}
+
+export async function signTenantBinding({ app, senderId, tenantId, secret, nowUnix, ttlSeconds }) {
+  const ttl = Number.isInteger(ttlSeconds) && ttlSeconds > 0 ? ttlSeconds : 300;
+  const unsigned = {
+    version: "1.0.0",
+    app,
+    sender_id: senderId,
+    tenant_id: tenantId,
+    issued_at: new Date(nowUnix * 1000).toISOString(),
+    expires_at: new Date((nowUnix + ttl) * 1000).toISOString(),
+  };
+  const signature = await signPayload(secret, unsigned, nowUnix);
+  return { ...unsigned, signature };
+}
+
+async function verifyTenantBinding(request, app, senderId, tenantId, env, clock) {
+  const header = request && request.headers ? request.headers.get("x-luminara-tenant-binding") : "";
+  if (!header) {
+    return { ok: false, status: 403, code: "tenant_binding_required", message: "A signed app tenant binding is required to issue a lease." };
+  }
+  let binding;
+  try {
+    binding = JSON.parse(header);
+  } catch {
+    return { ok: false, status: 403, code: "tenant_binding_rejected", message: "The tenant binding was rejected." };
+  }
+  if (!binding || typeof binding !== "object" || Array.isArray(binding)) {
+    return { ok: false, status: 403, code: "tenant_binding_rejected", message: "The tenant binding was rejected." };
+  }
+  const allowed = ["version", "app", "sender_id", "tenant_id", "issued_at", "expires_at", "signature"];
+  if (Object.keys(binding).some((key) => !allowed.includes(key))) {
+    return { ok: false, status: 403, code: "tenant_binding_rejected", message: "The tenant binding was rejected." };
+  }
+  if (binding.version !== "1.0.0" || binding.app !== app || binding.sender_id !== senderId || binding.tenant_id !== tenantId) {
+    return { ok: false, status: 403, code: "tenant_binding_rejected", message: "The tenant binding was rejected." };
+  }
+  const checked = await verifyPayload(appHmacSecret(env, app), binding);
+  if (!checked.ok) {
+    return { ok: false, status: 403, code: "tenant_binding_rejected", message: "The tenant binding was rejected." };
+  }
+  const skew = Number(env.LUMINARA_AUTH_MAX_SKEW_SECONDS) || 300;
+  if (Math.abs(clock - checked.unix) > skew) {
+    return { ok: false, status: 403, code: "tenant_binding_rejected", message: "The tenant binding was rejected." };
+  }
+  if (!Number.isFinite(Date.parse(binding.expires_at || "")) || clock * 1000 >= Date.parse(binding.expires_at)) {
+    return { ok: false, status: 403, code: "tenant_binding_rejected", message: "The tenant binding was rejected." };
+  }
+  return { ok: true, tenantId: binding.tenant_id };
+}
+
 async function bindSenderTenant(db, app, senderId, tenantId, grantorId, clock) {
   if (!app || !senderId || !tenantId) return;
+  if (isSharedMcpSender(app, senderId)) return;
   const existing = await loadSenderTenant(db, app, senderId);
   if (existing) return;
   await db.prepare(
@@ -853,9 +911,16 @@ async function bindSenderTenant(db, app, senderId, tenantId, grantorId, clock) {
   ).bind(app, senderId, tenantId, grantorId || null, iso(clock)).run();
 }
 
+function isSharedMcpSender(app, senderId) {
+  return senderId === `agent_${app}_mcp`;
+}
+
 async function callerTenant(db, app, provenance, request, body, secrets) {
   if (!provenance || typeof provenance.sender_id !== "string") {
     return { error: fail(401, "provenance_required", "A signed provenance envelope is required.", secrets) };
+  }
+  if (isSharedMcpSender(app, provenance.sender_id)) {
+    return { error: fail(403, "mcp_tenant_unbound", "A shared MCP agent is not bound to one tenant.", secrets) };
   }
   const bound = await loadSenderTenant(db, app, provenance.sender_id);
   if (!bound) {
