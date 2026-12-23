@@ -453,7 +453,7 @@ test("verifier cannot be the actor, mismatch is flagged, and a tampered chain is
   assert.equal(verified.json.verdict, "verified");
   assert.equal(validateActionReceiptContract(verified.json.receipt).ok, true);
 
-  const chain = await agentCall(env, { path: `/gw/v1/jobs/${leased.json.lease.job_id}/receipts` });
+  const chain = await agentCall(env, { path: `/gw/v1/jobs/${leased.json.lease.job_id}/receipts?tenant_id=ten_1` });
   assert.equal(chain.status, 200);
   const tampered = chain.json.receipts.map((item) => ({ ...item }));
   tampered[0] = { ...tampered[0], verdict: "mismatch" };
@@ -462,7 +462,7 @@ test("verifier cannot be the actor, mismatch is flagged, and a tampered chain is
 
   await env.DB.prepare("UPDATE action_receipts SET receipt_json = ? WHERE receipt_id = ?")
     .bind(JSON.stringify(tampered[0]), tampered[0].receipt_id).run();
-  const fetched = await agentCall(env, { path: `/gw/v1/jobs/${leased.json.lease.job_id}/receipts` });
+  const fetched = await agentCall(env, { path: `/gw/v1/jobs/${leased.json.lease.job_id}/receipts?tenant_id=ten_1` });
   assert.equal(fetched.status, 409);
   assert.equal(fetched.json.error.code, "tampered_chain");
 });
@@ -562,7 +562,7 @@ test("MCP action tools share the proposal path and cannot confirm", async () => 
       jsonrpc: "2.0",
       id: "o",
       method: "tools/call",
-      params: { name: "action_observe", arguments: { lease_id: leased.json.lease.lease_id } },
+      params: { name: "action_observe", arguments: { lease_id: leased.json.lease.lease_id, tenant_id: "ten_1" } },
     },
   });
   assert.equal(observed.json.result.rest_status, 200);
@@ -871,7 +871,7 @@ test("Suite cannot read an LSI lease, and apply binds the current grantee", asyn
   const stolen = await agentCall(env, {
     app: "suite",
     actorId: "agent_suite_1",
-    path: `/gw/v1/leases/${leased.json.lease.lease_id}`,
+    path: `/gw/v1/leases/${leased.json.lease.lease_id}?tenant_id=ten_1`,
   });
   assert.equal(stolen.status, 404);
 
@@ -1032,6 +1032,119 @@ test("agent lease grant, expiry, unsigned calls, and production HTTP are refused
     },
   });
   assert.equal(refused.status, 404);
+});
+
+test("same-app callers cannot read another tenant lease or proposal", async () => {
+  const env = actionEnv();
+  const leased = await issueLease(env, { body: { tenant_id: "ten_1" } });
+  const proposed = await agentCall(env, {
+    method: "POST",
+    path: "/gw/v1/proposals",
+    body: {
+      lease_id: leased.json.lease.lease_id,
+      epoch: 1,
+      tenant_id: "ten_1",
+      idempotency_key: "tenant-read-1",
+      target: { app: "lsi", surface: "record", locator: "listing:lst_1" },
+      effect_class: "read",
+      payload: { listing_id: "lst_1" },
+    },
+  });
+  assert.equal(proposed.status, 200);
+
+  const ownLease = await agentCall(env, {
+    path: `/gw/v1/leases/${leased.json.lease.lease_id}?tenant_id=ten_1`,
+  });
+  assert.equal(ownLease.status, 200);
+  assert.equal(ownLease.json.tenant_id, "ten_1");
+
+  const otherLease = await humanCall(env, {
+    userId: "user_other",
+    path: `/gw/v1/leases/${leased.json.lease.lease_id}?tenant_id=ten_other`,
+  });
+  assert.equal(otherLease.status, 404);
+  assert.equal(otherLease.json.error.code, "not_found");
+
+  const otherProposal = await agentCall(env, {
+    path: `/gw/v1/proposals/${proposed.json.proposal.proposal_id}?tenant_id=ten_other`,
+  });
+  assert.equal(otherProposal.status, 404);
+  assert.equal(otherProposal.json.error.code, "not_found");
+});
+
+test("stopping or revoking a parent lease stops child leases in other apps", async () => {
+  const env = actionEnv();
+  const leased = await issueLease(env);
+  const browserLease = await agentCall(env, {
+    method: "POST",
+    path: `/gw/v1/leases/${leased.json.lease.lease_id}/handoff`,
+    body: {
+      grantee_app: "browser",
+      grantee_agent_id: "agent_browser_1",
+      scope: { targets: ["https://listings.example/lst_1"], effect_classes: ["read"] },
+    },
+  });
+  const suiteLease = await agentCall(env, {
+    method: "POST",
+    path: `/gw/v1/leases/${leased.json.lease.lease_id}/handoff`,
+    body: {
+      grantee_app: "suite",
+      grantee_agent_id: "agent_suite_1",
+      scope: { targets: ["suite:seo:lst_1"], effect_classes: ["read", "write"] },
+    },
+  });
+  assert.equal(browserLease.status, 200);
+  assert.equal(suiteLease.status, 200);
+  assert.equal(browserLease.json.lease.parent_lease_id, leased.json.lease.lease_id);
+  assert.equal(suiteLease.json.lease.parent_lease_id, leased.json.lease.lease_id);
+  assert.notEqual(browserLease.json.lease.lease_id, leased.json.lease.lease_id);
+  assert.notEqual(suiteLease.json.lease.lease_id, leased.json.lease.lease_id);
+
+  const stopped = await humanCall(env, {
+    method: "POST",
+    path: `/gw/v1/leases/${leased.json.lease.lease_id}/stop`,
+    body: {},
+  });
+  assert.equal(stopped.status, 200);
+  const browserView = await agentCall(env, {
+    app: "browser",
+    actorId: "agent_browser_1",
+    path: `/gw/v1/leases/${browserLease.json.lease.lease_id}?tenant_id=ten_1`,
+  });
+  const suiteView = await agentCall(env, {
+    app: "suite",
+    actorId: "agent_suite_1",
+    path: `/gw/v1/leases/${suiteLease.json.lease.lease_id}?tenant_id=ten_1`,
+  });
+  assert.equal(browserView.status, 200);
+  assert.equal(suiteView.status, 200);
+  assert.equal(browserView.json.lease.status, "stopped");
+  assert.equal(suiteView.json.lease.status, "stopped");
+  assert.equal(browserView.json.lease.parent_lease_id, leased.json.lease.lease_id);
+
+  const leased2 = await issueLease(env, { body: { tenant_id: "ten_1" } });
+  const suiteChild = await agentCall(env, {
+    method: "POST",
+    path: `/gw/v1/leases/${leased2.json.lease.lease_id}/handoff`,
+    body: {
+      grantee_app: "suite",
+      grantee_agent_id: "agent_suite_1",
+      scope: { targets: ["suite:seo:lst_1"], effect_classes: ["read", "write"] },
+    },
+  });
+  const revoked = await humanCall(env, {
+    method: "POST",
+    path: `/gw/v1/leases/${leased2.json.lease.lease_id}/revoke`,
+    body: {},
+  });
+  assert.equal(revoked.status, 200);
+  const suiteAfter = await agentCall(env, {
+    app: "suite",
+    actorId: "agent_suite_1",
+    path: `/gw/v1/leases/${suiteChild.json.lease.lease_id}?tenant_id=ten_1`,
+  });
+  assert.equal(suiteAfter.status, 200);
+  assert.equal(suiteAfter.json.lease.status, "stopped");
 });
 
 test("clean-room note records that the DeskDive clone was not opened", () => {

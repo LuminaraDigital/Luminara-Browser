@@ -4,7 +4,7 @@ Local gateway handler evidence, 23 Dec 2026. Fakes only. No network. No paid cal
 
 Command used: in-process `worker.fetch` through the same helper as `gateway/tests/*.test.mjs`, with `ENVIRONMENT=test`, `LUMINARA_TEAM_LAYER_V1=1`, and `LUMINARA_SUPERVISED_ACTION_V1=1`.
 
-Gateway tests after this draft: 86 passed, 0 failed.
+Gateway tests after this draft: 88 passed, 0 failed.
 
 ## Three-app flow
 
@@ -136,7 +136,7 @@ Independent review: `/cursor/stores/bot/reviews/supervised-action-judge.md`. Can
 - Browser remains the lease source of truth. LSI and Suite must send `X-Luminara-Provenance` and reuse the gateway `lease_id` and `epoch`. Missing provenance still returns HTTP 401 `provenance_required`.
 - Verify uses the authenticated caller as checker. The actor cannot name another checker. The gateway re-reads stored target state and computes the hashes.
 - Web policy fails closed when robots.txt cannot be checked. Loopback, link-local, and private locators are refused.
-- A Suite caller cannot read an LSI lease.
+- A Suite caller cannot read an LSI lease. A same-app caller cannot read another tenant's lease or proposal. Reads require `tenant_id`.
 - Apply, verify, and lease handoff bind the caller to the current grantee, except verify, which must be a different authenticated agent.
 
 Local evidence for these cases is in the tests added on this branch and is repeated in the turn report.

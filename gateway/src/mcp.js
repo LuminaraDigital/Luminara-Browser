@@ -95,16 +95,19 @@ function restCall(name, args) {
   if (name === "describe_tool") return { method: "GET", path: `/gw/v1/tools/${encodeURIComponent(args.tool_id || "")}` };
   if (name === "quote_tool") return { method: "POST", path: `/gw/v1/tools/${encodeURIComponent(args.tool_id || "")}/quote`, body: {} };
   if (name === "action_observe") {
-    return { method: "GET", path: `/gw/v1/leases/${encodeURIComponent(args.lease_id || "")}` };
+    const tenant = args.tenant_id ? `?tenant_id=${encodeURIComponent(args.tenant_id)}` : "";
+    return { method: "GET", path: `/gw/v1/leases/${encodeURIComponent(args.lease_id || "")}${tenant}` };
   }
   if (name === "action_propose" || name === "action_annotate") {
     return { method: "POST", path: "/gw/v1/proposals", body: args };
   }
   if (name === "action_status") {
-    return { method: "GET", path: `/gw/v1/proposals/${encodeURIComponent(args.proposal_id || "")}` };
+    const tenant = args.tenant_id ? `?tenant_id=${encodeURIComponent(args.tenant_id)}` : "";
+    return { method: "GET", path: `/gw/v1/proposals/${encodeURIComponent(args.proposal_id || "")}${tenant}` };
   }
   if (name === "action_resume_check") {
-    return { method: "GET", path: `/gw/v1/jobs/${encodeURIComponent(args.job_id || "")}/receipts` };
+    const tenant = args.tenant_id ? `?tenant_id=${encodeURIComponent(args.tenant_id)}` : "";
+    return { method: "GET", path: `/gw/v1/jobs/${encodeURIComponent(args.job_id || "")}/receipts${tenant}` };
   }
   if (name === "action_stop") {
     return { method: "POST", path: "/gw/v1/stop", body: args };

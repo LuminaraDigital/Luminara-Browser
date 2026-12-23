@@ -55,7 +55,7 @@ export async function handleSupervised(ctx) {
     return issueLease(app, rawBody, env, secrets, log, clock, provenance);
   }
   if (request.method === "GET" && parts.length === 4 && parts[2] === "leases") {
-    return readLease(decodeURIComponent(parts[3]), app, env, secrets);
+    return readLease(decodeURIComponent(parts[3]), app, request, env, secrets);
   }
   if (request.method === "POST" && parts.length === 5 && parts[2] === "leases") {
     return leaseAction(decodeURIComponent(parts[3]), parts[4], app, rawBody, env, secrets, log, clock, provenance);
@@ -64,13 +64,13 @@ export async function handleSupervised(ctx) {
     return createProposal(app, rawBody, env, secrets, log, clock, provenance);
   }
   if (request.method === "GET" && parts.length === 4 && parts[2] === "proposals") {
-    return readProposal(decodeURIComponent(parts[3]), app, env, secrets);
+    return readProposal(decodeURIComponent(parts[3]), app, request, env, secrets);
   }
   if (request.method === "POST" && parts.length === 5 && parts[2] === "proposals") {
     return proposalAction(decodeURIComponent(parts[3]), parts[4], app, rawBody, env, secrets, log, clock, provenance);
   }
   if (request.method === "GET" && parts.length === 5 && parts[2] === "jobs" && parts[4] === "receipts") {
-    return readJobReceipts(decodeURIComponent(parts[3]), app, env, secrets);
+    return readJobReceipts(decodeURIComponent(parts[3]), app, request, env, secrets);
   }
   if (request.method === "POST" && parts.length === 5 && parts[2] === "jobs" && parts[4] === "supervision") {
     return setSupervision(decodeURIComponent(parts[3]), rawBody, env, secrets, clock, provenance);
@@ -159,10 +159,12 @@ async function issueLease(app, rawBody, env, secrets, log, clock, provenance) {
   return ok(200, { lease }, secrets);
 }
 
-async function readLease(id, app, env, secrets) {
+async function readLease(id, app, request, env, secrets) {
+  const tenantId = requestTenant(request);
+  if (!tenantId) return fail(400, "invalid_caller", "tenant_id is required.", secrets);
   const row = await loadLeaseRow(env.DB, id);
   if (!row) return fail(404, "not_found", "Lease not found.", secrets);
-  if (!leaseVisible(row, app)) return fail(404, "not_found", "Lease not found.", secrets);
+  if (!leaseVisible(row, app, tenantId)) return fail(404, "not_found", "Lease not found.", secrets);
   const lease = JSON.parse(row.lease_json);
   const checked = await verifyLease(lease, env.LUMINARA_GATEWAY_SIGNING_SECRET);
   if (!checked.ok) return fail(409, "forged", "Lease failed verification.", secrets);
@@ -375,9 +377,13 @@ async function createProposal(app, rawBody, env, secrets, log, clock, provenance
   }, secrets);
 }
 
-async function readProposal(id, app, env, secrets) {
+async function readProposal(id, app, request, env, secrets) {
+  const tenantId = requestTenant(request);
+  if (!tenantId) return fail(400, "invalid_caller", "tenant_id is required.", secrets);
   const row = await loadProposal(env.DB, id);
-  if (!row || row.app !== app) return fail(404, "not_found", "Proposal not found.", secrets);
+  if (!row || row.app !== app || row.tenant_id !== tenantId) {
+    return fail(404, "not_found", "Proposal not found.", secrets);
+  }
   const proposal = JSON.parse(row.proposal_json);
   const checked = await verifyProposal(proposal, env.LUMINARA_GATEWAY_SIGNING_SECRET);
   if (!checked.ok) return fail(409, "forged", "Proposal failed verification.", secrets);
@@ -618,9 +624,11 @@ async function verifyProposalAction(row, body, app, env, secrets, log, clock, pr
   }, secrets);
 }
 
-async function readJobReceipts(jobId, app, env, secrets) {
+async function readJobReceipts(jobId, app, request, env, secrets) {
+  const tenantId = requestTenant(request);
+  if (!tenantId) return fail(400, "invalid_caller", "tenant_id is required.", secrets);
   const job = await loadJob(env.DB, jobId);
-  if (!job) return fail(404, "not_found", "Job not found.", secrets);
+  if (!job || job.tenant_id !== tenantId) return fail(404, "not_found", "Job not found.", secrets);
   if (!(await jobVisible(env.DB, job, app))) return fail(404, "not_found", "Job not found.", secrets);
   const rows = await env.DB.prepare(
     "SELECT receipt_json FROM action_receipts WHERE job_id = ? ORDER BY created_at, receipt_id",
@@ -790,9 +798,19 @@ async function loadLease(db, id) {
   return row ? JSON.parse(row.lease_json) : null;
 }
 
-function leaseVisible(row, app) {
+function leaseVisible(row, app, tenantId) {
   if (!row) return false;
+  if (tenantId && row.tenant_id !== tenantId) return false;
   return row.issuer_app === app || row.grantee_app === app;
+}
+
+function requestTenant(request) {
+  if (!request) return "";
+  const url = new URL(request.url);
+  const query = url.searchParams.get("tenant_id") || "";
+  const header = request.headers.get("x-luminara-tenant") || "";
+  const value = (query || header).trim();
+  return ID_RE.test(value) ? value : "";
 }
 
 function callerIsGrantee(lease, app, provenance) {
