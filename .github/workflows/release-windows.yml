@@ -252,6 +252,12 @@ jobs:
           ./luminara-shell/scripts/windows-release.ps1 assemble packages signed
           ./luminara-shell/scripts/windows-release.ps1 verify packages verified
           python luminara-shell/scripts/smoke-archive.py packages/Luminara-Desktop-win64.zip
+      - name: Check live Pi from a clean installation of the signed Chromium ZIP
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install playwright==1.62.0
+          python luminara-shell/scripts/smoke-installed-pi.py packages/Luminara-Browser-win64-portable.zip
       - name: Generate release metadata from signed ZIPs
         working-directory: chromium-forge
         shell: pwsh

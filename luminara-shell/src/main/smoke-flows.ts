@@ -44,7 +44,21 @@ export function verifySettingsFailure(shell: WebContents): Promise<boolean> {
     settings?.click();
     const form = await waitFor('[aria-label="Setup and preferences"] form');
     if (!form) return false;
-    const stackCardVisible = Boolean(document.querySelector('[aria-label="Setup and preferences"] .stack-card'));
+    const visit = async (name) => {
+      const item = [...form.querySelectorAll('.preference-nav button')].find(b => b.textContent === name);
+      item.click();
+      await new Promise(resolve => setTimeout(resolve, 50));
+      return item.getAttribute('aria-current') === 'page';
+    };
+    const search = form.querySelector('#searchProvider');
+    const changed = (search.selectedIndex + 1) % search.options.length;
+    search.selectedIndex = changed;
+    search.dispatchEvent(new Event('change', { bubbles: true }));
+    if (!await visit('Privacy') || search.getClientRects().length) return false;
+    if (!await visit('AI providers') || !await visit('General')) return false;
+    if (search.selectedIndex !== changed || !search.getClientRects().length) return false;
+    if (!await visit('Connections')) return false;
+    const stackCardVisible = Boolean(form.querySelector('.stack-card')?.getClientRects().length);
     const footer = form.querySelector('.settings-footer').getBoundingClientRect();
     if (footer.bottom > form.getBoundingClientRect().bottom + 1 || footer.top < form.getBoundingClientRect().top) return false;
     form.requestSubmit();

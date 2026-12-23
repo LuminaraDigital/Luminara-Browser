@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import html
 
+from .desktop_design import LENS_STYLE, icon
 from .luminara_copilot_ext import (
     SHARED_UI_TOKENS_CSS,
     _js_json,
@@ -129,22 +130,23 @@ def build_luminara_workspace_html(
     @media (prefers-reduced-motion: reduce) {{
       *, *::before, *::after {{ transition: none !important; animation: none !important; }}
     }}
+    {LENS_STYLE}
   </style>
 </head>
 <body>
   <header>
-    <div>
-      <div style="font-family:var(--font-mono);font-size:11px;font-weight:600;color:var(--accent);letter-spacing:0.09em;text-transform:uppercase;">LIVE LENS · EDITABLE COMPARISON</div>
-      <h1 id="wsTitle" style="font-size:clamp(1.35rem,2.4vw,1.8rem);font-weight:600;letter-spacing:-0.025em;text-wrap:balance;">Live Lens Workspace</h1>
+    <div class="lens-brand">
+      {icon("lens")}
+      <h1 id="wsTitle">Live Lens</h1>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-      <a class="btn" href="{html.escape(newtab_uri)}">← Calm Home</a>
+      <a class="btn" href="{html.escape(newtab_uri)}">← New tab</a>
       <div class="theme-seg" role="radiogroup" aria-label="Color theme">
         <button type="button" data-theme-pick="system" role="radio" aria-checked="true" class="active">Auto</button>
         <button type="button" data-theme-pick="light" role="radio" aria-checked="false">Light</button>
         <button type="button" data-theme-pick="dark" role="radio" aria-checked="false">Dark</button>
       </div>
-      <button class="btn primary" type="button" id="btnCaptureActive">Capture Live Tab</button>
+      <button class="btn primary" type="button" id="btnCaptureActive">Capture live tab</button>
     </div>
   </header>
 
@@ -158,10 +160,10 @@ def build_luminara_workspace_html(
 
   <div class="toolbar">
     <div style="display:flex;gap:6px;flex-wrap:wrap;" role="tablist" aria-label="Workspace Layout Mode" id="wsTabList">
-      <button class="btn active" type="button" role="tab" aria-selected="true" data-view="comparison">Comparison Cards</button>
-      <button class="btn" type="button" role="tab" aria-selected="false" data-view="table">Sortable Table</button>
-      <button class="btn" type="button" role="tab" aria-selected="false" data-view="stack">Stack Inspector</button>
-      <button class="btn" type="button" role="tab" aria-selected="false" data-view="telemetry">Developer · Telemetry Cockpit</button>
+      <button class="btn active" type="button" role="tab" aria-selected="true" data-view="comparison">Cards</button>
+      <button class="btn" type="button" role="tab" aria-selected="false" data-view="table">Table</button>
+      <button class="btn" type="button" role="tab" aria-selected="false" data-view="stack">Inspector</button>
+      <button class="btn" type="button" role="tab" aria-selected="false" data-view="telemetry">Telemetry</button>
     </div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;" id="entityToolsGroup">
       <input class="search-box" id="wsSearch" type="search" placeholder="Filter items..." aria-label="Filter workspace items" />
@@ -173,7 +175,7 @@ def build_luminara_workspace_html(
     </div>
   </div>
 
-  <div class="status-line" id="wsStatus" role="status" aria-live="polite">Click any value to edit with Undo/Redo, or switch to Sortable Table to rank columns.</div>
+  <div class="status-line" id="wsStatus" role="status" aria-live="polite">Select a value to edit it. Use Table to sort by column.</div>
   <section class="kpi-bar" id="kpiBar" aria-label="Key Metric Summary"></section>
   <main id="viewContainer"></main>
 
@@ -433,7 +435,7 @@ def build_luminara_workspace_html(
       try {{ localStorage.setItem(KEY_VIEW, currentView); }} catch (_e) {{}}
       const entGroup = document.getElementById('entityToolsGroup');
       if (entGroup) entGroup.style.display = currentView === 'telemetry' ? 'none' : 'flex';
-      document.getElementById('wsTitle').textContent = currentView === 'telemetry' ? 'Developer · Telemetry Cockpit' : (state.title || 'Live Lens Workspace');
+      document.getElementById('wsTitle').textContent = currentView === 'telemetry' ? 'Telemetry' : (state.title || 'Live Lens Workspace');
       const allEntities = state.entities || [];
       const entities = getVisibleEntities();
       const kpi = document.getElementById('kpiBar');
@@ -485,8 +487,8 @@ def build_luminara_workspace_html(
       if (!allEntities.length) {{
         const empty = el('div', 'ent-card');
         empty.append(
-          el('div', 'ent-title', 'No entities in workspace yet'),
-          el('div', 'status-line', 'Click "Capture Live Tab" above or run a Bulk Extract from the Command Deck.')
+          el('div', 'ent-title', 'Capture a tab to start comparing'),
+          el('div', 'status-line', 'Use Capture Live Tab or compare several URLs from the agent workspace.')
         );
         root.appendChild(empty);
         return;

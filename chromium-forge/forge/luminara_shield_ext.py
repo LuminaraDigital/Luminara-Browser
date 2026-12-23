@@ -13,6 +13,7 @@ import html
 import json
 from pathlib import Path
 
+from .desktop_design import SHIELD_STYLE
 from .luminara_copilot_ext import SHARED_UI_TOKENS_CSS, _js_json
 from .luminara_logo3d import write_extension_icons
 from .models import ForkProfile
@@ -55,7 +56,7 @@ def write_shield_extension(ext_dir: Path, profile: ForkProfile, ui_key: str = ""
     manifest: dict[str, object] = {
         "manifest_version": 3,
         "name": f"{profile.brand_name} Privacy Shield v3",
-        "version": "5.3.0",
+        "version": "5.3.1",
         "description": f"Interactive tracker/param DNR firewall (.{profile.trap_tld}), deterministic farbling, W3C WebMCP & Mutation Firewall.",
         "permissions": ["declarativeNetRequest", "declarativeNetRequestWithHostAccess", "storage", "tabs"],
         "host_permissions": ["<all_urls>"],
@@ -101,6 +102,7 @@ def write_shield_extension(ext_dir: Path, profile: ForkProfile, ui_key: str = ""
     .btn.primary {{ background:var(--accent); border-color:var(--accent); color:var(--accent-ink); font-weight:600; }}
     .btn.subtle {{ background:var(--bg-2); border-color:var(--hairline); font-size:12px; }}
     .grid-2 {{ display:grid; grid-template-columns:1fr 1fr; gap:6px; }}
+    {SHIELD_STYLE}
   </style>
 </head>
 <body>
@@ -109,7 +111,7 @@ def write_shield_extension(ext_dir: Path, profile: ForkProfile, ui_key: str = ""
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <path d="M12 3L19 6V12C19 16.5 16 20 12 21C8 20 5 16.5 5 12V6L12 3Z" fill="var(--accent)"/>
       </svg>
-      <span>Privacy Shield v3</span>
+      <span>Privacy Shield</span>
     </div>
     <span class="badge" id="shieldBadge">Active</span>
   </div>
@@ -139,7 +141,7 @@ def write_shield_extension(ext_dir: Path, profile: ForkProfile, ui_key: str = ""
 
   <div class="grid-2">
     <button type="button" class="btn subtle" id="btnOpenTeam">Team Panel (Alt+L)</button>
-    <button type="button" class="btn subtle" id="btnOpenHome">Calm Home</button>
+    <button type="button" class="btn subtle" id="btnOpenHome">New tab</button>
   </div>
   <div class="muted" id="shieldMsg" role="status" aria-live="polite"></div>
   <script src="popup.js" defer></script>

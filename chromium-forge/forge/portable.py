@@ -98,7 +98,7 @@ def _write_theme_extension(theme_dir: Path, profile: ForkProfile) -> None:
     manifest: dict[str, object] = {
         "manifest_version": 3,
         "name": f"{profile.brand_name} Lake Theme",
-        "version": "5.3.0",
+        "version": "5.3.1",
         "description": "Lake window frame, toolbar, tab text, and omnibox styling.",
         "icons": {"16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png"},
         "theme": {
@@ -178,6 +178,8 @@ const ALLOWED_PAGES = new Set([
   'newtab.html#inbox',
   'newtab.html#routines',
   'newtab.html#setup',
+  'newtab.html#settings',
+  'newtab.html#workspace',
 ]);
 
 function isAllowedInternalPage(page) {{
@@ -260,7 +262,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {{
     manifest: dict[str, object] = {
         "manifest_version": 3,
         "name": f"{profile.brand_name} Calm Home & Palette",
-        "version": "5.3.0",
+        "version": "5.3.1",
         "description": "Instant-open Calm Home, private omnibox search provider, and Alt+K / Ctrl+Shift+K Interactive Command Palette.",
         "chrome_url_overrides": {"newtab": "newtab.html"},
         **settings_override,

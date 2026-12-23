@@ -58,7 +58,7 @@
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))))
       .then((d) => {
         const bots = d.builtin_bot_count || 4;
-        healthEl.textContent = `● Edge Active · v${d.version || '5.3.0'} · ${d.mcp_tool_count || 41} MCP Tools · ${bots} PiBot Teams (${d.colo || 'edge'})`;
+        healthEl.textContent = `● Edge Active · v${d.version || '5.3.1'} · ${d.mcp_tool_count || 41} MCP Tools · ${bots} PiBot Teams (${d.colo || 'edge'})`;
       })
       .catch(() => {
         healthEl.textContent = '○ Static Preview Mode · Local Daemon target 127.0.0.1:8796';
