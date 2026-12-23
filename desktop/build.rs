@@ -48,7 +48,7 @@ fn main() {
         return;
     }
 
-    let pkg_ver = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "5.3.0".into());
+    let pkg_ver = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "5.3.1".into());
     let mut nums: Vec<u16> = pkg_ver
         .split('.')
         .take(4)

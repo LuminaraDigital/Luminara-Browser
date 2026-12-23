@@ -3,17 +3,6 @@
   --wash: color-mix(in srgb, var(--accent-brand) 9%, var(--bg-surface));
   --halo: color-mix(in srgb, var(--accent-brand) 18%, transparent);
 }
-.space-rail, .team-drawer {
-  background: radial-gradient(ellipse 115% 46% at 10% 0%, var(--halo), transparent),
-    linear-gradient(160deg, var(--bg-rail) 45%, var(--wash));
-}
-.topbar, .copresence-bar {
-  background: linear-gradient(100deg, var(--wash), var(--bg-canvas) 60%, var(--bg-rail));
-}
-.rail-item.active, .tab-row.active {
-  background: linear-gradient(105deg, var(--wash), var(--bg-surface));
-  box-shadow: inset 3px 0 var(--accent-brand), var(--shadow-card);
-}
 .omnibox-form, .composer-box, .studio-card, .modal-card {
   transition: border-color 180ms, box-shadow 180ms;
 }
@@ -22,7 +11,7 @@
   box-shadow: 0 0 0 3px var(--halo);
 }
 .omnibox-input { font-size: 13.5px; }
-.stage-scroll { background: linear-gradient(160deg, var(--wash), var(--bg-canvas) 42%); }
+.stage-scroll { background:var(--bg-canvas) }
 .agent-progress { display: flex; align-items: center; gap: 9px; }
 .agent-progress::before {
   content: "";
@@ -211,21 +200,6 @@
   .horizon *, .shell-root button { transition: none; }
 }
 
-/* Keep the action row reachable while service discovery fills in the dialog. */
-.settings-dialog { scroll-padding-bottom: 86px; }
-.settings-dialog > * { flex-shrink: 0; }
-.settings-footer {
-  position: sticky;
-  bottom: -22px;
-  margin: 0 -22px -22px;
-  padding: 14px 22px;
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-  background: var(--bg-surface);
-  border-top: 1px solid var(--hairline);
-  z-index: 2;
-}
 .settings-dialog .stack-pill { overflow-wrap: anywhere; }
 .ask-options label small { color: #b7ecdf; margin-left: auto; }
 .ask-options label:hover { background: #ffffff12; border-radius: 8px; }

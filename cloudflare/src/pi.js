@@ -7,11 +7,12 @@ function reply(body, status = 200) {
   return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-export async function orchestrate(message, env, fetchImpl = fetch, failures = []) {
+export async function orchestrate(message, env, fetchImpl = fetch, failures = [], preferNvidia = false) {
   const providers = [
     ["Groq", "https://api.groq.com/openai/v1/chat/completions", env.GROQ_API_KEY, env.GROQ_MODEL || "openai/gpt-oss-120b"],
     ["NVIDIA NIM", "https://integrate.api.nvidia.com/v1/chat/completions", env.NVIDIA_API_KEY || env.NVIDIA_NIM_API_KEY, env.NVIDIA_MODEL || "nvidia/nemotron-3.5-lightning-30b-a3b"],
   ];
+  if (preferNvidia) providers.reverse();
   for (const [provider, endpoint, key, model] of providers) {
     if (!key) continue;
     try {
@@ -75,6 +76,6 @@ export async function handlePi(request, env, fetchImpl) {
     return reply({ error: "Pi has reached its daily limit. Web search is still available." }, 429);
   }
   const failures = [];
-  const result = await orchestrate(message, env, fetchImpl, failures);
+  const result = await orchestrate(message, env, fetchImpl, failures, desktop && budget.data.preferNvidia);
   return result ? reply(result) : reply({ error: "Pi could not complete this request. Try again later.", failures }, 502);
 }

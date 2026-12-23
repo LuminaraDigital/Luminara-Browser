@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "luminara-browser-forge"
-version = "5.3.0"
+version = "5.3.1"
 description = "Zero-dependency Chromium/Ungoogled-Chromium v4 Forge, Multiplexed CDP + AXTree + W3C WebMCP Daemon, PiBot Multi-Bot Team Hub, DPAPI/AEAD Vault, Network Mutation Firewall, Numbat Sequence Guard, Hermetic VRT, Fenced Monitors, FTS5 Workspaces, Warm Atelier UI, and 28-Tool MCP v2 Server."
 readme = "README.md"
 license = "MIT"

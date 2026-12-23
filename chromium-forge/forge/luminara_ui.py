@@ -23,6 +23,7 @@ from .luminara_logo3d import (
 )
 from .luminara_workspace_ui import build_luminara_workspace_html
 from .models import ForkProfile
+from .desktop_design import WORKSPACE_STYLE, WORKSPACE_SCRIPT, workspace_nav
 from .native_home import HOME_ACTIONS, HOME_STYLE, PI_CHAT, PI_PANEL, PI_SCRIPT, PI_STYLE, search_stage
 
 ENCODING = "utf-8"
@@ -117,12 +118,14 @@ def build_luminara_newtab_html(
     footer {{ font-size:12px; color:var(--ink-2); padding-top:8px; }}
 {LOGO_3D_CSS}
 {HOME_STYLE}
+{WORKSPACE_STYLE}
 {PI_STYLE}
     @media (prefers-reduced-motion: reduce) {{ *, *::before, *::after {{ transition:none !important; animation:none !important; }} }}
   </style>
 </head>
 <body>
 {HOME_ACTIONS}
+{workspace_nav(favicon_uri, workspace_uri)}
 {PI_PANEL}
 {logo_splash_html}
   <template id="lumHero3dTpl">{logo_hero_badge_html}</template>
@@ -142,19 +145,25 @@ def build_luminara_newtab_html(
         <button type="button" data-theme-pick="light" role="radio" aria-checked="false">Light</button>
         <button type="button" data-theme-pick="dark" role="radio" aria-checked="false">Dark</button>
       </div>
-      <button class="btn subtle" type="button" id="btnOpenAiSetup">AI Provider</button>
-      <a class="btn subtle" href="{html.escape(workspace_uri)}#view=comparison">Live Lens</a>
+
+
       <button class="btn subtle mono" type="button" id="btnOpenPalette" title="Open Command Palette">Alt+K</button>
       <span class="mono" id="clock">--:--</span>
     </div>
   </header>
 
   <main>
+    <div id="deskTitle" tabindex="-1"></div>
+    <section id="appearance" hidden aria-label="Appearance">
+      <div class="card-head"><span class="card-title">Appearance</span><span id="themeSlot"></span></div>
+      <div id="wallRow"><div>Lake wallpaper<div class="setting-note">Show the landscape on new tabs.</div></div><span id="wallSlot"></span></div>
+      <button class="btn" id="browserPreferences" type="button" hidden>Open Chromium settings ↗</button>
+    </section>
     <section class="card onboard-card" id="onboardingCard" aria-labelledby="onboardTitle">
       <div class="card-head">
         <div>
-          <div class="card-title" id="onboardTitle">AI Provider Setup</div>
-          <div style="font-size:12.5px;color:var(--ink-1);">Pick a local Ollama model, or save an encrypted key. For Luminara AI, create the key in Luminara Suite under Settings, API keys.</div>
+          <div class="card-title" id="onboardTitle">Agent model</div>
+          <div id="providerIntro" style="font-size:12.5px;color:var(--ink-1);">Choose Ollama to run locally or connect a cloud provider with an encrypted key.</div>
         </div>
         <button type="button" class="btn subtle" id="btnDismissOnboard">Close</button>
       </div>
@@ -183,7 +192,7 @@ def build_luminara_newtab_html(
           <div class="field-err" id="obApiKeyErr"></div>
         </div>
         <div style="padding-top:20px;">
-          <button type="submit" class="btn" id="btnSaveLlm">Save Provider</button>
+          <button type="submit" class="btn" id="btnSaveLlm">Save provider</button>
         </div>
       </form>
       <div style="font-size:12px;color:var(--ink-2);" id="onboardMsg" role="status" aria-live="polite"></div>
@@ -213,7 +222,7 @@ def build_luminara_newtab_html(
     </section>
 
     <section class="inbox-section" id="inboxSection" aria-labelledby="inboxHeading">
-      <div class="card-head"><span class="card-title" id="inboxHeading">Needs You</span><span style="font-size:12px;color:var(--ink-2);" id="inboxCount"></span></div>
+      <div class="card-head"><span class="card-title" id="inboxHeading">Approval inbox</span><span style="font-size:12px;color:var(--ink-2);" id="inboxCount"></span></div>
       <div id="inboxList" style="display:grid;gap:8px;"></div>
       <div class="approval-card handoff-banner" id="handoffBanner" role="status" aria-live="polite">
         <div><strong>Your turn on this page</strong><div id="handoffText" style="font-size:12.5px;color:var(--ink-1);">Paused at a sign-in or verification step.</div></div>
@@ -230,7 +239,7 @@ def build_luminara_newtab_html(
 
     <section class="card" id="tabsSection" aria-labelledby="tabsCardHead">
       <div class="card-head">
-        <span class="card-title" id="tabsCardHead">Spaces &amp; Live Tabs (<span id="tabCount">0</span>)</span>
+        <span class="card-title" id="tabsCardHead">Live tabs (<span id="tabCount">0</span>)</span>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <button class="btn" type="button" id="btnCompareLens">Compare in Live Lens</button>
           <button class="btn subtle" type="button" id="btnRefreshDaemon">Refresh</button>
@@ -254,7 +263,7 @@ def build_luminara_newtab_html(
       </div>
 
       <div class="card">
-        <div class="card-head"><span class="card-title">Scheduled Routines</span><button type="button" class="btn subtle" id="btnSyncSchedules">Refresh</button></div>
+        <div class="card-head"><span class="card-title">Scheduled routines</span><button type="button" class="btn subtle" id="btnSyncSchedules">Refresh</button></div>
         <div class="list-scroll" id="schedulesList"><div class="row-item"><span style="color:var(--ink-2);">No scheduled routines yet.</span></div></div>
       </div>
     </section>
@@ -262,20 +271,20 @@ def build_luminara_newtab_html(
     <details class="dev-drawer" id="devDrawer">
       <summary>Developer Mode · MCP, Action Ledger, Vault &amp; Advanced Settings</summary>
       <div class="dev-body">
-        <div class="row-item">
+        <div class="row-item" id="mcpTools">
           <div style="min-width:0;"><div style="font-weight:600;font-size:13px;">MCP v2 Endpoint &amp; Discovery</div><div class="mono">POST {daemon_base}/api/agent/mcp</div></div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button class="btn subtle" type="button" id="btnCopyMcp">Copy MCP Endpoint</button>
             <button class="btn subtle" type="button" id="btnReplayIntro">Preview 3D Emblem</button>
           </div>
         </div>
-        <div style="display:grid;gap:8px;">
-          <div class="card-head"><span class="card-title">Verifiable Action Ledger (<code>LUM-*</code>)</span><span class="mono" id="receiptCount">0 recent</span></div>
+        <div id="ledgerTools" style="display:grid;gap:8px;">
+          <div class="card-head"><span class="card-title">Action receipts</span><span class="mono" id="receiptCount">0 recent</span></div>
           <div class="list-scroll" id="receiptsList"><div class="row-item"><span class="mono">No receipts recorded yet.</span></div></div>
         </div>
-        <div style="display:grid;gap:8px;">
+        <div id="vaultTools" style="display:grid;gap:8px;">
           <div class="card-head">
-            <span class="card-title">Encrypted Vault &amp; Learned Playbooks</span>
+            <span class="card-title">Saved credentials &amp; playbooks</span>
             <div style="display:flex;gap:6px;flex-wrap:wrap;"><button class="btn subtle" type="button" id="btnToggleVaultForm">+ Add Credential</button><button class="btn subtle" type="button" id="btnSyncVault">Refresh</button></div>
           </div>
           <div class="mono" id="vaultSummaryLbl">Open to load Vault &amp; Playbooks.</div>
@@ -293,13 +302,13 @@ def build_luminara_newtab_html(
           </form>
           <div class="list-scroll" id="vaultPlaybookList"></div>
         </div>
-        <div style="display:grid;gap:8px;">
-          <div class="card-head"><span class="card-title">Operator &amp; Co-Browsing Settings</span><button class="btn subtle" type="button" id="btnDevAiSetup">Configure AI Provider</button></div>
-          <label class="row-item" for="cfgOperator"><span>Display Name</span><input class="inp-sm" id="cfgOperator" style="max-width:200px;" autocomplete="nickname" placeholder="Optional greeting name" /></label>
-          <label class="row-item" for="cfgShowHud"><span>Show interactive target labels during agent runs</span><input type="checkbox" id="cfgShowHud" checked /></label>
-          <label class="row-item" for="cfgPassport"><span>Agent Passport Token (optional)</span><input class="inp-sm" type="password" id="cfgPassport" style="max-width:200px;" autocomplete="off" placeholder="Bearer token" /></label>
-          <div class="row-item"><span>Privacy Switches Active</span><span class="mono" id="swCountBadge">0</span></div>
-          <button class="btn" type="button" id="btnSaveSettings" style="justify-self:start;">Save Settings</button>
+        <div id="preferences" style="display:grid;gap:8px;">
+          <div class="card-head"><span class="card-title">Agent preferences</span><button class="btn subtle" type="button" id="btnDevAiSetup">AI providers</button></div>
+          <label class="row-item" for="cfgOperator"><span>Display name</span><input class="inp-sm" id="cfgOperator" style="max-width:200px;" autocomplete="nickname" placeholder="Optional greeting name" /></label>
+          <label class="row-item" for="cfgShowHud"><span>Show target labels while agents work</span><input type="checkbox" id="cfgShowHud" checked /></label>
+          <label class="row-item" for="cfgPassport"><span>Agent passport token (optional)</span><input class="inp-sm" type="password" id="cfgPassport" style="max-width:200px;" autocomplete="off" placeholder="Bearer token" /></label>
+          <div class="row-item"><span>Active privacy controls</span><span class="mono" id="swCountBadge">0</span></div>
+          <button class="btn" type="button" id="btnSaveSettings" style="justify-self:start;">Save changes</button>
         </div>
       </div>
     </details>
@@ -446,23 +455,21 @@ def build_luminara_newtab_html(
             const name = typeof m === 'string' ? m : (m.name || m.model || ''); if (!name) return;
             const b = mkBtn('btn subtle', 'Use ' + name, async () => {{
               b.disabled = true;
-              try {{ await apiFetch('/api/agent/llm/config', {{ provider: 'ollama', model: name }}); saveSettingsPatch({{ onboardingDismissed: true }}); card.classList.remove('visible'); notify('Connected local model ' + name + '.'); }}
+              try {{ await apiFetch('/api/agent/llm/config', {{ provider: 'ollama', model: name }}); saveSettingsPatch({{ onboardingDismissed: true }}); if (activePage === 'providers') showPage('settings'); notify('Connected local model ' + name + '.'); }}
               catch (err) {{ document.getElementById('onboardMsg').textContent = humanError(err); }}
               finally {{ b.disabled = false; }}
             }});
             row.appendChild(b);
           }});
-        }} else row.appendChild(el('span', '', 'No local Ollama models detected — pick a cloud provider below or close to browse privately.'));
+        }} else row.appendChild(el('span', '', 'No local Ollama models detected.'));
         if (!forceOpen && cfg && cfg.configured) {{ card.classList.remove('visible'); return; }}
         card.classList.add('visible');
       }} catch (_e) {{
         syncProviderFields();
         if (forceOpen || !loadSettings().onboardingDismissed) card.classList.add('visible');
-        const txt = document.getElementById('ollamaStatusText'); if (txt) txt.textContent = 'Connect Ollama or save an encrypted API key once Luminara is running.';
+        document.getElementById('ollamaDetectRow').textContent = 'Local agent unavailable. Start Luminara Browser to configure a provider.';
       }}
     }}
-    document.getElementById('btnOpenAiSetup').addEventListener('click', () => {{ syncOnboarding(true); document.getElementById('onboardingCard').scrollIntoView({{ behavior: 'smooth', block: 'nearest' }}); }});
-    document.getElementById('btnDevAiSetup').addEventListener('click', () => {{ syncOnboarding(true); document.getElementById('onboardingCard').scrollIntoView({{ behavior: 'smooth', block: 'nearest' }}); }});
     document.getElementById('btnDismissOnboard').addEventListener('click', () => {{ saveSettingsPatch({{ onboardingDismissed: true }}); document.getElementById('onboardingCard').classList.remove('visible'); }});
     document.getElementById('onboardLlmForm').addEventListener('submit', async e => {{
       e.preventDefault();
@@ -477,7 +484,7 @@ def build_luminara_newtab_html(
         if (provider !== 'ollama' && api_key) payload.api_key = api_key;
         await apiFetch('/api/agent/llm/config', payload);
         document.getElementById('obApiKey').value = ''; saveSettingsPatch({{ onboardingDismissed: true }});
-        document.getElementById('onboardingCard').classList.remove('visible'); notify('AI provider saved (' + provider + ').');
+        msgEl.textContent = ''; if (activePage === 'providers') showPage('settings'); notify('AI provider saved (' + provider + ').');
       }} catch (err) {{ msgEl.textContent = humanError(err); }}
       finally {{ btn.disabled = false; }}
     }});
@@ -555,7 +562,7 @@ def build_luminara_newtab_html(
       inp.value = ''; saveTodos(list); notify('Task added.');
     }});
 
-    // === Scheduled Routines (tk.id || tk.task_id, tk.schedule || tk) ===
+    // === Scheduled routines (tk.id || tk.task_id, tk.schedule || tk) ===
     async function syncSchedules() {{
       const box = document.getElementById('schedulesList');
       try {{
@@ -603,7 +610,6 @@ def build_luminara_newtab_html(
       document.getElementById('teamReplyCard').classList.add('visible');
     }}
     document.getElementById('btnCloseReply').addEventListener('click', () => document.getElementById('teamReplyCard').classList.remove('visible'));
-    document.getElementById('btnReplySetup').addEventListener('click', () => syncOnboarding(true));
 
     document.getElementById('omniForm').addEventListener('submit', async e => {{
       e.preventDefault();
@@ -742,9 +748,24 @@ def build_luminara_newtab_html(
       shareEpoch++; shareConnection = null; shareTarget = null;
     }});
 
+    function unavailableInbox(privateMode = false) {{
+      const list = document.getElementById('inboxList');
+      const pending = !privateMode && !!list.querySelector('.approval-card, .approval-warning');
+      document.getElementById('inboxCount').textContent = '';
+      const warn = forceShowInbox || pending;
+      list.replaceChildren();
+      document.getElementById('inboxSection').classList.toggle('visible', warn);
+      if (!warn) return;
+      const row = el('div', 'row-item');
+      row.append(el('span', '', privateMode ? 'Approvals are disabled in private mode.' : 'Could not refresh approvals.'));
+      if (pending) row.classList.add('approval-warning');
+      if (!privateMode) row.append(mkBtn('btn subtle', 'Retry', syncDaemon));
+      list.append(row);
+    }}
+
     async function syncDaemon() {{
       const dot = document.getElementById('daemonDot'), lbl = document.getElementById('daemonLabel'), refreshBtn = document.getElementById('btnRefreshDaemon');
-      if (!COBROWSE_ENABLED) {{ dot.classList.add('offline'); lbl.textContent = 'Private Mode'; return; }}
+      if (!COBROWSE_ENABLED) {{ dot.classList.add('offline'); lbl.textContent = 'Private Mode'; unavailableInbox(true); return; }}
       refreshBtn.disabled = true;
       try {{
         await exchangePassportSession();
@@ -759,13 +780,18 @@ def build_luminara_newtab_html(
           renderUnifiedInbox(inboxRes.items);
         }} else {{
           const handoffs = st.active_handoffs || [], pendMuts = st.pending_mutations || [];
+          if (!handoffs.length && !pendMuts.length) unavailableInbox();
+          else renderUnifiedInbox([]);
           activeHandoffRunId = handoffs.length ? handoffs[0].run_id : null;
           activeMutationId = pendMuts.length ? pendMuts[0].mutation_id : null;
           if (activeHandoffRunId) document.getElementById('handoffText').textContent = 'Paused on ' + (handoffs[0].url || 'active tab') + ' for ' + (handoffs[0].gate_type || 'sign-in') + '.';
           if (activeMutationId) document.getElementById('mutationText').textContent = (pendMuts[0].method || 'POST') + ' to ' + (pendMuts[0].url || 'site');
           document.getElementById('handoffBanner').classList.toggle('visible', Boolean(activeHandoffRunId));
           document.getElementById('mutationBanner').classList.toggle('visible', Boolean(activeMutationId));
-          document.getElementById('inboxSection').classList.toggle('visible', Boolean(activeHandoffRunId) || Boolean(activeMutationId) || forceShowInbox);
+          if (activeHandoffRunId || activeMutationId) {{
+            document.getElementById('inboxList').replaceChildren();
+            document.getElementById('inboxSection').classList.add('visible');
+          }}
         }}
 
         const tabs = (tb.tabs || []).filter(t => {{ const u = String(t.url || ''); return !/^(chrome(-extension)?:\\/\\/|devtools:\\/\\/|about:)/i.test(u) && !/\\/(newtab|workspace)(\\.html)?([?#]|$)/i.test(u); }});
@@ -773,7 +799,7 @@ def build_luminara_newtab_html(
         const tBox = document.getElementById('liveTabsList');
         const focusedId = tBox.contains(document.activeElement) && document.activeElement.id;
         tBox.replaceChildren();
-        if (!tabs.length) {{ const e = el('div', 'row-item'); e.appendChild(el('span', '', 'No web tabs open yet — search or pick a pinned site above.')); tBox.appendChild(e); }}
+        if (!tabs.length) {{ const e = el('div', 'row-item'); e.appendChild(el('span', '', 'Open a website to see its tab here.')); tBox.appendChild(e); }}
         else tabs.forEach(t => {{
           const row = el('div', 'row-item'), focusBtn = el('button', 'tab-link'); focusBtn.type = 'button';
           focusBtn.append(el('span', 'tab-title', (t.title || 'Untitled Tab').slice(0, 62)), el('span', 'mono', (t.url || '').slice(0, 70)));
@@ -811,6 +837,7 @@ def build_luminara_newtab_html(
         }});
       }} catch (err) {{
         dot.classList.add('offline');
+        unavailableInbox();
         lbl.textContent = (err && (err.status === 401 || err.status === 403)) ? 'Auth required' : 'Offline';
         const tBox = document.getElementById('liveTabsList'), hadFocus = tBox.contains(document.activeElement);
         const retry = mkBtn('btn subtle', 'Retry', syncDaemon); retry.id = 'retry-live-tabs';
@@ -860,7 +887,6 @@ def build_luminara_newtab_html(
       }} catch (err) {{ sumLbl.textContent = humanError(err); }}
       finally {{ btn.disabled = false; }}
     }}
-    document.getElementById('devDrawer').addEventListener('toggle', e => {{ if (e.currentTarget.open) syncVaultAndPlaybooks(); }});
     document.getElementById('btnSyncVault').addEventListener('click', syncVaultAndPlaybooks);
     document.getElementById('btnToggleVaultForm').addEventListener('click', () => {{ const f = document.getElementById('vaultRegForm'); f.style.display = f.style.display === 'none' ? 'grid' : 'none'; }});
     document.getElementById('vltOrigin').addEventListener('blur', () => {{ const v = document.getElementById('vltOrigin').value.trim(); document.getElementById('vltOriginErr').textContent = (v && !/^https?:\\/\\//i.test(v)) ? 'Origin must start with http:// or https://.' : ''; }});
@@ -923,10 +949,12 @@ def build_luminara_newtab_html(
     document.getElementById('btnReplayIntro').addEventListener('click', openLuminara3DEmblem, {{ once: true }});
 
     {PI_SCRIPT}
+    {WORKSPACE_SCRIPT}
     {PI_CHAT}
     function handleHashRoute(hashStr) {{
       const h = hashStr || '';
-      if (/(?:^#|&)(ask=|routines|setup|inbox)/.test(h)) setTools(true);
+      if (/(?:^#|&)(?:ask=|workspace(?:$|&))/.test(h)) showPage('workspace');
+      if (/(?:^#|&)settings(?:$|&)/.test(h)) showPage('settings');
       const askMatch = h.match(/(?:^#|&)ask=([^&]+)/);
       if (askMatch) {{
         const q = decodeURIComponent(askMatch[1]), inp = document.getElementById('omniInput');
@@ -934,14 +962,14 @@ def build_luminara_newtab_html(
         return;
       }}
       if (/(?:^#|&)inbox(?:$|&)/i.test(h)) {{
-        forceShowInbox = true;
+        showPage('inbox');
         document.getElementById('inboxSection').classList.add('visible');
         document.getElementById('inboxSection').scrollIntoView({{ behavior: 'smooth', block: 'start' }});
-        syncDaemon();
       }} else if (/(?:^#|&)routines(?:$|&)/i.test(h)) {{
+        showPage('tasks');
         document.getElementById('routinesSection').scrollIntoView({{ behavior: 'smooth', block: 'start' }});
       }} else if (/(?:^#|&)setup(?:$|&)/i.test(h)) {{
-        syncOnboarding(true);
+        showPage('providers');
         document.getElementById('onboardingCard').scrollIntoView({{ behavior: 'smooth', block: 'start' }});
       }}
     }}

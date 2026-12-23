@@ -6,7 +6,7 @@ body.plain { background:var(--bg-0) }
 body:not(.tools) header,body:not(.tools) footer,body:not(.tools) #tabsSection,
 body:not(.tools) #routinesSection,body:not(.tools) #devDrawer,
 body:not(.tools) .omni-pills,body:not(.tools) #favorites .card-title { display:none }
-#homeActions { display:flex; gap:8px; justify-content:flex-end }
+#homeActions { display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end }
 #homeActions button,#btnToggleDialForm { background:#ffffffed; color:#134f47; border:0; border-radius:24px; min-height:34px; padding:0 15px }
 #homeActions button:hover,#btnToggleDialForm:hover { background:#def3eb }
 body.tools header,body.tools footer { background:var(--bg-1); padding:12px; border-radius:14px; margin:12px auto; width:min(100%,1100px) }
@@ -60,7 +60,8 @@ PI_STYLE = """
 HOME_ACTIONS = """
 <div id="homeActions">
   <button class="btn" id="toggleTools" aria-expanded="false">Workspace</button>
-  <button class="btn" id="wall" aria-pressed="true">Wallpaper</button>
+  <button class="btn" id="openSettings" type="button">Settings</button>
+  <button class="btn" id="wall" aria-label="Lake wallpaper" aria-pressed="true">Wallpaper</button>
   <button class="btn" id="askPi">✧ Ask Pi</button>
 </div>
 """
@@ -79,16 +80,11 @@ PI_PANEL = """
 
 PI_SCRIPT = """
 const tools = document.getElementById('toggleTools');
-function setTools(open) {
-  document.body.classList.toggle('tools', open);
-  tools.setAttribute('aria-expanded', String(open));
-  tools.textContent = open ? 'Hide workspace' : 'Workspace';
-}
-tools.onclick = () => setTools(!document.body.classList.contains('tools'));
 const wall = document.getElementById('wall');
 function wallpaper(on) {
   document.body.classList.toggle('plain', !on);
   wall.setAttribute('aria-pressed', String(on));
+  wall.textContent = document.body.classList.contains('tools') ? (on ? 'On' : 'Off') : 'Wallpaper';
 }
 wallpaper(loadSettings().wallpaper !== false);
 wall.onclick = () => {
@@ -187,8 +183,8 @@ def search_stage(favicon_uri: str) -> str:
         </div>
         <div class="omni-pills">
           <div class="pill-group" role="tablist" aria-label="Intent mode">
-            <button type="button" class="mode-pill active" role="tab" aria-selected="true" data-mode="auto">Smart Auto</button>
-            <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="team">Ask Team</button>
+            <button type="button" class="mode-pill active" role="tab" aria-selected="true" data-mode="auto">Auto</button>
+            <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="team">Ask team</button>
             <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="bulk">Compare URLs</button>
           </div>
           <span style="font-size:12px;color:var(--ink-2);" id="omniStatus" role="status" aria-live="polite">Private search · Local-first team</span>

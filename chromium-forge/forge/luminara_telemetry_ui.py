@@ -166,7 +166,7 @@ def build_telemetry_cockpit_js() -> str:
         if (ab) ab.classList.remove('visible');
       } catch (err) {
         if (err && err.name === 'AbortError') {
-          teleError = 'Evaluation cancelled by user — click Refresh Cockpit to reload.';
+          teleError = 'Evaluation cancelled by user — click Refresh to reload.';
         } else {
           teleError = (err && err.message ? err.message : String(err)) + ' — Verify Luminara Agent Daemon is running.';
         }
@@ -210,8 +210,7 @@ def build_telemetry_cockpit_js() -> str:
       const topRow = el('div', '');
       topRow.style.cssText = 'display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;';
       const titleWrap = el('div', '');
-      titleWrap.appendChild(el('div', 'tele-kicker', 'FENCED MONITORS · CAS REVISIONS · COSTLEDGER EVAL'));
-      titleWrap.appendChild(el('h2', '', 'Monitors, Revisions & Scorecard'));
+      titleWrap.appendChild(el('h2', '', 'Monitors & evaluations'));
       topRow.appendChild(titleWrap);
 
       const actBar = el('div', '');
@@ -237,10 +236,10 @@ def build_telemetry_cockpit_js() -> str:
         stopBtn.onclick = () => { if (teleAbortCtrl) teleAbortCtrl.abort(); };
         actBar.appendChild(stopBtn);
       } else {
-        const runEvalBtn = el('button', 'btn active', 'Run Search Eval ↵');
+        const runEvalBtn = el('button', 'btn active', 'Run evaluation');
         runEvalBtn.type = 'button';
         runEvalBtn.onclick = () => fetchTelemetryBundle(true);
-        const refBtn = el('button', 'btn', 'Refresh Cockpit');
+        const refBtn = el('button', 'btn', 'Refresh');
         refBtn.type = 'button';
         refBtn.onclick = () => fetchTelemetryBundle(false);
         actBar.append(runEvalBtn, refBtn);
@@ -263,9 +262,9 @@ def build_telemetry_cockpit_js() -> str:
 
       // 1. Monitor Creation Form (`H23`, `H26` onBlur validation)
       const monForm = el('form', 'tele-form-stack');
-      const fName = makeLabeledInput('teleMonName', 'Monitor Name', 'Pricing Page Watch');
+      const fName = makeLabeledInput('teleMonName', 'Monitor name', 'Pricing Page Watch');
       fName.err.remove();
-      const fUrl = makeLabeledInput('teleMonUrl', 'Target HTTPS URL (SSRF-Guarded)', 'https://example.org/pricing', 'url');
+      const fUrl = makeLabeledInput('teleMonUrl', 'Page URL (HTTPS)', 'https://example.org/pricing', 'url');
       fUrl.inp.inputMode = 'url';
       fUrl.inp.onblur = () => {
         const v = fUrl.inp.value.trim();
@@ -275,7 +274,7 @@ def build_telemetry_cockpit_js() -> str:
       const fSel = makeLabeledInput('teleMonSelector', 'CSS Scope Selector (optional)', 'body or #pricing');
       fSel.err.remove();
 
-      const createBtn = el('button', 'btn active', '+ Create Fenced Monitor');
+      const createBtn = el('button', 'btn active', 'Create monitor');
       createBtn.type = 'submit';
       monForm.append(fName.wrap, fUrl.wrap, fSel.wrap, createBtn);
       monForm.onsubmit = async ev => {
@@ -307,7 +306,7 @@ def build_telemetry_cockpit_js() -> str:
 
       const mons = (teleSnapshot && teleSnapshot.monitors) || [];
       if (teleSnapshot && !mons.length && !teleLoading) {
-        leftPane.appendChild(el('div', 'status-line', 'No Web Monitors configured yet — add a URL above to track SHA-256 structural diffs with fenced lease_epoch protection.'));
+        leftPane.appendChild(el('div', 'status-line', 'Add a URL to monitor changes on a page.'));
       } else if (mons.length) {
         const mWrap = el('div', 'table-wrap');
         const mTbl = el('table', '');
@@ -374,7 +373,7 @@ def build_telemetry_cockpit_js() -> str:
 
       // 2. CAS Playbook Revisions & Rollback Selector
       const revBox = el('div', 'tele-form-stack');
-      revBox.appendChild(el('div', 'tele-kicker', 'CAS Playbook Revisions & 1-Click Rollback'));
+      revBox.appendChild(el('div', 'tele-kicker', 'Playbook versions & rollback'));
       const pbInputWrap = makeLabeledInput('telePlaybookId', 'Playbook ID', selectedPlaybookId || 'pb_example');
       pbInputWrap.inp.value = selectedPlaybookId;
       pbInputWrap.inp.setAttribute('list', 'telePlaybookList');
@@ -482,8 +481,7 @@ def build_telemetry_cockpit_js() -> str:
       // ---- Right 5-Column Pane: Sequence Guard & Hermetic VRT Isolation ----
       const rightPane = el('aside', 'tele-pane');
       rightPane.setAttribute('aria-label', 'Sequence Guard and Hermetic VRT Guardrails');
-      rightPane.appendChild(el('div', 'tele-kicker', 'NUMBAT SEQUENCE GUARD · HERMETIC VRT'));
-      rightPane.appendChild(el('h2', '', 'Chain Blocks & Visual Drift'));
+      rightPane.appendChild(el('h2', '', 'Security & visual changes'));
 
       if (!teleSnapshot) {
         rightPane.appendChild(el('span', 'tele-pill warn', teleLoading ? 'Loading Sequence Guard...' : 'Daemon Offline / Unauthenticated'));
@@ -577,7 +575,7 @@ def build_telemetry_cockpit_js() -> str:
       // Hermetic VRT Isolation & PNG Diff Inspector
       const vrt = (teleSnapshot && teleSnapshot.vrt) || {};
       const vrtBox = el('div', 'tele-form-stack');
-      vrtBox.appendChild(el('div', 'tele-kicker', 'Hermetic Origin Locks & PNG Visual Regression'));
+      vrtBox.appendChild(el('div', 'tele-kicker', 'Allowed origins & visual comparison'));
       vrtBox.appendChild(
         el(
           'div',

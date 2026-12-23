@@ -1,33 +1,33 @@
-/* Luminara Browser v4 Design System — Warm Atelier Precision x Calm Spatial OS */
+/* Luminara Browser desktop colors and measurements */
 :root,
 [data-theme="light"] {
-  --bg-canvas: #faf9f6;
-  --bg-rail: #f3f1ec;
+  --bg-canvas: #f6f8fa;
+  --bg-rail: #eef2f5;
   --bg-surface: #ffffff;
-  --bg-elevated: #eceae3;
-  --ink-primary: #1c1e24;
-  --ink-secondary: #555a66;
-  --ink-muted: #5a5f6b;
-  --accent-brand: #117a5e;
+  --bg-elevated: #e7edf1;
+  --ink-primary: #182d34;
+  --ink-secondary: #425760;
+  --ink-muted: #536870;
+  --accent-brand: #096452;
   --accent-brand-ink: #ffffff;
   --bot-remy: #16a095;
   --bot-dana: #2e7cf6;
-  --bot-pi: #7c4dff;
+  --bot-pi: #137965;
   --status-warn: #8f5906;
   --warn-ink: #ffffff;
   --status-danger: #ba2d2d;
   --danger-ink: #ffffff;
-  --hairline: #e4e2db;
-  --border-control: #8c8980;
+  --hairline: #dde5e9;
+  --border-control: #b7c6cd;
   --shadow-card: 0 8px 28px -12px rgba(20, 22, 28, 0.12), 0 1px 2px rgba(20, 22, 28, 0.06);
   --shadow-modal: 0 24px 64px -20px rgba(20, 22, 28, 0.22), 0 2px 6px rgba(20, 22, 28, 0.08);
   --specular-top: none;
   --bot-tint: #16a095;
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
   --radius-shell: 20px;
-  --radius-card: 16px;
-  --radius-control: 10px;
+  --radius-card: 14px;
+  --radius-control: 9px;
   --radius-pill: 999px;
   --rail-width: 248px;
   --drawer-width: 336px;
@@ -36,21 +36,21 @@
 }
 
 [data-theme="dark"] {
-  --bg-canvas: #141519;
-  --bg-rail: #1a1c22;
-  --bg-surface: #1f2229;
-  --bg-elevated: #282c35;
-  --ink-primary: #f6f5f0;
+  --bg-canvas: #11191e;
+  --bg-rail: #162127;
+  --bg-surface: #1b282f;
+  --bg-elevated: #25353d;
+  --ink-primary: #f1f6f8;
   --ink-secondary: #b5bac6;
-  --ink-muted: #8f96a5;
+  --ink-muted: #a5b9c2;
   --accent-brand: #3cd0a3;
   --accent-brand-ink: #081c15;
   --status-warn: #f2b649;
   --warn-ink: #1a1306;
   --status-danger: #f06e6e;
   --danger-ink: #1b0909;
-  --hairline: #2c303a;
-  --border-control: #676e82;
+  --hairline: #31434b;
+  --border-control: #58707c;
   --shadow-card: 0 10px 28px -14px rgba(0, 0, 0, 0.55);
   --shadow-modal: 0 28px 72px -18px rgba(0, 0, 0, 0.72);
   --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.08);

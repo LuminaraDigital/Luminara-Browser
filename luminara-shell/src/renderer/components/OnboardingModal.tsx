@@ -46,6 +46,7 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
     available: boolean;
     models: string[];
   }>({ checked: false, available: false, models: [] });
+  const [page, setPage] = useState("General");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
 
@@ -59,6 +60,7 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
 
   useEffect(() => {
     if (!props.open) return;
+    setPage("General");
     setSaveError("");
     setTheme(props.settings.theme);
     setSearchEngine(props.settings.searchEngine);
@@ -134,7 +136,7 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
     <div className="modal-backdrop" onClick={props.onClose} role="dialog" aria-modal="true" aria-label="Setup and preferences">
       <form
         className="modal-card settings-dialog"
-        style={{ padding: 22, display: "flex", flexDirection: "column", gap: 16 }}
+        aria-label="Browser preferences"
         onClick={(e) => e.stopPropagation()}
         onSubmit={handleSubmit}
       >
@@ -142,9 +144,9 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <LuminaraMark size={30} />
             <div>
-              <h2 className="section-heading">Luminara v4 Studio Setup</h2>
+              <h2 className="section-heading">{props.settings.onboardingComplete ? "Settings" : "Set up Luminara"}</h2>
               <p style={{ fontSize: 12.5, color: "var(--ink-secondary)" }}>
-                Personalise theme, search, local Ollama or encrypted cloud AI keys.
+                Customize browsing, model connections and privacy.
               </p>
             </div>
           </div>
@@ -153,29 +155,36 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
           </button>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <nav className="preference-nav" aria-label="Settings categories">
+          {["General", "AI providers", "Connections", "Privacy"].map(name => (
+            <button key={name} type="button" aria-current={page === name ? "page" : undefined}
+              onClick={() => setPage(name)}>{name}</button>
+          ))}
+        </nav>
+        <div className="preference-body">
+        <section hidden={page !== "General"} aria-label="General settings" className="preference-group">
           <div className="field-group">
-            <label className="field-label">Appearance</label>
-            <select className="field-input" value={theme} onChange={(e) => setTheme(e.target.value as ThemeMode)}>
-              <option value="system">System adaptive</option>
-              <option value="light">Warm Alabaster (Light)</option>
-              <option value="dark">Deep Obsidian (Dark)</option>
+            <label htmlFor="appearance" className="field-label">Appearance</label>
+            <select id="appearance" className="field-input" value={theme} onChange={(e) => setTheme(e.target.value as ThemeMode)}>
+              <option value="system">Match system</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
             </select>
           </div>
           <div className="field-group">
-            <label className="field-label">Default Search Engine</label>
-            <select className="field-input" value={searchEngine} onChange={(e) => setSearchEngine(e.target.value as SearchEngine)}>
+            <label htmlFor="searchProvider" className="field-label">Default search engine</label>
+            <select id="searchProvider" className="field-input" value={searchEngine} onChange={(e) => setSearchEngine(e.target.value as SearchEngine)}>
               <option value="duckduckgo">DuckDuckGo</option>
               <option value="kagi">Kagi</option>
               <option value="brave">Brave Search</option>
               <option value="google">Google</option>
             </select>
           </div>
-        </div>
+        </section>
 
-        <div className="studio-card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <section hidden={page !== "AI providers"} className="preference-group" aria-label="AI providers">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span className="kicker">AI Model Provider (Encrypted via OS Vault)</span>
+            <span className="kicker">Model connection</span>
             <button type="button" className="btn-ghost" style={{ padding: "4px 8px" }} onClick={() => void refreshOllama()}>
               <ReloadIcon size={12} />
               <span>Scan Ollama</span>
@@ -183,10 +192,10 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
           </div>
 
           <div className="field-group">
-            <label className="field-label">Provider</label>
+            <label htmlFor="modelProvider" className="field-label">Provider</label>
             <select
               className="field-input"
-              value={provider}
+              id="modelProvider" value={provider}
               onChange={(e) => handleProviderChange(e.target.value as LlmProvider)}
             >
               {PROVIDERS.map((p) => (
@@ -292,8 +301,9 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
               </div>
             </>
           )}
-        </div>
+        </section>
 
+        <section hidden={page !== "Connections"} aria-label="Connections">
         <LuminaraStackCard
           open={props.open}
           onSuiteConnected={() => {
@@ -304,12 +314,14 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
             setClearApiKey(false);
           }}
         />
+        </section>
 
+        <section hidden={page !== "Privacy"} className="preference-group" aria-label="Privacy settings">
         <label className="studio-card" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, cursor: "pointer" }}>
           <div>
-            <div style={{ fontWeight: 600, fontSize: 13 }}>Guard all external web mutations</div>
+            <div style={{ fontWeight: 600, fontSize: 13 }}>Review outgoing requests</div>
             <div style={{ fontSize: 12, color: "var(--ink-secondary)" }}>
-              Privacy Shield has blocked {props.shield.totalBlocked} trackers this session. Enable this to pause every external POST/PUT/DELETE, not just Bot actions.
+              Privacy Shield has blocked {props.shield.totalBlocked} trackers this session. Pause external POST, PUT and DELETE requests for review, including your own.
             </div>
           </div>
           <input type="checkbox" checked={firewallAlwaysOn} onChange={(e) => setFirewallAlwaysOn(e.target.checked)} />
@@ -333,6 +345,8 @@ export function OnboardingModal(props: OnboardingModalProps): React.JSX.Element 
           onClick={() => { if (window.confirm("Clear saved page memories from all Spaces?")) void save({ clearMemories: true }, false); }}>
           Clear saved page memories
         </button>
+        </section>
+        </div>
         {saveError && <p role="alert" style={{ color: "var(--status-danger)" }}>{saveError}</p>}
         <div className="settings-footer">
           <button

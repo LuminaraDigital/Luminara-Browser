@@ -1,5 +1,5 @@
 /**
- * Luminara Browser v5.3.0 - Cloudflare Edge Worker, Remote MCP Gateway & Agent Discovery Router
+ * Luminara Browser v5.3.1 - Cloudflare Edge Worker, Remote MCP Gateway & Agent Discovery Router
  * Serves /mcp (Streamable HTTP), /mcp/sse + /mcp/messages (Legacy SSE), OAuth 2.1 + PKCE,
  * /api/health, /api/mcp-spec, /.well-known/agent.json, /.well-known/agent.yml, /llms.txt,
  * /llms-full.txt, /robots.txt, and static Warm Atelier Precision portal assets.
@@ -204,7 +204,7 @@ export default {
   async _route(request, env, ctx, extraOpts) {
     const url = new URL(request.url);
     const path = url.pathname;
-    const version = env.APP_VERSION || "5.3.0";
+    const version = env.APP_VERSION || "5.3.1";
     const chromiumPatchTrack = env.CHROMIUM_BASE || "157.0.8103.78-1.1";
     const portableBinaryBase = env.PORTABLE_BINARY_BASE || "157.0.8103.50-1.1";
     const repo = env.GITHUB_REPO || "https://github.com/LuminaraDigital/Luminara-Browser";

@@ -8,6 +8,7 @@ from pathlib import Path
 import struct
 import zlib
 
+from .desktop_design import PANEL_STYLE, icon
 from .models import ForkProfile
 
 ENCODING = "utf-8"
@@ -19,19 +20,20 @@ def _js_json(val: object) -> str:
 
 SHARED_UI_TOKENS_CSS = """    :root {
       color-scheme: dark light;
-      --bg-0: light-dark(#FAF9F6, #141519); --bg-rail: light-dark(#F3F1EC, #1A1C22);
-      --bg-1: light-dark(#FFFFFF, #1F2229); --bg-2: light-dark(#ECEAE3, #282C35);
-      --ink-0: light-dark(#1C1E24, #F6F5F0); --ink-1: light-dark(#555A66, #B5BAC6); --ink-2: light-dark(#5A5F6B, #8F96A5);
-      --accent: light-dark(#117A5E, #3CD0A3); --accent-ink: light-dark(#FFFFFF, #081C15);
-      --bot-remy: #16A095; --bot-dana: #2E7CF6; --bot-pi: #7C4DFF;
+      --selection: light-dark(#d9f1e9,#153f37);
+      --bg-0: light-dark(#F6F8FA, #11191E); --bg-rail: light-dark(#EEF2F5, #162127);
+      --bg-1: light-dark(#FFFFFF, #1B282F); --bg-2: light-dark(#E7EDF1, #25353D);
+      --ink-0: light-dark(#182D34, #F1F6F8); --ink-1: light-dark(#425760, #B5BAC6); --ink-2: light-dark(#536870, #A5B9C2);
+      --accent: light-dark(#096452, #3CD0A3); --accent-ink: light-dark(#FFFFFF, #081C15);
+      --bot-remy: #16A095; --bot-dana: #2E7CF6; --bot-pi: #137965;
       --amber: light-dark(#8F5906, #F2B649); --warn: var(--amber);
       --danger: light-dark(#BA2D2D, #F06E6E); --danger-ink: light-dark(#FFFFFF, #1B0909);
-      --hairline: light-dark(#E4E2DB, #2C303A); --border-control: light-dark(#8C8980, #676E82);
+      --hairline: light-dark(#DDE5E9, #31434B); --border-control: light-dark(#B7C6CD, #58707C);
       --specular: inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
       --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 14px 34px -16px rgba(0, 0, 0, 0.45);
-      --r-shell: 20px; --r-card: 16px; --r-control: 10px; --r-pill: 999px;
+      --r-shell: 20px; --r-card: 14px; --r-control: 9px; --r-pill: 999px;
       --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-sans: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
       --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
     }
     @media (prefers-color-scheme: light) {
@@ -48,13 +50,16 @@ SHARED_UI_TOKENS_CSS = """    :root {
       color-scheme: dark; --specular: inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
       --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 14px 34px -16px rgba(0, 0, 0, 0.45);
     }
+    :root:root { --card-shadow:0 1px 3px #122f3908; --specular:0 1px 2px #122f3909 }
+    button, input, select, textarea { accent-color:var(--accent) }
+    button svg { pointer-events:none }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }"""
 
 
 def make_solid_emerald_png(size: int) -> bytes:
-    """Generate a valid RGBA PNG icon (`#117A5E` rounded badge on `#141519`) in pure Python stdlib."""
+    """Generate a valid RGBA PNG icon (`#096452` rounded badge on `#11191E`) in pure Python stdlib."""
     rows: list[bytes] = []
     pad = max(1, size // 8)
     for y in range(size):
@@ -152,6 +157,8 @@ def build_palette_js(search_url: str, agent_port: int = 8796) -> str:
   function quickCommands() {{
     return [
       {{ group: 'Quick Commands', title: 'Calm Home', meta: '/newtab', keys: 'home newtab start', run: () => openInternalPage('newtab.html', '/newtab') }},
+      {{ group: 'Quick Commands', title: 'Agent workspace', meta: '/agents', keys: 'workspace team pi', run: () => openInternalPage('newtab.html#workspace', '/newtab#workspace') }},
+      {{ group: 'Quick Commands', title: 'Settings', meta: '/settings', keys: 'preferences appearance providers', run: () => openInternalPage('newtab.html#settings', '/newtab#settings') }},
       {{ group: 'Quick Commands', title: 'Live Lens', meta: '/workspace', keys: 'workspace lens compare table', run: () => openInternalPage('workspace.html#view=comparison', '/workspace#view=comparison') }},
       {{ group: 'Quick Commands', title: 'Inbox & Approvals', meta: '/inbox', keys: 'inbox approvals handoff needs you', run: () => openInternalPage('newtab.html#inbox', '/newtab#inbox') }},
       {{ group: 'Quick Commands', title: 'Routines', meta: '/routines', keys: 'routines schedules tasks', run: () => openInternalPage('newtab.html#routines', '/newtab#routines') }},
@@ -180,16 +187,16 @@ def build_palette_js(search_url: str, agent_port: int = 8796) -> str:
       ':host([data-theme="light"]){{color-scheme:light;}}',
       ':host([data-theme="dark"]){{color-scheme:dark;}}',
       '.bg{{position:fixed;inset:0;background:rgba(14,15,19,0.56);backdrop-filter:blur(10px);display:grid;place-items:start center;padding:12vh 14px 14px;font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}}',
-      '.shell{{width:min(580px,100%);background:light-dark(#FAF9F6,#1F2229);color:light-dark(#1C1E24,#F6F5F0);border:1px solid light-dark(#E4E2DB,#2C303A);border-radius:20px;padding:10px;box-shadow:inset 0 1px 0 rgba(255,255,255,0.08),0 28px 64px -18px rgba(0,0,0,0.55);display:grid;gap:8px;}}',
-      '.inp{{width:100%;box-sizing:border-box;background:light-dark(#FFFFFF,#141519);color:inherit;border:1px solid light-dark(#8C8980,#676E82);border-radius:10px;padding:11px 14px;font-size:14.5px;outline:none;}}',
-      '.inp:focus{{border-color:light-dark(#117A5E,#3CD0A3);}}',
+      '.shell{{width:min(640px,100%);background:light-dark(#F6F8FA,#1B282F);color:light-dark(#182D34,#F1F6F8);border:1px solid light-dark(#DDE5E9,#31434B);border-radius:16px;padding:14px;box-shadow:0 24px 80px -16px #102c3955;display:grid;gap:8px;}}',
+      '.inp{{width:100%;box-sizing:border-box;background:light-dark(#FFFFFF,#11191E);color:inherit;border:1px solid light-dark(#B7C6CD,#58707C);border-radius:10px;padding:11px 14px;font-size:14.5px;outline:none;}}',
+      '.inp:focus{{border-color:light-dark(#096452,#3CD0A3);}}',
       '.list{{max-height:min(340px,48vh);overflow-y:auto;display:grid;gap:3px;padding:2px 0;}}',
-      '.grp{{font:600 10.5px/1.2 "JetBrains Mono",Consolas,monospace;letter-spacing:0.08em;text-transform:uppercase;color:light-dark(#5A5F6B,#8F96A5);padding:6px 10px 3px;}}',
+      '.grp{{font:600 12px/1.3 "Segoe UI",sans-serif;letter-spacing:0;color:light-dark(#536870,#A5B9C2);padding:6px 10px 3px;}}',
       '.item{{width:100%;border:1px solid transparent;background:transparent;color:inherit;border-radius:10px;padding:9px 11px;display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;text-align:left;font:500 13.5px/1.3 inherit;}}',
-      '.item:hover,.item.active{{background:light-dark(#ECEAE3,#282C35);border-color:light-dark(#117A5E,#3CD0A3);}}',
+      '.item:hover,.item.active{{background:light-dark(#E7EDF1,#25353D);border-color:light-dark(#096452,#3CD0A3);}}',
       '.ttl{{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}}',
-      '.meta{{flex-shrink:0;font:500 11.5px/1.2 "JetBrains Mono",Consolas,monospace;color:light-dark(#5A5F6B,#8F96A5);max-width:44%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}}',
-      '.foot{{display:flex;justify-content:space-between;gap:8px;padding:4px 8px 2px;font:500 11px/1.2 "JetBrains Mono",Consolas,monospace;color:light-dark(#5A5F6B,#8F96A5);}}'
+      '.meta{{flex-shrink:0;font:500 11.5px/1.2 "JetBrains Mono",Consolas,monospace;color:light-dark(#536870,#A5B9C2);max-width:44%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}}',
+      '.foot{{display:flex;justify-content:space-between;gap:8px;padding:4px 8px 2px;font:500 11px/1.2 "JetBrains Mono",Consolas,monospace;color:light-dark(#536870,#A5B9C2);}}'
     ].join('\\n');
 
     const overlay = document.createElement('div');
@@ -337,7 +344,7 @@ def write_copilot_extension(
     manifest = {
         "manifest_version": 3,
         "name": f"{profile.brand_name} Team Side Panel",
-        "version": "5.3.0",
+        "version": "5.3.1",
         "description": "Conversational AI Team Side Panel (Research Team, Pi, Remy, Dana) with plain-English approvals, Teach-It-Once skills, and Live Lens.",
         "permissions": ["sidePanel", "tabs"],
         "host_permissions": [f"{daemon_base}/*", "https://browser.luminarasuite.com/*"],
@@ -428,6 +435,7 @@ if (chrome.commands && chrome.commands.onCommand) {
     details.power-drawer summary {{ cursor:pointer; font-size:12px; font-weight:600; color:var(--ink-2); user-select:none; }}
     .power-grid {{ margin-top:9px; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px; }}
     @media (prefers-reduced-motion: reduce) {{ *, *::before, *::after {{ transition:none !important; animation:none !important; }} }}
+    {PANEL_STYLE}
     {PI_STYLE}
   </style>
 </head>
@@ -435,11 +443,8 @@ if (chrome.commands && chrome.commands.onCommand) {
   <header class="panel-head">
     <div class="top-row">
       <div class="brand-row">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <rect x="2" y="2" width="20" height="20" rx="6" stroke="currentColor" stroke-width="1.8" opacity="0.35"/>
-          <path d="M12 5.5L17.5 12L12 18.5L6.5 12L12 5.5Z" fill="var(--accent)"/>
-        </svg>
-        <span>{brand_esc} Team</span>
+        <img src="icons/icon48.png" alt="" />
+        <span>Agent team</span>
       </div>
       <div class="status-pill" id="connState" role="status" aria-live="polite"><span class="dot" id="connDot"></span><span id="connText">Connecting...</span></div>
     </div>
@@ -464,12 +469,12 @@ if (chrome.commands && chrome.commands.onCommand) {
 
   {PI_PANEL}
   <div class="chips" aria-label="Quick actions">
-    <button type="button" class="chip" id="askPi">✧ Ask Pi</button>
-    <button type="button" class="chip" id="chipSummarize">Summarize page</button>
-    <button type="button" class="chip" id="chipCompare">Compare open tabs</button>
-    <button type="button" class="chip" id="chipTeach">Teach skill</button>
-    <button type="button" class="chip" id="chipWatch">Watch for changes</button>
-    <button type="button" class="chip" id="btnTakeoverTop">Take over</button>
+    <button type="button" class="chip" id="askPi">{icon("pi")}Ask Pi</button>
+    <button type="button" class="chip" id="chipSummarize">{icon("activity")}Summarize page</button>
+    <button type="button" class="chip" id="chipCompare">{icon("tabs")}Compare open tabs</button>
+    <button type="button" class="chip" id="chipTeach">{icon("tasks")}Teach skill</button>
+    <button type="button" class="chip" id="chipWatch">{icon("lens")}Watch for changes</button>
+    <button type="button" class="chip" id="btnTakeoverTop">{icon("back")}Take over</button>
   </div>
 
   <section class="inbox-stack" id="inboxStack" aria-label="Items needing your approval"></section>
@@ -485,7 +490,7 @@ if (chrome.commands && chrome.commands.onCommand) {
   </form>
 
   <details class="power-drawer">
-    <summary>Power Tools</summary>
+    <summary>More tools</summary>
     <div class="power-grid">
       <button type="button" class="btn subtle" id="btnSnap">Index DOM</button>
       <button type="button" class="btn subtle" id="btnExtractMd">Extract Markdown</button>
@@ -717,7 +722,7 @@ function renderInbox(items) {{
   }});
 }}
 function syncTeachBtn() {{
-  chipTeach.textContent = teachRecording ? 'Save skill ■' : 'Teach skill';
+  chipTeach.lastChild.textContent = teachRecording ? 'Save skill ■' : 'Teach skill';
   chipTeach.classList.toggle('recording', teachRecording);
 }}
 async function hydrateTeach() {{
@@ -821,10 +826,10 @@ function wireAbortableChip(id, label, fn) {{
   let chipCtrl = null;
   b.onclick = async () => {{
     if (chipCtrl) {{ chipCtrl.abort(); chipCtrl = null; b.textContent = label; return; }}
-    chipCtrl = new AbortController(); const orig = b.textContent; b.textContent = 'STOP ■'; const t0 = Date.now();
+    chipCtrl = new AbortController(); const orig = b.lastChild.textContent; b.lastChild.textContent = 'STOP ■'; const t0 = Date.now();
     try {{ const msg = await fn(t0, chipCtrl.signal); if (msg) addBubble(msg); }}
     catch (err) {{ if (!err || err.name !== 'AbortError') addBubble({{ text: humanError(err), error: true }}); }}
-    finally {{ chipCtrl = null; b.textContent = orig; }}
+    finally {{ chipCtrl = null; b.lastChild.textContent = orig; }}
   }};
 }}
 document.getElementById('chipSummarize').onclick = () => sendPrompt('Summarize the active page in clear bullet points.');
@@ -897,7 +902,7 @@ runBtn('btnDismissDlg', async (t0) => ({{ text: 'Dismissed page dialog.', receip
 runBtn('btnClear', async (t0) => ({{ text: 'Cleared on-page overlays.', receipt: makeReceipt(await callDaemon('/api/agent/act', {{ target_id: await resolveActiveTargetId(), action: 'clear_hud' }}), t0, 'Overlay') }}));
 
 initTheme();
-addBubble({{ bot: 'team-research', text: 'Welcome. Pick a teammate above or ask a question about the page you are reading.', ephemeral: true }});
+addBubble({{ bot: 'team-research', text: 'What would you like to do on this page? Choose a teammate or start with a quick action.', ephemeral: true }});
 hydrateTeach();
 refreshState();
 setInterval(refreshState, 4000);

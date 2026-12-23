@@ -143,7 +143,7 @@ export function TeamDrawer(props: TeamDrawerProps): React.JSX.Element {
           ))}
         </div>
 
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+        <div className="team-actions">
           <button
             type="button"
             className="pill"

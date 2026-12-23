@@ -462,3 +462,35 @@ test("Pi uses only submitted text, fails over once and enforces a shared daily b
     await close();
   }
 });
+
+test("desktop Pi rotates primary providers, keeps web defaults and recovers from NIM outage", async () => {
+  const { base, env, close } = await startPreview({ GROQ_API_KEY: "groq-test", NVIDIA_API_KEY: "nim-test" });
+  const calls = [];
+  const ask = async (desktop, failNim = false) => {
+    const origin = desktop ? "chrome-extension://" + "a".repeat(32) : base;
+    const res = await worker.fetch(new Request(base + "/api/pi", {
+      method: "POST", headers: { Origin: origin, "Content-Type": "application/json", "X-Luminara-Client": "newtab" },
+      body: JSON.stringify({ message: "test" }),
+    }), env, {}, {
+      fetchImpl: async url => {
+        const nim = new URL(url).hostname === "integrate.api.nvidia.com";
+        calls.push(nim ? "NVIDIA NIM" : "Groq");
+        if (nim && failNim) return new Response(null, { status: 503 });
+        return Response.json({ choices: [{ message: { content: "OK" } }] });
+      },
+    });
+    assert.equal(res.status, 200);
+    return (await res.json()).provider;
+  };
+  try {
+    assert.equal(await ask(true), "Groq");
+    assert.equal(await ask(true), "NVIDIA NIM");
+    assert.equal(await ask(true), "Groq");
+    assert.equal(await ask(true, true), "Groq");
+    assert.deepEqual(calls, ["Groq", "NVIDIA NIM", "Groq", "NVIDIA NIM", "Groq"]);
+    assert.equal(await ask(false), "Groq");
+    assert.equal(await ask(false), "Groq");
+  } finally {
+    await close();
+  }
+});

@@ -387,7 +387,7 @@ class TestPerplexityREASuiteV31(unittest.TestCase):
                 with urllib.request.urlopen(f"{base}/workspace", timeout=5.0) as resp:
                     ws_html = resp.read().decode("utf-8")
                 self.assertIn('data-view="telemetry"', ws_html)
-                self.assertIn("Telemetry Cockpit", ws_html)
+                self.assertRegex(ws_html, r'<button[^>]*role="tab"[^>]*data-view="telemetry"[^>]*>Telemetry</button>')
                 self.assertIn("teleMonUrl", ws_html)
                 self.assertNotIn(".innerHTML", ws_html)
 

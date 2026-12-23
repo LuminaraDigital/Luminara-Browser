@@ -85,7 +85,8 @@ export class HostedApiDO extends DurableObject {
     usage.total++;
     usage.clients[client] = used + 1;
     await this.storage.put("pi:daily", usage);
-    return json({ ok: true });
+    // Reuse the daily counter without persisting any new client information.
+    return json({ ok: true, preferNvidia: used % 2 === 1 });
   }
 
   _limit() {

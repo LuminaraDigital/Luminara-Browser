@@ -534,9 +534,9 @@ test("Windows setup follows only a published Chromium asset and distinguishes pr
     });
     return res;
   };
-  const url = root + "/download/v5.3.0/" + file;
-  assert.deepEqual(await (await check(url)).json(), { tag: "v5.3.0", pi: true, url });
-  assert.equal((await (await check(url.replace("v5.3.0", "v5.0.1"))).json()).pi, false);
+  const url = root + "/download/v5.3.1/" + file;
+  assert.deepEqual(await (await check(url)).json(), { tag: "v5.3.1", pi: true, url });
+  assert.equal((await (await check(url.replace("v5.3.1", "v5.0.1"))).json()).pi, false);
   assert.equal((await check(url, 404)).status, 503);
   assert.equal((await check(url.replace("github.com", "invalid.example"))).status, 503);
   assert.equal((await check(url.replace(file, "Luminara-Desktop-win64.zip"))).status, 503);
