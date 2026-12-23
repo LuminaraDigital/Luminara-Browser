@@ -20,6 +20,7 @@ def ask(page, expected):
         raise RuntimeError("No valid response from an approved provider")
     expect(page.locator("#piLog")).to_contain_text(expected)
     print("Pi response verified from", data["provider"])
+    return data["provider"]
 
 
 def check(archive, tmp):
@@ -46,7 +47,7 @@ def check(archive, tmp):
             page.goto("chrome://newtab/")
             page.fill("#omniInput", "What is 11 times 9? Answer with digits.")
             page.click("#openPi")
-            ask(page, "99")
+            first = ask(page, "99")
             page.click("#closePi")
             page.click("#openSettings")
             expect(page.locator("#deskTitle")).to_contain_text("Settings")
@@ -60,7 +61,9 @@ def check(archive, tmp):
                     page.goto(worker.url.rsplit("/", 1)[0] + "/" + panel)
                     page.click("#askPi")
                     page.fill("#piForm textarea", "What is 13 plus 8? Answer with digits.")
-                    ask(page, "21")
+                    second = ask(page, "21")
+                    if {first, second} != {"Groq", "NVIDIA NIM"}:
+                        raise RuntimeError("Fresh installation did not reach both live providers")
                     return
             raise RuntimeError("Installed Pi side panel missing")
         finally:
