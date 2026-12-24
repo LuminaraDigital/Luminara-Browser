@@ -1,5 +1,7 @@
 import { GATEWAY_CONTRACT, approvalLink } from "./contract.js";
 import { signRawBody } from "./sign.js";
+import { teamLayerEnabled } from "./team_layer.js";
+import { encodeProvenanceHeader, signDelegatedEnvelope } from "./provenance.js";
 
 const APP_SECRETS = {
   suite: "LUMINARA_GATEWAY_HMAC_SUITE",
@@ -42,13 +44,24 @@ export async function handleMcpRequest({ rawBody, env, app, clock, dispatch }) {
   const call = restCall(name, args);
   const raw = call.body === undefined ? "" : JSON.stringify(call.body);
   const signature = await signRawBody(secret, raw, clock);
+  const headers = {
+    "content-type": "application/json",
+    "x-luminara-app": app,
+    "x-luminara-signature": signature,
+  };
+  if (teamLayerEnabled(env)) {
+    const envelope = await signDelegatedEnvelope({
+      app,
+      actorId: `agent_${app}_mcp`,
+      rawBody: raw,
+      secret,
+      nowUnix: clock,
+    });
+    headers["x-luminara-provenance"] = encodeProvenanceHeader(envelope);
+  }
   const response = await dispatch(new Request(`https://gateway.internal${call.path}`, {
     method: call.method,
-    headers: {
-      "content-type": "application/json",
-      "x-luminara-app": app,
-      "x-luminara-signature": signature,
-    },
+    headers,
     body: call.method === "GET" ? undefined : raw,
   }));
   const json = await response.json();

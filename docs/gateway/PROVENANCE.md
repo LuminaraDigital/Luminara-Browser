@@ -19,6 +19,24 @@ This branch was written on 16 Dec 2026. The builder is the integration desk clou
 | Phase 10 recorded responses and one interface (`gateway/contract/gateway.v1.json`, `gateway/fixtures/recorded/v1/library.json`, `gateway/src/mcp.js`, `gateway/client/v1.mjs`, `gateway/cli/staging.mjs`) | builder | Gateway spec phase 10 and the 10-year notes on a versioned signature, a replaceable payment adapter, and a pinned MCP version. Fixtures were written by hand for this test library. | No. Monid source opened: no. | 16 Dec 2026. No scraped pages and no personal data in the fixtures. Provider interface v1 is swappable. The full MCP OAuth session transport is not this surface. |
 | Unified Browser `/v1` tools (`browser.crawl`, `browser.extract`, `browser.find_similar`) and Suite SEO/AEO providers (`dataforseo.*`, `gsc.search_analytics`, `cloudflare.ai_answers`, `groq.ai_answers`, `nvidia.ai_answers`) | integration engineer | Unified `cloudflare/src/hosted_api.js`, Suite PR #560 (`services/gateway/suiteSeoAeo.ts`), LSI PR #51 (`packages/shared/src/tool-gateway.ts`), DataForSEO v3 public pricing (`https://docs.dataforseo.com/v3/`), Google Search Console API docs (`https://developers.google.com/webmaster-tools/v1/searchanalytics/query`), Cloudflare Workers AI pricing (`https://developers.cloudflare.com/workers-ai/platform/pricing/`, `@cf/qwen/qwen3.8-27b` $0.45/1M in, $3.20/1M out), Groq docs (`https://console.groq.com/docs/models`), NVIDIA NIM docs (`https://docs.api.nvidia.com/nim/reference/llm-apis`). | No. Monid source opened: no. | 16 Dec 2026. `dataforseo.keyword_ideas` ($0.09 live task) and `gsc.search_analytics` ($0 official API, tenant OAuth only) are verified; variable per-item/per-token tools carry conservative hold ceilings (`verified: false`) that settle to reported cost. |
 
+## Team layer Phase 1 (21 Dec 2026)
+
+This section records the clean-room team-layer draft. The builder is the integration desk cloud agent for `cursor/openmausbot-phase1-team-layer-a3b3`.
+
+| Item | Author role | Sources read | OpenMausBot clone opened | Date and notes |
+| --- | --- | --- | --- | --- |
+| Blueprint used as the behaviour source | builder | `/cursor/stores/bot/specs/openmausbot-blueprint.md`, read 21 Dec 2026. Sections used: simplest 3 features, idea-to-upgrade table, safety gates, phased plan, clean-room rules. | no | 21 Dec 2026. Behaviour was restated. No OpenMausBot names, text, or structure were reused. |
+| `/cursor/stores/bot/contracts/approval-receipt.v1.json` | builder | The shared approval receipt contract already in this repo as `docs/contracts/approval-receipt.v1.json`. | no | 21 Dec 2026. Human decide rules stay: `agent_` and `bot_` ids cannot decide. |
+| `contracts/provenance-envelope.v1.json` and `gateway/src/provenance.js` | builder | Blueprint provenance envelope row and the existing HMAC bridge in `gateway/src/sign.js`. | no | 21 Dec 2026. Signed sender, trust tier, and human-owner flag. Outside text cannot approve. |
+| `contracts/handoff-assignment.v1.json` and `gateway/src/handoff.js` | builder | Blueprint assignment record row. Existing idempotent run receipts in this gateway. | no | 21 Dec 2026. Hash-chained events, signed receipts, retry returns the same receipt. |
+| Ask-by-default enforcement in `gateway/src/team_layer.js` and `gateway/src/index.js` | builder | Blueprint safety gates and the inversion of full-access default. Existing spend approval path. | no | 21 Dec 2026. Sends, spend, deletes, publishes, and new tools ask. Flag is staging and test only. |
+| `docs/provenance/openmausbot-clean-room.md` | builder | The blueprint clean-room rules. | no | 21 Dec 2026. Dedicated clean-room note for this spec. |
+
 ## Confirmation for the phase 2 acceptance line
 
 The provenance log exists. The behaviour notes exist. The builder confirms they did not open the Treg or Monid clones or search those repositories.
+
+## Confirmation for the team layer Phase 1 clean-room line
+
+The builder confirms they did not open the OpenMausBot clone or any research copy of that product. Sources were the blueprint, the approval receipt contract, and this repository.
+

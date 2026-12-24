@@ -98,7 +98,7 @@ export function createEnv(overrides = {}) {
   return env;
 }
 
-export async function callGateway(env, { method = "GET", path: pathname, body, app = "suite", secret = SECRETS.suite, unix = NOW }) {
+export async function callGateway(env, { method = "GET", path: pathname, body, app = "suite", secret = SECRETS.suite, unix = NOW, headers: extraHeaders = {} }) {
   const raw = body === undefined ? "" : JSON.stringify(body);
   const { createHmac } = await import("node:crypto");
   const mac = createHmac("sha256", secret).update(`${unix}.${raw}`).digest("hex");
@@ -106,6 +106,7 @@ export async function callGateway(env, { method = "GET", path: pathname, body, a
     "content-type": "application/json",
     "x-luminara-app": app,
     "x-luminara-signature": `t=${unix},v1=${mac}`,
+    ...extraHeaders,
   };
   const res = await worker.fetch(new Request(`https://gateway.test${pathname}`, {
     method,

@@ -18,6 +18,10 @@ All routes except the error for a missing signature require HMAC auth. See the h
 | `GET /gw/v1/usage?tenant_id=` | Ledger rows for the caller app and that tenant, plus cap headroom. |
 | `GET /gw/v1/health` | Per-provider success rate, average latency, recent errors, and circuit state. |
 | `POST /gw/mcp` | Thin MCP adapter pinned to contract v1. `tools/call` uses the same quote, approval link, and receipt as REST. |
+| `POST /gw/v1/handoffs` | Staging team layer only. Creates a signed `handoff-assignment.v1` record. A retry with the same idempotency key returns the same signed receipt. |
+| `GET /gw/v1/handoffs/:id` | Staging team layer only. Returns the assignment after verifying the hash chain. |
+| `POST /gw/v1/handoffs/:id/transition` | Staging team layer only. Appends a signed history event. Moving past `awaiting_approval` needs a human owner envelope. |
+| `POST /gw/v1/handoffs/:id/cancel` | Staging team layer only. Cancels the handoff and cascades to open children. |
 
 `not_allowed` tools never appear. `risky` tools appear only when `reviewer_note` is non-empty.
 
@@ -28,6 +32,8 @@ All routes except the error for a missing signature require HMAC auth. See the h
 `X-Luminara-Signature`: `t=<unix seconds>,v1=<64 hex chars>`.
 
 The hex is HMAC-SHA256 of `${unix}.${raw body}` using that app's secret. GET requests sign an empty body. The clock skew default is 300 seconds.
+
+When `LUMINARA_TEAM_LAYER_V1` is `1` and `ENVIRONMENT` is `staging` or `test`, every request also sends `X-Luminara-Provenance`: canonical JSON of `provenance-envelope.v1`. Production keeps the flag at `0`, so current callers stay unchanged.
 
 ### Quote signature
 
@@ -68,6 +74,7 @@ Non-secret vars (set in `gateway/wrangler.jsonc` for both production and staging
 - `LUMINARA_CAP_MONTHLY_AMOUNT` (`100.00`, per app and tenant)
 - `LUMINARA_CIRCUIT_FAILURES` (`3`)
 - `LUMINARA_PROVIDER_INTERFACE_VERSION` (`v1`)
+- `LUMINARA_TEAM_LAYER_V1` (`0` in production, `1` in staging). The Worker still ignores the flag unless `ENVIRONMENT` is `staging` or `test`.
 
 Secrets (set with Wrangler, never committed):
 
@@ -123,3 +130,7 @@ The tests apply the SQL migrations to in-memory SQLite. Free Browser calls use a
 - `docs/gateway/PROVENANCE.md`
 - `docs/gateway/behaviour-notes.md`
 - `docs/contracts/approval-receipt.v1.json`
+- `docs/contracts/provenance-envelope.v1.json`
+- `docs/contracts/handoff-assignment.v1.json`
+- `docs/provenance/openmausbot-clean-room.md`
+- `contracts/` (canonical copies plus TypeScript types and the JS validator)

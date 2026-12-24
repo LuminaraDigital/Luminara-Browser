@@ -36,7 +36,8 @@
     "LUMINARA_PAYMENT_ADAPTER": "ledger_hold",
     "LUMINARA_PROVIDER_INTERFACE_VERSION": "v1",
     "LUMINARA_CIRCUIT_FAILURES": "3",
-    "LUMINARA_CIRCUIT_OPEN_SECONDS": "30"
+    "LUMINARA_CIRCUIT_OPEN_SECONDS": "30",
+    "LUMINARA_TEAM_LAYER_V1": "0"
   },
   "d1_databases": [
     {
@@ -81,7 +82,8 @@
         "LUMINARA_PAYMENT_ADAPTER": "ledger_hold",
         "LUMINARA_PROVIDER_INTERFACE_VERSION": "v1",
         "LUMINARA_CIRCUIT_FAILURES": "3",
-        "LUMINARA_CIRCUIT_OPEN_SECONDS": "30"
+        "LUMINARA_CIRCUIT_OPEN_SECONDS": "30",
+        "LUMINARA_TEAM_LAYER_V1": "1"
       },
       "d1_databases": [
         {

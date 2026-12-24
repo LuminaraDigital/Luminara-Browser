@@ -4,6 +4,7 @@ const BLOCKED_KEY = /^(proxy|proxies|captcha|captcha_token|robots|robots_txt|ign
 
 const COMPLIANCE = new Set(["fine", "risky", "not_allowed"]);
 const COST = new Set(["free", "paid", "unknown"]);
+const ACTION_KINDS = new Set(["send", "delete", "publish", "spend", "handoff", "other"]);
 
 export function loadCatalog() {
   assertCatalog(catalogFile);
@@ -51,6 +52,9 @@ export function assertCatalog(catalog) {
     }
     if (typeof tool.verified_date !== "string") throw new Error("catalog verified date invalid");
     if (typeof tool.reviewer_note !== "string") throw new Error("catalog reviewer note invalid");
+    if (tool.action_kind !== undefined && !ACTION_KINDS.has(tool.action_kind)) {
+      throw new Error("catalog action kind invalid");
+    }
   }
 }
 

@@ -10,7 +10,7 @@ import {
   publicSummary,
   validateInput,
 } from "./catalog.js";
-import { applyBatchDecision, applyDecision, createPaidApproval, usageFor } from "./approvals.js";
+import { applyBatchDecision, applyDecision, createAskApproval, createPaidApproval, usageFor } from "./approvals.js";
 import { answerExcerpt, executeTool, healthReport } from "./routing.js";
 import { handleMcpRequest } from "./mcp.js";
 import { createQuote } from "./quote.js";
@@ -28,11 +28,23 @@ import {
   readReceipt,
   syncCatalog,
 } from "./store.js";
+import { defaultAskRequired, teamLayerEnabled } from "./team_layer.js";
+import {
+  envelopeCanApprove,
+  parseProvenanceHeader,
+  rememberNonce,
+  verifyEnvelope,
+} from "./provenance.js";
+import { createHandoffRecord, readHandoffView, transitionHandoff } from "./handoff.js";
+import { sha256Hex as hashText } from "./sign.js";
 
 export { verifyQuote } from "./quote.js";
 export { verifyReceipt } from "./receipt.js";
 export { approvalRequired, loadCatalog } from "./catalog.js";
 export { canonicalJson } from "./canonical.js";
+export { teamLayerEnabled } from "./team_layer.js";
+export { verifyEnvelope, envelopeCanApprove } from "./provenance.js";
+export { verifyAssignment, verifyHistory, verifyHandoffReceipt } from "./handoff.js";
 
 const MAX_BODY = 65536;
 const ID_RE = /^[A-Za-z0-9._:-]{1,200}$/;
@@ -76,6 +88,12 @@ async function handle(request, env, secrets, log) {
     return json(503, { error: { code: "storage_unavailable", message: "Catalog storage is not configured." } }, secrets);
   }
   const clock = nowUnix(env);
+  let provenance = null;
+  if (teamLayerEnabled(env)) {
+    const gated = await enforceProvenance(request, env, auth.app, rawBody, clock, secrets, log);
+    if (gated.error) return gated.error;
+    provenance = gated.envelope;
+  }
   const activeCatalog = catalogForEnv(env);
   await syncCatalog(env.DB, activeCatalog.tools, new Date(clock * 1000).toISOString());
   const tools = await readCatalog(env.DB);
@@ -95,14 +113,26 @@ async function handle(request, env, secrets, log) {
   if (parts[0] === "gw" && parts[1] === "v1" && parts[2] === "tools" && parts.length === 5 && parts[4] === "run" && request.method === "POST") {
     return runTool(decodeURIComponent(parts[3]), auth.app, tools, rawBody, env, activeSecrets, activeLog, clock, { tenantOAuthToken });
   }
+  if (teamLayerEnabled(env) && request.method === "POST" && parts.length === 3 && parts[0] === "gw" && parts[1] === "v1" && parts[2] === "handoffs") {
+    return createHandoff(auth.app, rawBody, env, secrets, log, clock);
+  }
+  if (teamLayerEnabled(env) && request.method === "GET" && parts.length === 4 && parts[0] === "gw" && parts[1] === "v1" && parts[2] === "handoffs") {
+    return fetchHandoff(decodeURIComponent(parts[3]), auth.app, env, secrets, log);
+  }
+  if (teamLayerEnabled(env) && request.method === "POST" && parts.length === 5 && parts[0] === "gw" && parts[1] === "v1" && parts[2] === "handoffs" && parts[4] === "transition") {
+    return moveHandoff(decodeURIComponent(parts[3]), auth.app, rawBody, env, secrets, log, clock, provenance);
+  }
+  if (teamLayerEnabled(env) && request.method === "POST" && parts.length === 5 && parts[0] === "gw" && parts[1] === "v1" && parts[2] === "handoffs" && parts[4] === "cancel") {
+    return moveHandoff(decodeURIComponent(parts[3]), auth.app, rawBody, env, secrets, log, clock, provenance, "cancelled");
+  }
   if (request.method === "GET" && parts.length === 5 && parts[0] === "gw" && parts[1] === "v1" && parts[2] === "runs" && parts[4] === "receipt") {
     return fetchReceipt(decodeURIComponent(parts[3]), auth.app, env, secrets, log);
   }
   if (request.method === "POST" && parts.length === 6 && parts[0] === "gw" && parts[1] === "v1" && parts[2] === "approvals" && parts[3] === "batch" && parts[5] === "decide") {
-    return decideBatch(decodeURIComponent(parts[4]), auth.app, rawBody, tools, env, secrets, log, clock);
+    return decideBatch(decodeURIComponent(parts[4]), auth.app, rawBody, tools, env, secrets, log, clock, provenance);
   }
   if (request.method === "POST" && parts.length === 5 && parts[0] === "gw" && parts[1] === "v1" && parts[2] === "approvals" && parts[4] === "decide") {
-    return decideOne(decodeURIComponent(parts[3]), auth.app, rawBody, tools, env, secrets, log, clock);
+    return decideOne(decodeURIComponent(parts[3]), auth.app, rawBody, tools, env, secrets, log, clock, provenance);
   }
   if (request.method === "GET" && parts.length === 3 && parts[0] === "gw" && parts[1] === "v1" && parts[2] === "usage") {
     return usage(url, auth.app, env, secrets, clock);
@@ -257,6 +287,24 @@ async function runTool(id, app, tools, rawBody, env, secrets, log, clock, callCo
   }
 
   if (needsApprovalStop(tool, env)) {
+    if (teamLayerEnabled(env) && defaultAskRequired(tool) && tool.cost_class === "free") {
+      const asked = await createAskApproval({
+        db: env.DB,
+        env,
+        app,
+        tenantId,
+        actorId,
+        tool,
+        input: cleanInput,
+        runId,
+        idempotencyKey,
+        batchId,
+        prevReceiptId,
+        clock,
+        log: reqLog,
+      });
+      return json(asked.status, asked.body, reqSecrets);
+    }
     const outcome = await createPaidApproval({
       db: env.DB,
       env,
@@ -461,9 +509,14 @@ function findVisible(tools, id, app) {
   return tool;
 }
 
-async function decideOne(id, app, rawBody, tools, env, secrets, log, clock) {
+async function decideOne(id, app, rawBody, tools, env, secrets, log, clock, provenance) {
+  const blocked = rejectNonHumanApproval(env, provenance, rawBody, secrets);
+  if (blocked) return blocked;
   const parsed = parseDecision(rawBody);
   if (parsed.error) return json(parsed.error.status, { error: { code: parsed.error.code, message: parsed.error.message } }, secrets);
+  if (teamLayerEnabled(env) && provenance && parsed.decision.decided_by_user_id !== provenance.sender_id) {
+    return json(403, { error: { code: "authority_mismatch", message: "The decision user must match the signed human owner." } }, secrets);
+  }
   const outcome = await applyDecision({
     db: env.DB,
     env,
@@ -478,12 +531,17 @@ async function decideOne(id, app, rawBody, tools, env, secrets, log, clock) {
   return json(outcome.status, outcome.body, secrets);
 }
 
-async function decideBatch(batchId, app, rawBody, tools, env, secrets, log, clock) {
+async function decideBatch(batchId, app, rawBody, tools, env, secrets, log, clock, provenance) {
   if (!ID_RE.test(batchId)) {
     return json(400, { error: { code: "invalid_batch", message: "batch_id is invalid." } }, secrets);
   }
+  const blocked = rejectNonHumanApproval(env, provenance, rawBody, secrets);
+  if (blocked) return blocked;
   const parsed = parseDecision(rawBody);
   if (parsed.error) return json(parsed.error.status, { error: { code: parsed.error.code, message: parsed.error.message } }, secrets);
+  if (teamLayerEnabled(env) && provenance && parsed.decision.decided_by_user_id !== provenance.sender_id) {
+    return json(403, { error: { code: "authority_mismatch", message: "The decision user must match the signed human owner." } }, secrets);
+  }
   const outcome = await applyBatchDecision({
     db: env.DB,
     env,
@@ -534,8 +592,181 @@ function parseDecision(rawBody) {
 }
 
 function needsApprovalStop(tool, env) {
+  if (teamLayerEnabled(env) && defaultAskRequired(tool)) return true;
   if (tool.cost_class !== "free") return true;
   return approvalRequired(tool, env);
+}
+
+async function enforceProvenance(request, env, app, rawBody, clock, secrets, log) {
+  const header = request.headers.get("x-luminara-provenance");
+  const envelope = parseProvenanceHeader(header);
+  if (!envelope) {
+    log.info({ event: "provenance_missing", app });
+    return { error: json(401, { error: { code: "provenance_required", message: "A signed provenance envelope is required." } }, secrets) };
+  }
+  const secretName = app === "lsi" ? "LUMINARA_GATEWAY_HMAC_LSI" : app === "browser" ? "LUMINARA_GATEWAY_HMAC_BROWSER" : "LUMINARA_GATEWAY_HMAC_SUITE";
+  const checked = await verifyEnvelope(envelope, {
+    secret: env[secretName],
+    app,
+    rawBody,
+    nowUnix: clock,
+    maxSkewSeconds: Number(env.LUMINARA_AUTH_MAX_SKEW_SECONDS) || 300,
+  });
+  if (!checked.ok) {
+    const code = checked.reason === "expired" ? "provenance_expired" : checked.reason === "forged_authority" ? "forged_authority" : "provenance_rejected";
+    log.info({ event: "provenance_rejected", app, reason: checked.reason });
+    return { error: json(401, { error: { code, message: "The provenance envelope was rejected." } }, secrets) };
+  }
+  const remembered = await rememberNonce(env.DB, {
+    app,
+    nonce: envelope.nonce,
+    bodySha256: envelope.body_sha256,
+    envelopeId: envelope.id,
+    createdAt: new Date(clock * 1000).toISOString(),
+  });
+  if (!remembered.ok) {
+    log.info({ event: "provenance_replayed", app });
+    return { error: json(409, { error: { code: "provenance_replayed", message: "This provenance nonce was already used with a different body." } }, secrets) };
+  }
+  return { envelope };
+}
+
+function rejectNonHumanApproval(env, provenance, rawBody, secrets) {
+  if (!teamLayerEnabled(env)) return null;
+  if (!envelopeCanApprove(provenance)) {
+    return json(403, { error: { code: "human_authority_required", message: "Only a signed human owner envelope can approve." } }, secrets);
+  }
+  let body = {};
+  try {
+    body = rawBody ? JSON.parse(rawBody) : {};
+  } catch {
+    body = {};
+  }
+  const claimed = body && typeof body.untrusted_text === "string" ? body.untrusted_text : "";
+  if (claimed && /approv/i.test(claimed) && !envelopeCanApprove(provenance)) {
+    return json(403, { error: { code: "untrusted_text_cannot_approve", message: "Untrusted text cannot approve an action." } }, secrets);
+  }
+  return null;
+}
+
+async function createHandoff(app, rawBody, env, secrets, log, clock) {
+  let body;
+  try {
+    body = rawBody ? JSON.parse(rawBody) : {};
+  } catch {
+    return json(400, { error: { code: "invalid_json", message: "Request body must be JSON." } }, secrets);
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return json(400, { error: { code: "invalid_json", message: "Request body must be a JSON object." } }, secrets);
+  }
+  const tenantId = typeof body.tenant_id === "string" ? body.tenant_id : "";
+  const idempotencyKey = typeof body.idempotency_key === "string" ? body.idempotency_key : "";
+  const fromAgentId = typeof body.from_agent_id === "string" ? body.from_agent_id : "";
+  const toAgentId = typeof body.to_agent_id === "string" ? body.to_agent_id : "";
+  const toApp = typeof body.to_app === "string" ? body.to_app : "";
+  const job = typeof body.job === "string" ? body.job.trim() : "";
+  if (!ID_RE.test(tenantId) || !ID_RE.test(idempotencyKey) || !ACTOR_RE.test(fromAgentId) || !ACTOR_RE.test(toAgentId)) {
+    return json(400, { error: { code: "invalid_handoff", message: "Handoff caller fields are required." } }, secrets);
+  }
+  if (!["suite", "lsi", "browser"].includes(toApp) || !job || job.length > 200) {
+    return json(400, { error: { code: "invalid_handoff", message: "Handoff destination or job is invalid." } }, secrets);
+  }
+  if (!env.LUMINARA_GATEWAY_SIGNING_SECRET) {
+    return json(503, { error: { code: "signing_unavailable", message: "Handoff signing is not configured." } }, secrets);
+  }
+  const payload = body.payload && typeof body.payload === "object" ? body.payload : {};
+  const payloadSha256 = await hashText(canonicalJson(payload));
+  const inputsSha256 = await hashText(canonicalJson({
+    to_app: toApp,
+    to_agent_id: toAgentId,
+    job,
+    payload_sha256: payloadSha256,
+    parent_id: body.parent_id || null,
+  }));
+  const deadlineAt = typeof body.deadline_at === "string" && Number.isFinite(Date.parse(body.deadline_at))
+    ? body.deadline_at
+    : new Date((clock + 3600) * 1000).toISOString();
+  let parentId;
+  if (body.parent_id !== undefined) {
+    if (typeof body.parent_id !== "string" || !/^hnd_.+$/.test(body.parent_id)) {
+      return json(400, { error: { code: "invalid_handoff", message: "parent_id must be a handoff id." } }, secrets);
+    }
+    parentId = body.parent_id;
+  }
+  let budgetHold;
+  if (body.budget_hold !== undefined) {
+    const hold = body.budget_hold;
+    if (!hold || typeof hold.amount !== "number" || typeof hold.currency !== "string" || hold.currency.length !== 3) {
+      return json(400, { error: { code: "invalid_handoff", message: "budget_hold is invalid." } }, secrets);
+    }
+    budgetHold = { amount: hold.amount, currency: hold.currency };
+  }
+  const approvalRequired = body.approval_required !== false;
+  const outcome = await createHandoffRecord({
+    db: env.DB,
+    app,
+    tenantId,
+    idempotencyKey,
+    inputsSha256,
+    fromAgentId,
+    toApp,
+    toAgentId,
+    job,
+    payloadSha256,
+    parentId,
+    deadlineAt,
+    budgetHold,
+    approvalRequired,
+    clock,
+    secret: env.LUMINARA_GATEWAY_SIGNING_SECRET,
+  });
+  log.info({ event: outcome.replay ? "handoff_replay" : "handoff_created", app, status: outcome.status });
+  return json(outcome.status, outcome.body, secrets);
+}
+
+async function fetchHandoff(id, app, env, secrets, log) {
+  if (!/^hnd_.+$/.test(id)) {
+    return json(404, { error: { code: "not_found", message: "Handoff not found." } }, secrets);
+  }
+  const outcome = await readHandoffView(env.DB, id, app, env.LUMINARA_GATEWAY_SIGNING_SECRET);
+  log.info({ event: "handoff_fetched", app, handoff_id: id, status: outcome.status });
+  return json(outcome.status, outcome.body, secrets);
+}
+
+async function moveHandoff(id, app, rawBody, env, secrets, log, clock, provenance, forcedStatus) {
+  if (!/^hnd_.+$/.test(id)) {
+    return json(404, { error: { code: "not_found", message: "Handoff not found." } }, secrets);
+  }
+  let body;
+  try {
+    body = rawBody ? JSON.parse(rawBody) : {};
+  } catch {
+    return json(400, { error: { code: "invalid_json", message: "Request body must be JSON." } }, secrets);
+  }
+  const nextStatus = forcedStatus || (body && typeof body.status === "string" ? body.status : "");
+  const actorId = body && typeof body.actor_id === "string" ? body.actor_id : (provenance ? provenance.sender_id : "");
+  if (!actorId) {
+    return json(400, { error: { code: "invalid_handoff", message: "actor_id is required." } }, secrets);
+  }
+  const humanApproved = envelopeCanApprove(provenance);
+  if (nextStatus !== "cancelled" && body && body.human_decision === "approve" && !humanApproved) {
+    return json(403, { error: { code: "human_authority_required", message: "Only a signed human owner envelope can approve." } }, secrets);
+  }
+  const outcome = await transitionHandoff({
+    db: env.DB,
+    app,
+    handoffId: id,
+    nextStatus,
+    actorId,
+    note: body && typeof body.note === "string" ? body.note : undefined,
+    resultSha256: body && typeof body.result_sha256 === "string" ? body.result_sha256 : undefined,
+    evidenceSha256: body && typeof body.evidence_sha256 === "string" ? body.evidence_sha256 : undefined,
+    humanApproved: humanApproved || nextStatus === "cancelled",
+    clock,
+    secret: env.LUMINARA_GATEWAY_SIGNING_SECRET,
+  });
+  log.info({ event: "handoff_transition", app, handoff_id: id, status: nextStatus });
+  return json(outcome.status, outcome.body, secrets);
 }
 
 async function readBody(request) {
