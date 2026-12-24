@@ -22,6 +22,10 @@ All routes except the error for a missing signature require HMAC auth. See the h
 | `GET /gw/v1/handoffs/:id` | Staging team layer only. Returns the assignment after verifying the hash chain. |
 | `POST /gw/v1/handoffs/:id/transition` | Staging team layer only. Appends a signed history event. Moving past `awaiting_approval` needs a human owner envelope. |
 | `POST /gw/v1/handoffs/:id/cancel` | Staging team layer only. Cancels the handoff and cascades to open children. |
+| `POST /gw/v1/leases` | Staging supervised action only. A person issues `authority-lease.v1`. |
+| `POST /gw/v1/proposals` | Staging supervised action only. An agent submits `action-proposal.v1`. Non-read effects wait for a human. |
+| `POST /gw/v1/proposals/:id/approve` | Staging supervised action only. Human decision bound to payload hash, epoch, and expiry. |
+| `POST /gw/v1/stop` | Staging supervised action only. A person stops a lease and child handoffs. |
 
 `not_allowed` tools never appear. `risky` tools appear only when `reviewer_note` is non-empty.
 
@@ -75,6 +79,8 @@ Non-secret vars (set in `gateway/wrangler.jsonc` for both production and staging
 - `LUMINARA_CIRCUIT_FAILURES` (`3`)
 - `LUMINARA_PROVIDER_INTERFACE_VERSION` (`v1`)
 - `LUMINARA_TEAM_LAYER_V1` (`0` in production, `1` in staging). The Worker still ignores the flag unless `ENVIRONMENT` is `staging` or `test`.
+- `LUMINARA_SUPERVISED_ACTION_V1` (`0` in production, `1` in staging). Also ignored unless `ENVIRONMENT` is `staging` or `test`, and unless the team layer flag is on.
+- `LUMINARA_CANCEL_WINDOW_SECONDS` (`30`). Sends and publishes wait this long after approval so a person can cancel.
 
 Secrets (set with Wrangler, never committed):
 
@@ -133,4 +139,11 @@ The tests apply the SQL migrations to in-memory SQLite. Free Browser calls use a
 - `docs/contracts/provenance-envelope.v1.json`
 - `docs/contracts/handoff-assignment.v1.json`
 - `docs/provenance/openmausbot-clean-room.md`
+- `docs/provenance/deskdive-clean-room.md`
+- `docs/gateway/supervised-action-parity.md`
+- `docs/gateway/supervised-action-adoption.md`
+- `docs/gateway/supervised-action-proof.md`
+- `docs/contracts/action-proposal.v1.json`
+- `docs/contracts/authority-lease.v1.json`
+- `docs/contracts/action-receipt.v1.json`
 - `contracts/` (canonical copies plus TypeScript types and the JS validator)

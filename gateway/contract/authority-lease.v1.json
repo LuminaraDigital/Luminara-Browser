@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://luminarasuite.com/contracts/authority-lease.v1.json",
+  "title": "Luminara signed authority lease",
+  "version": "1.0.0",
+  "description": "A scoped, expiring grant from a human to one agent. Pause, stop, and revoke are available. Revoke bumps the epoch so later proposals from the old grant are refused. A stop cascades to child handoffs. A lease handed on can only narrow. Signature is HMAC-SHA256 over unix time, a period, and canonical sorted JSON without the signature field.",
+  "$defs": {
+    "EffectClass": {
+      "type": "string",
+      "enum": ["read", "annotate", "write", "send", "spend", "publish", "delete", "permission", "production", "unknown"]
+    },
+    "LeaseStatus": {
+      "type": "string",
+      "enum": ["active", "paused", "stopped", "revoked", "expired"]
+    },
+    "LeaseGrantee": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["app", "agent_id"],
+      "properties": {
+        "app": { "type": "string", "enum": ["suite", "lsi", "browser"] },
+        "agent_id": { "type": "string", "pattern": "^(agent_|bot_).+$" }
+      }
+    },
+    "LeaseScope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["targets", "effect_classes"],
+      "properties": {
+        "targets": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1, "maxLength": 500 }
+        },
+        "effect_classes": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/EffectClass" }
+        }
+      }
+    },
+    "AuthorityLease": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "lease_id",
+        "grantor_id",
+        "grantee",
+        "scope",
+        "max_supervision_loosening",
+        "issued_at",
+        "expires_at",
+        "epoch",
+        "status",
+        "signature"
+      ],
+      "properties": {
+        "version": { "type": "string", "const": "1.0.0" },
+        "lease_id": { "type": "string", "pattern": "^lea_.+$" },
+        "parent_lease_id": { "type": "string", "pattern": "^lea_.+$" },
+        "grantor_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^(?!agent_|bot_).+$",
+          "description": "Human grantor. An id starting with agent_ or bot_ is refused."
+        },
+        "grantee": { "$ref": "#/$defs/LeaseGrantee" },
+        "scope": { "$ref": "#/$defs/LeaseScope" },
+        "max_supervision_loosening": {
+          "type": "string",
+          "enum": ["none"],
+          "description": "Default is none. Loosening always needs a human decision."
+        },
+        "budget_hold_id": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "job_id": { "type": "string", "pattern": "^job_.+$" },
+        "issued_at": { "type": "string", "format": "date-time" },
+        "expires_at": { "type": "string", "format": "date-time" },
+        "epoch": { "type": "integer", "minimum": 1 },
+        "status": { "$ref": "#/$defs/LeaseStatus" },
+        "signature": {
+          "type": "string",
+          "pattern": "^t=[0-9]+,v1=[0-9a-fA-F]{64}$"
+        }
+      }
+    },
+    "LeaseEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lease_id", "kind", "epoch", "actor_id", "at", "signature"],
+      "properties": {
+        "lease_id": { "type": "string", "pattern": "^lea_.+$" },
+        "kind": { "type": "string", "enum": ["issued", "paused", "resumed", "stopped", "revoked", "narrowed"] },
+        "epoch": { "type": "integer", "minimum": 1 },
+        "actor_id": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "at": { "type": "string", "format": "date-time" },
+        "signature": {
+          "type": "string",
+          "pattern": "^t=[0-9]+,v1=[0-9a-fA-F]{64}$"
+        }
+      }
+    }
+  }
+}

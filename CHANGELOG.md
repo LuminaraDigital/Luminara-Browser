@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased supervised action draft
+
+- Add staging-only Supervised Action Layer contracts `action-proposal.v1`, `authority-lease.v1`, and `action-receipt.v1`, with effect classification, ask-by-default approvals, revocable leases, verify-after-acting receipts, dry-run previews, and a 30 second cancel window. Production flag stays off.
+
 ## v5.0.0 - Luminara Search & Protocol OS (Unreleased)
 
 - Add Luminara Tool Gateway (`gateway/` Worker + D1 migrations 0001-0005 + `docs/contracts/approval-receipt.v1.json`) with compliance-filtered catalog discovery (`fine`/`risky`/`not_allowed`), signed `v1` price quotes, human-only approval cards, D1 batch holds/caps/usage ledger, circuit-breaker fallback, tenant cache, recorded compliance replays, unified REST/MCP/client/CLI v1 interface, Cloudflare Service Binding to `luminara-browser`, and adapters for Browser `/v1` (`search`, `contents`, `crawl`, `extract`, `findSimilar`), DataForSEO v3 (`keyword.ideas`, `domain.overview`, `organic.results`, `backlinks`), Google Search Console (`search.console`, tenant-only OAuth), and AI Answers (`ai.answers` via Workers AI `@cf/qwen/qwen3.8-27b` with Groq/NVIDIA fallbacks).

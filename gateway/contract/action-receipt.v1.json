@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://luminarasuite.com/contracts/action-receipt.v1.json",
+  "title": "Luminara signed action receipt",
+  "version": "1.0.0",
+  "description": "Verify-after-acting record. Stores before and after evidence hashes, an independent verifier that is not the actor, a verdict, the approval receipt id when a human decided, the lease epoch, and a hash chain per job. Signature is HMAC-SHA256 over unix time, a period, and canonical sorted JSON without the signature field.",
+  "$defs": {
+    "Verdict": {
+      "type": "string",
+      "enum": ["verified", "mismatch", "unknown"]
+    },
+    "ReceiptVerifier": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["app", "checker_id"],
+      "properties": {
+        "app": { "type": "string", "enum": ["suite", "lsi", "browser"] },
+        "checker_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Independent checker. Must not equal the actor agent id."
+        }
+      }
+    },
+    "ActionReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "receipt_id",
+        "proposal_id",
+        "lease_id",
+        "epoch",
+        "job_id",
+        "before_hash",
+        "after_hash",
+        "verifier",
+        "verdict",
+        "prev_receipt_sha256",
+        "receipt_sha256",
+        "occurred_at",
+        "signature"
+      ],
+      "properties": {
+        "version": { "type": "string", "const": "1.0.0" },
+        "receipt_id": { "type": "string", "pattern": "^arc_.+$" },
+        "proposal_id": { "type": "string", "pattern": "^prp_.+$" },
+        "lease_id": { "type": "string", "pattern": "^lea_.+$" },
+        "epoch": { "type": "integer", "minimum": 1 },
+        "job_id": { "type": "string", "pattern": "^job_.+$" },
+        "approval_receipt_id": { "type": "string", "pattern": "^apr_.+$" },
+        "before_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "after_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "verifier": { "$ref": "#/$defs/ReceiptVerifier" },
+        "verdict": { "$ref": "#/$defs/Verdict" },
+        "cost": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["amount", "currency"],
+          "properties": {
+            "amount": { "type": "number" },
+            "currency": { "type": "string", "minLength": 3, "maxLength": 3 }
+          }
+        },
+        "quote_id": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "routing_receipt_id": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "prev_receipt_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "receipt_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "occurred_at": { "type": "string", "format": "date-time" },
+        "signature": {
+          "type": "string",
+          "pattern": "^t=[0-9]+,v1=[0-9a-fA-F]{64}$"
+        }
+      }
+    }
+  }
+}

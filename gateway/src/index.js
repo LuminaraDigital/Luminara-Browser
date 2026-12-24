@@ -37,6 +37,7 @@ import {
 } from "./provenance.js";
 import { createHandoffRecord, readHandoffView, transitionHandoff } from "./handoff.js";
 import { sha256Hex as hashText } from "./sign.js";
+import { handleSupervised, supervisedActionEnabled } from "./supervised.js";
 
 export { verifyQuote } from "./quote.js";
 export { verifyReceipt } from "./receipt.js";
@@ -45,6 +46,10 @@ export { canonicalJson } from "./canonical.js";
 export { teamLayerEnabled } from "./team_layer.js";
 export { verifyEnvelope, envelopeCanApprove } from "./provenance.js";
 export { verifyAssignment, verifyHistory, verifyHandoffReceipt } from "./handoff.js";
+export { supervisedActionEnabled } from "./supervised.js";
+export { verifyLease } from "./lease.js";
+export { verifyProposal } from "./proposal.js";
+export { verifyActionReceipt, verifyActionReceiptChain } from "./action_receipt.js";
 
 const MAX_BODY = 65536;
 const ID_RE = /^[A-Za-z0-9._:-]{1,200}$/;
@@ -124,6 +129,12 @@ async function handle(request, env, secrets, log) {
   }
   if (teamLayerEnabled(env) && request.method === "POST" && parts.length === 5 && parts[0] === "gw" && parts[1] === "v1" && parts[2] === "handoffs" && parts[4] === "cancel") {
     return moveHandoff(decodeURIComponent(parts[3]), auth.app, rawBody, env, secrets, log, clock, provenance, "cancelled");
+  }
+  if (supervisedActionEnabled(env) && parts[0] === "gw" && parts[1] === "v1") {
+    const supervised = await handleSupervised({
+      request, parts, app: auth.app, rawBody, env, secrets, log, clock, provenance,
+    });
+    if (supervised) return json(supervised.status, supervised.body, secrets);
   }
   if (request.method === "GET" && parts.length === 5 && parts[0] === "gw" && parts[1] === "v1" && parts[2] === "runs" && parts[4] === "receipt") {
     return fetchReceipt(decodeURIComponent(parts[3]), auth.app, env, secrets, log);

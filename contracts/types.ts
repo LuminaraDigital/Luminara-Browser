@@ -82,6 +82,82 @@ export interface HandoffAssignment {
   signature: string;
 }
 
+export type EffectClass =
+  | "read"
+  | "annotate"
+  | "write"
+  | "send"
+  | "spend"
+  | "publish"
+  | "delete"
+  | "permission"
+  | "production"
+  | "unknown";
+
+export type SupervisionLevel = "observe" | "propose" | "ask" | "step_by_step";
+export type ActionMode = "live" | "dry_run" | "guide";
+export type ActionSurface = "web" | "api" | "record" | "desktop";
+export type LeaseStatus = "active" | "paused" | "stopped" | "revoked" | "expired";
+export type ActionVerdict = "verified" | "mismatch" | "unknown";
+
+export interface ActionProposal {
+  version: "1.0.0";
+  proposal_id: string;
+  idempotency_key: string;
+  job_id: string;
+  handoff_id?: string;
+  actor: { app: LuminaraApp; agent_id: string; provenance: ProvenanceEnvelope };
+  target: { app: LuminaraApp; surface: ActionSurface; locator: string };
+  effect_class: EffectClass;
+  supervision_level: SupervisionLevel;
+  mode: ActionMode;
+  payload_sha256: string;
+  evidence_sha256: string[];
+  lease_id: string;
+  epoch: number;
+  expires_at: string;
+  approval_request_id?: string;
+  signature: string;
+}
+
+export interface AuthorityLease {
+  version: "1.0.0";
+  lease_id: string;
+  parent_lease_id?: string;
+  grantor_id: string;
+  grantee: { app: LuminaraApp; agent_id: string };
+  scope: { targets: string[]; effect_classes: EffectClass[] };
+  max_supervision_loosening: "none";
+  budget_hold_id?: string;
+  job_id?: string;
+  issued_at: string;
+  expires_at: string;
+  epoch: number;
+  status: LeaseStatus;
+  signature: string;
+}
+
+export interface ActionReceipt {
+  version: "1.0.0";
+  receipt_id: string;
+  proposal_id: string;
+  lease_id: string;
+  epoch: number;
+  job_id: string;
+  approval_receipt_id?: string;
+  before_hash: string;
+  after_hash: string;
+  verifier: { app: LuminaraApp; checker_id: string };
+  verdict: ActionVerdict;
+  cost?: { amount: number; currency: string };
+  quote_id?: string;
+  routing_receipt_id?: string;
+  prev_receipt_sha256: string;
+  receipt_sha256: string;
+  occurred_at: string;
+  signature: string;
+}
+
 export interface VerifyResult {
   ok: boolean;
   reason?: string;
